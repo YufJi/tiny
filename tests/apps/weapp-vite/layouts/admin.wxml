@@ -1,0 +1,1 @@
+<view class="layout-admin"><view class="layout-admin__hero"><text class="layout-admin__eyebrow"> layouts/admin.vue </text><text class="layout-admin__title">{{props.title || 'Admin Layout'}}</text><text class="layout-admin__subtitle">{{props.subtitle || '页面内容通过默认 slot 注入到布局中。'}}</text></view><view class="layout-admin__body"><slot /></view></view>

@@ -1,0 +1,16 @@
+{
+  "pages": [
+    "pages/index/index",
+    "pages/layouts/index"
+  ],
+  "window": {
+    "navigationBarTitleText": "Wevu 模板",
+    "navigationBarBackgroundColor": "#0f172a",
+    "navigationBarTextStyle": "white"
+  },
+  "style": "v2",
+  "componentFramework": "glass-easel",
+  "renderer": "webview",
+  "sitemapLocation": "sitemap.json",
+  "subPackages": []
+}
