@@ -249,6 +249,10 @@ Page({
     wx.navigateTo({ url: '/pages/native/native' })
   },
 
+  openSockets() {
+    wx.navigateTo({ url: '/pages/sockets/sockets' })
+  },
+
   runMap() {
     const context = wx.createMapContext('map')
     context.getScale({

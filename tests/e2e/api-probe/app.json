@@ -8,7 +8,8 @@
     "pages/ui/ui",
     "pages/bluetooth/bluetooth",
     "pages/beacon/beacon",
-    "pages/native/native"
+    "pages/native/native",
+    "pages/sockets/sockets"
   ],
   "workers": "workers",
   "window": {

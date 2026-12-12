@@ -22,6 +22,7 @@
     <button id="open-bluetooth" bindtap="openBluetooth">蓝牙与 BLE</button>
     <button id="open-beacon" bindtap="openBeacon">iBeacon</button>
     <button id="open-native" bindtap="openNative">原生通讯与检测</button>
+    <button id="open-sockets" bindtap="openSockets">套接字</button>
   </view>
   <text id="probe-log">{{log}}</text>
 </view>
