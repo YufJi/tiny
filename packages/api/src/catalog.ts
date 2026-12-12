@@ -318,6 +318,12 @@ export const API_CATALOG = {
   startBeaconDiscovery: { status: 'partial', host: 'beacon.start' },
   stopBeaconDiscovery: { status: 'partial', host: 'beacon.stop' },
   getBeacons: { status: 'partial', host: 'beacon.list' },
+  // Native communication: iOS host only.
+  makePhoneCall: { status: 'partial', host: 'device.phoneCall' },
+  sendSms: { status: 'partial', host: 'device.sms' },
+  addPhoneContact: { status: 'partial', host: 'device.addContact' },
+  addPhoneCalendar: { status: 'partial', host: 'device.addCalendar' },
+  addPhoneRepeatCalendar: { status: 'partial', host: 'device.addCalendar' },
   onBeaconUpdate: { status: 'partial', host: 'beacon.start' },
   offBeaconUpdate: { status: 'partial', host: 'beacon.start' },
   onBeaconServiceChange: { status: 'partial', host: 'beacon.start' },

@@ -1,9 +1,12 @@
 import AudioToolbox
+import Contacts
 import CoreBluetooth
 import CoreLocation
 import CoreMedia
 import CoreMotion
+import EventKit
 import Foundation
+import MessageUI
 import Network
 import UIKit
 import VideoToolbox
@@ -37,6 +40,7 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
   private var batteryObserversInstalled = false
   private var bluetooth: BluetoothHost?
   private var beacons: BeaconHost?
+  private var smsComposer: SmsComposer?
   private var sockets: [String: URLSessionWebSocketTask] = [:]
   /// Last network type reported by `NWPathMonitor`, served to `wx.getNetworkType`.
   private var currentNetworkType = "wifi"
@@ -1406,6 +1410,113 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
     }
   }
 
+  // MARK: - Native communication
+
+  private func presentSms(requestId: String, params: [String: Any]) {
+    guard MFMessageComposeViewController.canSendText() else {
+      try? core?.platformResult(requestId: requestId, result: [
+        "errMsg": "sendSms:fail SMS is not available on this device",
+      ])
+      return
+    }
+    guard let controller = topViewController() else {
+      try? core?.platformResult(requestId: requestId, result: [
+        "errMsg": "sendSms:fail no view controller",
+      ])
+      return
+    }
+    let composer = MFMessageComposeViewController()
+    let number = params["phoneNumber"] as? String ?? ""
+    if !number.isEmpty { composer.recipients = [number] }
+    composer.body = params["content"] as? String ?? ""
+    let presenter = SmsComposer()
+    presenter.onFinish = { [weak self] sent in
+      Task { @MainActor in
+        self?.smsComposer = nil
+        self?.respond(requestId, ["errMsg": sent ? "sendSms:ok" : "sendSms:fail cancel"])
+      }
+    }
+    composer.messageComposeDelegate = presenter
+    smsComposer = presenter
+    controller.present(composer, animated: true)
+  }
+
+  private func addPhoneContact(params: [String: Any], completion: @escaping (String) -> Void) {
+    let store = CNContactStore()
+    store.requestAccess(for: .contacts) { granted, error in
+      guard granted else {
+        completion(error == nil ? "addPhoneContact:fail auth deny" : "addPhoneContact:fail \(error!.localizedDescription)")
+        return
+      }
+      let contact = CNMutableContact()
+      contact.givenName = params["firstName"] as? String ?? ""
+      contact.familyName = params["lastName"] as? String ?? ""
+      contact.nickname = params["nickname"] as? String ?? ""
+      if let phone = params["mobilePhoneNumber"] as? String, !phone.isEmpty {
+        contact.phoneNumbers = [
+          CNLabeledValue(label: CNLabelPhoneNumberMobile, value: CNPhoneNumber(stringValue: phone)),
+        ]
+      }
+      if let email = params["email"] as? String, !email.isEmpty {
+        contact.emailAddresses = [
+          CNLabeledValue(label: CNLabelHome, value: email as NSString),
+        ]
+      }
+      let request = CNSaveRequest()
+      request.add(contact, toContainerWithIdentifier: nil)
+      do {
+        try store.execute(request)
+        completion("addPhoneContact:ok")
+      } catch {
+        completion("addPhoneContact:fail \(error.localizedDescription)")
+      }
+    }
+  }
+
+  private func addPhoneCalendar(params: [String: Any], completion: @escaping (String) -> Void) {
+    let store = EKEventStore()
+    let finish: (Bool, Error?) -> Void = { granted, error in
+      guard granted else {
+        completion(error == nil ? "addPhoneCalendar:fail auth deny" : "addPhoneCalendar:fail \(error!.localizedDescription)")
+        return
+      }
+      let event = EKEvent(eventStore: store)
+      event.title = params["title"] as? String ?? ""
+      let start = (params["startTime"] as? Double) ?? (Date().timeIntervalSince1970 * 1000)
+      event.startDate = Date(timeIntervalSince1970: start / 1000)
+      if let end = params["endTime"] as? Double {
+        event.endDate = Date(timeIntervalSince1970: end / 1000)
+      } else {
+        event.endDate = event.startDate.addingTimeInterval(3600)
+      }
+      event.isAllDay = (params["allDay"] as? Bool) ?? false
+      event.notes = params["description"] as? String ?? ""
+      event.calendar = store.defaultCalendarForNewEvents
+      if (params["repeat"] as? Bool) == true {
+        let interval = params["repeatInterval"] as? String ?? "day"
+        let frequency: EKRecurrenceFrequency
+        switch interval {
+        case "week": frequency = .weekly
+        case "month": frequency = .monthly
+        case "year": frequency = .yearly
+        default: frequency = .daily
+        }
+        event.addRecurrenceRule(EKRecurrenceRule(recurrenceWith: frequency, interval: 1, end: nil))
+      }
+      do {
+        try store.save(event, span: .thisEvent)
+        completion("addPhoneCalendar:ok")
+      } catch {
+        completion("addPhoneCalendar:fail \(error.localizedDescription)")
+      }
+    }
+    if #available(iOS 17.0, *) {
+      store.requestWriteOnlyAccessToEvents { granted, error in finish(granted, error) }
+    } else {
+      store.requestAccess(to: .event) { granted, error in finish(granted, error) }
+    }
+  }
+
   // MARK: - Beacons
 
   private func beaconHost() -> BeaconHost {
@@ -2417,6 +2528,27 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
         try core?.platformResult(requestId: requestId, result: [
           "errMsg": "openSystemBluetoothSetting:ok",
         ])
+      case "device.phoneCall":
+        let number = (params["phoneNumber"] as? String ?? "")
+          .filter { $0.isNumber || $0 == "+" || $0 == "-" || $0 == " " }
+        guard !number.isEmpty,
+              let url = URL(string: "tel://\(number.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? number)")
+        else {
+          try core?.platformResult(requestId: requestId, result: ["errMsg": "makePhoneCall:fail invalid phone number"])
+          return
+        }
+        UIApplication.shared.open(url)
+        try core?.platformResult(requestId: requestId, result: ["errMsg": "makePhoneCall:ok"])
+      case "device.sms":
+        presentSms(requestId: requestId, params: params)
+      case "device.addContact":
+        addPhoneContact(params: params) { [weak self] message in
+          self?.respond(requestId, ["errMsg": message])
+        }
+      case "device.addCalendar":
+        addPhoneCalendar(params: params) { [weak self] message in
+          self?.respond(requestId, ["errMsg": message])
+        }
       case "beacon.start":
         try core?.platformResult(requestId: requestId, result: [
           "errMsg": beaconHost().start(uuids: (params["uuids"] as? [String]) ?? []),
@@ -3120,5 +3252,21 @@ final class BeaconHost: NSObject, CLLocationManagerDelegate {
       ranging = false
     }
     emitServiceChange(available: available && ranging)
+  }
+}
+
+
+/// SMS composer delegate: keeps the completion until the user sends or cancels.
+final class SmsComposer: NSObject, MFMessageComposeViewControllerDelegate {
+  var onFinish: ((Bool) -> Void)?
+
+  func messageComposeViewController(
+    _ controller: MFMessageComposeViewController,
+    didFinishWith result: MessageComposeResult,
+  ) {
+    let sent = result == .sent
+    controller.dismiss(animated: true) { [weak self] in
+      self?.onFinish?(sent)
+    }
   }
 }

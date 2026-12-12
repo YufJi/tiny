@@ -16,7 +16,7 @@ API stays absent instead of faking success.
 | Beacons | 7 | implemented | CoreLocation iBeacon ranging |
 | Wi-Fi | 12 | blocked | iOS has no public Wi-Fi scan/connect API; `NEHotspotNetwork` needs the Access WiFi Information entitlement and only reveals the current network |
 | NFC / HCE | 7 | blocked | CoreNFC reads tags but iOS forbids card emulation (HCE) and WeChat's adapter targets HCE |
-| Phone / SMS / contacts / calendar | 5 | implement | `tel:`, `MFMessageComposeViewController`, Contacts, EventKit |
+| Phone / SMS / contacts / calendar | 5 | implemented | `tel:`, `MFMessageComposeViewController`, Contacts, EventKit |
 | Screen recording / accessibility / debug | 5 | implement | `UIScreen.isCaptured`, `UIAccessibility` |
 | Media contexts | 10 | video only | `video` componentCommand; no camera/live-player/pusher/WebAudio component on iOS |
 | Media editing | 3 | 2 of 3 | `compressVideo` (AVAssetExportSession), `openVideoEditor` (UIVideoEditorController); `editImage` needs an editor UI |

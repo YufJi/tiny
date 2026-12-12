@@ -50,14 +50,14 @@
 
 ## 1. 结论
 
-1. **面够了，语义不够。** 在范围内的 349 个名字里，表里已有 253 个（72%），但端到端可用（A）只有 135 个
-   （另有 5 个宿主扩展）、半可用（B）89 个、纯桩（C）24 个——**语义覆盖 65.6%**，96 个名字缺失。
+1. **面够了，语义不够。** 在范围内的 349 个名字里，表里已有 258 个（74%），但端到端可用（A）只有 135 个
+   （另有 5 个宿主扩展）、半可用（B）94 个、纯桩（C）24 个——**语义覆盖 67.0%**，91 个名字缺失。
 2. **“假成功”已清零。** 2026-11-19 的 11 个在范围内“`canIUse` 说 true 但什么都不做”的 API，已按
    “真实现 / 诚实失败 / 声明不支持”三选一处理；`api:coverage` 的 honesty 段现在为 0。
 3. **官方 demo 在范围内的缺口是 39 个**（另 12 个落在排除分类）。这是唯一能“跑一遍就知道有没有退步”的短周期目标。
-4. **iOS 是短板**：126 个宿主 handler key 里 iOS 实现 89 个（身份、设置、剪贴板、批量存储、account/update、网络、电量与
+4. **iOS 是短板**：130 个宿主 handler key 里 iOS 实现 93 个（身份、设置、剪贴板、批量存储、account/update、网络、电量与
 电量事件、震动、屏幕亮度、常亮、toast/loading/modal/actionSheet、运动传感器、定位、文件系统、文档预览、HEVC、
-录音源、WebSocket、输入框选区、画中画查询、蓝牙扫描与 GATT、iBeacon）
+录音源、WebSocket、输入框选区、画中画查询、蓝牙扫描与 GATT、iBeacon、电话/短信/通讯录/日历）
    加 Rust 的 5 个路由与 2 个页面指令，并已通过 `hostCapabilities` 上报给 `canIUse`；媒体、网络、音频、
    传感器、Worker、文件仍全部缺失。新增 API 必须双宿主同时落地，否则 iOS 只能回答 false。
 5. **分数杠杆很小，必须整域推进。** API 权重 20%，在范围分母 349，每 10 个语义条目只值 **0.57 分**；
@@ -71,11 +71,11 @@
 | --- | ---: | --- |
 | 微信 3.17.5 `wx.*` 名字 | 499 | 基础库内嵌 canIUse 矩阵的方法表 |
 | 在范围 / 排除 | 349 / 150 | 按 §0 的分类 |
-| tiny 表内名字（在范围） | 253 | 249 core + 5 扩展，扣掉 6 个排除分类 |
-| 端到端可用 A / 半可用 B / 纯桩 C | 135 / 89 / 24 + 5 扩展 | 逐条分级由 W0 的 `api:coverage` 产出 |
-| 缺失（在范围） | 96 | 设备 32、媒体 18、界面 15、基础 4、路由 14、网络 3、位置 3、跳转 7…… |
+| tiny 表内名字（在范围） | 258 | 254 core + 5 扩展，扣掉 6 个排除分类 |
+| 端到端可用 A / 半可用 B / 纯桩 C | 135 / 94 / 24 + 5 扩展 | 逐条分级由 W0 的 `api:coverage` 产出 |
+| 缺失（在范围） | 91 | 设备 27、媒体 18、界面 15、基础 4、路由 14、网络 3、位置 3、跳转 7…… |
 | 依赖宿主 handler 的 API | 113 | 其余 95 个是 service 侧逻辑 |
-| iOS 已实现的宿主 handler key | 89 / 126 | 身份/设置/剪贴板/批量存储/account/update/网络/电量/震动/屏幕/传感器/定位/文件 + Rust 路由指令 |
+| iOS 已实现的宿主 handler key | 93 / 130 | 身份/设置/剪贴板/批量存储/account/update/网络/电量/震动/屏幕/传感器/定位/文件 + Rust 路由指令 |
 | 官方 demo 调用到的唯一 API | 154 | `tests/apps/wechat-demo/**` 静态扫描 |
 | 其中在范围且缺失的 | 39 | 另 12 个落在排除分类，5 个不是 3.17.5 名字 |
 | 受影响的 demo 源文件 | 22 | 至少调用 1 个缺失名字 |
@@ -83,8 +83,8 @@
 
 ### 2.1 三个数字的含义
 
-- **名字覆盖** 253/349 = 72%。只说明 `typeof wx.foo === 'function'` 成立，不代表能用。
-- **语义覆盖** (A + B + 5 扩展)/349 = 65.6%。A 是有宿主 handler 且真的干活；B 是 handler 在但返回罐头数据。
+- **名字覆盖** 258/349 = 74%。只说明 `typeof wx.foo === 'function'` 成立，不代表能用。
+- **语义覆盖** (A + B + 5 扩展)/349 = 67.0%。A 是有宿主 handler 且真的干活；B 是 handler 在但返回罐头数据。
 - **demo 命中** 61 个缺口里，设备 31、媒体 10、网络 8、界面 3、位置 3、跳转 3、基础 2、画布 1。
 
 ### 2.2 诚实性（已清零）
@@ -299,9 +299,9 @@ MVP 边界：`createWorker(path)` → `postMessage`/`onMessage`/`terminate`；wo
 | W5 媒体采集与播放 | 🟡 部分 | innerAudio、backgroundAudio、recorder、旧版 play/pause/stopVoice 与 startRecord/stopRecord、saveMediaToPhotosAlbum；camera/video/live-player/WebAudio 缺（需要组件侧承载） |
 | W6 位置与传感器 | ✅ 完成 | 定位/模糊定位/持续更新、加速度计/罗盘/陀螺仪/设备运动、电池、键盘高度 |
 | W7 Worker | ✅ 完成 | 编译层产出 + Blob Worker + `worker` 全局 bootstrap + 消息排队 |
-| iOS 宿主 | 🟡 部分 | 89/126 个 handler key（身份、设置、剪贴板、批量存储、网络、WebSocket、电量与电量事件、震动、屏幕亮度、常亮、toast/loading/modal/actionSheet、四类运动传感器、定位、沙盒文件系统、文档预览与另存、HEVC、录音源、输入框选区、蓝牙扫描与 GATT、iBeacon），媒体、NFC 等仍缺 |
+| iOS 宿主 | 🟡 部分 | 93/130 个 handler key（身份、设置、剪贴板、批量存储、网络、WebSocket、电量与电量事件、震动、屏幕亮度、常亮、toast/loading/modal/actionSheet、四类运动传感器、定位、沙盒文件系统、文档预览与另存、HEVC、录音源、输入框选区、蓝牙扫描与 GATT、iBeacon、电话/短信/通讯录/日历），媒体、NFC 等仍缺 |
 
-语义覆盖从 20.6% 提升到 65.6%，官方 demo 在范围内的缺口从 61 降到 39。
+语义覆盖从 20.6% 提升到 67.0%，官方 demo 在范围内的缺口从 61 降到 39。
 
 ### 4.3 后续三条线
 
@@ -323,7 +323,7 @@ iOS 侧同理：媒体、传感器、Worker 三族的 Swift handler 补上后，
 
 | 检查 | 命令 | 结果 |
 | --- | --- | --- |
-| 覆盖率基线 | `pnpm api:coverage --check` | 253 / 349 名字（72.5%），语义 65.6%，demo 缺口 39 |
+| 覆盖率基线 | `pnpm api:coverage --check` | 258 / 349 名字（73.9%），语义 67.0%，demo 缺口 39 |
 | 单元测试 | `pnpm test` | 837 个用例全部通过 |
 | 验收门禁 | `pnpm accept:glass-easel` | 49.6s，六段浏览器全绿（含 API probe） |
 | iOS 类型检查 | `pnpm --filter @tiny/host-ios typecheck` | 通过 |
@@ -344,7 +344,8 @@ iOS 侧同理：媒体、传感器、Worker 三族的 Swift handler 补上后，
 | 键盘事件 | on/offKeyDown、on/offKeyUp（同源 iframe capture） | +4 API（real），语义 +4 |
 | 组件线 | createOffscreenCanvas（同步 canvas adapter） | +1 API（partial），语义 +1 |
 | iOS 蓝牙 | CoreBluetooth 适配器 + 发现 + 连接 + GATT（服务/特征/读写/notify/RSSI/MTU，27 个 API） | 语义 +27 |
-| iOS Beacon | CoreLocation iBeacon ranging（start/stop/get/update/serviceChange，7 个 API） | 语义 +7，iOS 89/126 handler key |
+| iOS Beacon | CoreLocation iBeacon ranging（start/stop/get/update/serviceChange，7 个 API） | 语义 +7 |
+| iOS 通讯 | 电话、短信、通讯录、日历（5 个 API） | 语义 +5，iOS 93/130 handler key |
 | 媒体长尾 | playVoice/pauseVoice/stopVoice、startRecord/stopRecord、saveMediaToPhotosAlbum | +6 API（partial），语义 +6 |
 
 阶段净增：**在范围名字 210 → 219，语义覆盖 53.0% → 55.9%，iOS 能力 61 → 69 / 105**。
@@ -387,20 +388,20 @@ iOS 侧同理：媒体、传感器、Worker 三族的 Swift handler 补上后，
 | 分类归口靠键名近似 | 分母与优先级可能偏差 | W0 用官方文档目录校正，偏差超 5% 就重算 |
 | WebSocket 走 bridge 的流式改造 | 影响 bridge 协议稳定性 | 单独 ADR，先做 `onChunkReceived` 验证通道 |
 
-## 附录 A：剩余 96 个缺口的归因（2026-11-19）
+## 附录 A：剩余 91 个缺口的归因（2026-11-19）
 
 继续堆 API 层的收益已经很小：剩下的缺口大多不在 `@tiny/api`，而在组件、devtool UI 或浏览器能力边界。
 
 | 原因 | 数量 | 代表 API | 建议 |
 | --- | ---: | --- | --- |
-| 浏览器无对应能力 | 37 | 蓝牙 30+、WiFi/NFC/HCE/Beacon 20+、`createTCPSocket`/`createUDPSocket`、`sendSms`、通讯录/日历、录屏、`getBackgroundFetchData` | 不实现；W8 只产出能力矩阵 |
+| 浏览器无对应能力 | 32 | 蓝牙 30+、WiFi/NFC/HCE/Beacon 20+、`createTCPSocket`/`createUDPSocket`、`sendSms`、通讯录/日历、录屏、`getBackgroundFetchData` | 不实现；W8 只产出能力矩阵 |
 | 需要内置组件或宿主 UI 承载 | 16 | `createCameraContext`/`createVideoContext`/`createLivePlayerContext`、`createWebAudioContext`、`createMapContext`、`editImage`/`openVideoEditor`、`chooseLocation`/`openLocation` | 与组件波次一起做；先补 §4.4 的组件命令通道 |
 | 需要页面 chrome | 14 | `setTopBarText`/`setBackgroundColor`/`setBackgroundTextStyle`/`hideHomeButton`/`setWindowSize`、window/key 事件、`enableAlertBeforeUnload`、preload 系列 | devtool 预览层 + 能力上报；浏览器诚实失败 |
 | 自定义路由语义未确认 | 14 | `onAppRoute`/`onBeforePageLoad` 等 | 先在微信模拟器确认再实现 |
 | 跨小程序生态 | 7 | `navigateToMiniProgram`/`openEmbeddedMiniProgram` | 宿主插件接口，浏览器无目标 |
 | 其他未排期 | 8 | `updateWeChatApp`、`setInnerAudioOption`、`loadBuiltInFontFace`、`createCacheManager`、音频中断事件 | 逐项评估 |
 
-其中「浏览器无对应能力」的 37 个、组件承载 16 个主要靠原生/组件线消化；`api:coverage` 的语义覆盖再往上走，需要先做组件与 devtool 的基础设施，而不是继续加表项。
+其中「浏览器无对应能力」的 32 个、组件承载 16 个主要靠原生/组件线消化；`api:coverage` 的语义覆盖再往上走，需要先做组件与 devtool 的基础设施，而不是继续加表项。
 
 ### 4.4 组件上下文为什么还没做
 
