@@ -16,6 +16,7 @@
     <button id="run-map" bindtap="runMap">runMap</button>
     <button id="open-device" bindtap="openDevice">设备与系统</button>
     <button id="open-storage" bindtap="openStorage">存储与文件</button>
+    <button id="open-network" bindtap="openNetwork">网络</button>
   </view>
   <text id="probe-log">{{log}}</text>
 </view>

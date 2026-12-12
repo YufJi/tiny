@@ -75,9 +75,20 @@ describe('file transfer tasks', () => {
     expect(successes[0].tempFilePath).toBe('blob:downloaded')
   })
 
+  test('promise-form transfers resolve without a task handle', async () => {
+    const { host } = createHost()
+    const result = await host.uploadFile({ url: 'https://example.com/upload', filePath: 'blob:1' })
+    expect(result).toMatchObject({ statusCode: 200 })
+  })
+
   test('abort cancels the host transfer and stops polling', async () => {
     const { host, calls } = createHost()
-    const task = host.uploadFile({ url: 'https://example.com/upload', filePath: 'blob:1' })
+    // The task handle is only returned in callback form, like WeChat.
+    const task = host.uploadFile({
+      url: 'https://example.com/upload',
+      filePath: 'blob:1',
+      success: () => undefined,
+    })
     task.abort()
     await wait(20)
     expect(calls.map((call) => call.method)).toContain('network.abortTask')

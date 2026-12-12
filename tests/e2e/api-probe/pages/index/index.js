@@ -225,6 +225,10 @@ Page({
     wx.navigateTo({ url: '/pages/storage/storage' })
   },
 
+  openNetwork() {
+    wx.navigateTo({ url: '/pages/network/network' })
+  },
+
   runMap() {
     const context = wx.createMapContext('map')
     context.getScale({

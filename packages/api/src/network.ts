@@ -1,6 +1,6 @@
 import type { ApiHost, ApiContext } from './context'
 import { cloneJsonSafe } from './json'
-import { callHost, callHostSync, runApi } from './run-api'
+import { callHost, callHostSync, readCallbacks, runApi } from './run-api'
 
 /** How often a file task asks the host for progress while it is in flight. */
 const PROGRESS_POLL_MS = 50
@@ -46,7 +46,17 @@ export function createNetworkApi(context: ApiContext): ApiHost {
     request: (params: unknown = {}) => {
       const options = (params ?? {}) as Record<string, unknown>
       const taskId = createTaskId()
-      void runApi(params, 'request', () => callHost(context, 'network.request', { ...options, taskId }))
+      const transfer = runApi(params, 'request', () => callHost(
+        context,
+        'network.request',
+        { ...options, taskId },
+      ))
+      const callbacks = readCallbacks(params)
+      if (typeof callbacks.success !== 'function' && typeof callbacks.fail !== 'function') {
+        // WeChat's promise form resolves with the response; only the callback
+        // form hands back a RequestTask.
+        return transfer
+      }
       return {
         abort: () => {
           void callHost(context, 'network.abortTask', { taskId })
@@ -62,7 +72,7 @@ function createTaskId(): string {
   return `wx-task-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 }
 
-function createFileTask(context: ApiContext, apiName: string, params: unknown): FileTaskHandle {
+function createFileTask(context: ApiContext, apiName: string, params: unknown): FileTaskHandle | Promise<unknown> {
   const options = (params ?? {}) as Record<string, unknown>
   const taskId = createTaskId()
   const listeners = new Set<ProgressListener>()
@@ -123,6 +133,11 @@ function createFileTask(context: ApiContext, apiName: string, params: unknown): 
     stop()
   })
 
+  const callbacks = readCallbacks(params)
+  if (typeof callbacks.success !== 'function' && typeof callbacks.fail !== 'function') {
+    // Promise form: resolve with the transfer result instead of a task handle.
+    return transfer
+  }
   return {
     onProgressUpdate: (listener) => {
       if (typeof listener === 'function') listeners.add(listener)
