@@ -241,6 +241,10 @@ Page({
     wx.navigateTo({ url: '/pages/bluetooth/bluetooth' })
   },
 
+  openBeacon() {
+    wx.navigateTo({ url: '/pages/beacon/beacon' })
+  },
+
   runMap() {
     const context = wx.createMapContext('map')
     context.getScale({

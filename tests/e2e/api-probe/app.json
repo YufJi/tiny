@@ -6,7 +6,8 @@
     "pages/network/network",
     "pages/media/media",
     "pages/ui/ui",
-    "pages/bluetooth/bluetooth"
+    "pages/bluetooth/bluetooth",
+    "pages/beacon/beacon"
   ],
   "workers": "workers",
   "window": {
