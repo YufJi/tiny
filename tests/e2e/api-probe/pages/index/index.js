@@ -253,6 +253,10 @@ Page({
     wx.navigateTo({ url: '/pages/sockets/sockets' })
   },
 
+  openMediaEdit() {
+    wx.navigateTo({ url: '/pages/media-edit/media-edit' })
+  },
+
   runMap() {
     const context = wx.createMapContext('map')
     context.getScale({

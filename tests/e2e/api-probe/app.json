@@ -9,7 +9,8 @@
     "pages/bluetooth/bluetooth",
     "pages/beacon/beacon",
     "pages/native/native",
-    "pages/sockets/sockets"
+    "pages/sockets/sockets",
+    "pages/media-edit/media-edit"
   ],
   "workers": "workers",
   "window": {

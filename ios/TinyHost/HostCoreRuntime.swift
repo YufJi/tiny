@@ -47,6 +47,8 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
   private var audioOptions: [String: Bool] = [:]
   private var socketsHost: SocketHost?
   private var videoEditorDelegate: VideoEditorDelegate?
+  private var networkTasks: [String: URLSessionTask] = [:]
+  private var networkProgress: [String: [String: Any]] = [:]
   /// Set by the session; invoked after the reply has been sent.
   var onExitRequest: (() -> Void)?
   var onRestartRequest: (() -> Void)?
@@ -1421,6 +1423,114 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
     }
   }
 
+  // MARK: - Network transfers
+
+  private func downloadFile(requestId: String, params: [String: Any]) {
+    guard let url = URL(string: params["url"] as? String ?? ""),
+          let scheme = url.scheme?.lowercased(),
+          scheme == "http" || scheme == "https"
+    else {
+      respond(requestId, ["errMsg": "downloadFile:fail invalid url"])
+      return
+    }
+    let taskId = params["taskId"] as? String ?? ""
+    var request = URLRequest(url: url)
+    if let header = params["header"] as? [String: Any] {
+      for (key, value) in header {
+        request.setValue(String(describing: value), forHTTPHeaderField: key)
+      }
+    }
+    networkProgress[taskId] = ["loaded": 0, "total": 0, "done": false]
+    let task = URLSession.shared.downloadTask(with: request) { [weak self] location, response, error in
+      guard let self else { return }
+      if let error {
+        self.networkProgress[taskId] = ["loaded": 0, "total": 0, "done": true]
+        self.respond(requestId, ["errMsg": "downloadFile:fail \(error.localizedDescription)"])
+        return
+      }
+      guard let location else {
+        self.networkProgress[taskId] = ["loaded": 0, "total": 0, "done": true]
+        self.respond(requestId, ["errMsg": "downloadFile:fail download produced no file"])
+        return
+      }
+      let directory = self.userDirectory().appendingPathComponent("downloads", isDirectory: true)
+      try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+      let name = url.lastPathComponent.isEmpty ? "download" : url.lastPathComponent
+      let destination = directory.appendingPathComponent("\(UUID().uuidString.prefix(8))-\(name)")
+      do {
+        try FileManager.default.moveItem(at: location, to: destination)
+      } catch {
+        self.networkProgress[taskId] = ["loaded": 0, "total": 0, "done": true]
+        self.respond(requestId, ["errMsg": "downloadFile:fail \(error.localizedDescription)"])
+        return
+      }
+      self.networkProgress[taskId] = ["loaded": 1, "total": 1, "done": true]
+      self.networkTasks.removeValue(forKey: taskId)
+      self.respond(requestId, [
+        "tempFilePath": "wxfile://usr/downloads/\(destination.lastPathComponent)",
+        "statusCode": (response as? HTTPURLResponse)?.statusCode ?? 0,
+        "errMsg": "downloadFile:ok",
+      ])
+    }
+    networkTasks[taskId] = task
+    task.resume()
+  }
+
+  private func uploadFile(requestId: String, params: [String: Any]) {
+    guard let url = URL(string: params["url"] as? String ?? ""),
+          let fileURL = userPath(params["filePath"] as? String ?? ""),
+          let data = try? Data(contentsOf: fileURL)
+    else {
+      respond(requestId, ["errMsg": "uploadFile:fail no such file or invalid url"])
+      return
+    }
+    let taskId = params["taskId"] as? String ?? ""
+    let boundary = "tiny-\(UUID().uuidString)"
+    var body = Data()
+    func append(_ text: String) {
+      body.append(text.data(using: .utf8) ?? Data())
+    }
+    let formData = params["formData"] as? [String: Any] ?? [:]
+    for (key, value) in formData {
+      append("--\(boundary)\r\n")
+      append("Content-Disposition: form-data; name=\"\(key)\"\r\n\r\n")
+      append("\(value)\r\n")
+    }
+    let fieldName = params["name"] as? String ?? "file"
+    append("--\(boundary)\r\n")
+    append("Content-Disposition: form-data; name=\"\(fieldName)\"; filename=\"\(fileURL.lastPathComponent)\"\r\n")
+    append("Content-Type: application/octet-stream\r\n\r\n")
+    body.append(data)
+    append("\r\n--\(boundary)--\r\n")
+    var request = URLRequest(url: url)
+    request.httpMethod = "POST"
+    request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+    if let header = params["header"] as? [String: Any] {
+      for (key, value) in header {
+        request.setValue(String(describing: value), forHTTPHeaderField: key)
+      }
+    }
+    networkProgress[taskId] = ["loaded": 0, "total": 0, "done": false]
+    let task = URLSession.shared.uploadTask(with: request, from: body) { [weak self] responseData, response, error in
+      guard let self else { return }
+      self.networkTasks.removeValue(forKey: taskId)
+      if let error {
+        self.networkProgress[taskId] = ["loaded": 0, "total": 0, "done": true]
+        self.respond(requestId, ["errMsg": "uploadFile:fail \(error.localizedDescription)"])
+        return
+      }
+      self.networkProgress[taskId] = ["loaded": 1, "total": 1, "done": true]
+      let text = responseData.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+      self.respond(requestId, [
+        "statusCode": (response as? HTTPURLResponse)?.statusCode ?? 0,
+        "data": text,
+        "errMsg": "uploadFile:ok",
+      ])
+    }
+    networkTasks[taskId] = task
+    task.resume()
+  }
+
   // MARK: - Media editing and Maps
 
   private func compressVideo(params: [String: Any], completion: @escaping ([String: Any]) -> Void) {
@@ -2724,6 +2834,19 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
         try core?.platformResult(requestId: requestId, result: ["errMsg": "makePhoneCall:ok"])
       case "device.sms":
         presentSms(requestId: requestId, params: params)
+      case "network.download":
+        downloadFile(requestId: requestId, params: params)
+      case "network.upload":
+        uploadFile(requestId: requestId, params: params)
+      case "network.abortTask":
+        let taskId = params["taskId"] as? String ?? ""
+        networkTasks.removeValue(forKey: taskId)?.cancel()
+        networkProgress[taskId] = ["loaded": 0, "total": 0, "done": true]
+        try core?.platformResult(requestId: requestId, result: ["errMsg": "abortTask:ok"])
+      case "network.taskProgress":
+        let taskId = params["taskId"] as? String ?? ""
+        let progress = networkProgress[taskId] ?? ["loaded": 0, "total": 0, "done": false]
+        try core?.platformResult(requestId: requestId, result: progress)
       case "media.compressVideo":
         compressVideo(params: params) { [weak self] result in
           self?.respond(requestId, result)

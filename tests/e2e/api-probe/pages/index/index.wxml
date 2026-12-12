@@ -23,6 +23,7 @@
     <button id="open-beacon" bindtap="openBeacon">iBeacon</button>
     <button id="open-native" bindtap="openNative">原生通讯与检测</button>
     <button id="open-sockets" bindtap="openSockets">套接字</button>
+    <button id="open-media-edit" bindtap="openMediaEdit">媒体编辑与地图</button>
   </view>
   <text id="probe-log">{{log}}</text>
 </view>

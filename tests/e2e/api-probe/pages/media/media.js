@@ -84,6 +84,9 @@ Page(Object.assign({
       ['videoContext play', () => wx.createVideoContext('gallery-video').play()],
       ['videoContext pause', () => wx.createVideoContext('gallery-video').pause()],
       ['videoContext seek(0.5)', () => wx.createVideoContext('gallery-video').seek(0.5)],
+      ['videoContext playbackRate(1.5)', () => wx.createVideoContext('gallery-video').playbackRate(1.5)],
+      ['videoContext requestFullScreen', () => wx.createVideoContext('gallery-video').requestFullScreen({ direction: 90 })],
+      ['videoContext exitFullScreen', () => wx.createVideoContext('gallery-video').exitFullScreen()],
 
       ['mapContext getScale', () => wx.createMapContext('gallery-map').getScale()],
       ['mapContext getCenter', () => wx.createMapContext('gallery-map').getCenterLocation()],

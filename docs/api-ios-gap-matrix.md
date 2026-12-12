@@ -27,6 +27,7 @@ API stays absent instead of faking success.
 | Background fetch / cache / update | 4 | blocked | BGTaskScheduler cannot reproduce WeChat's background fetch; `updateWeChatApp` has no store |
 | Location UI | 3 | 1 implemented, 2 blocked | `openLocation` via Maps; `chooseLocation` / `choosePoi` need a map picker UI |
 | TCP / UDP / local IP | 3 | implemented | Network.framework + `getifaddrs` |
+| HTTP transfers (upload/download) | — | added with this pass | `URLSession` downloadTask + multipart uploadTask |
 
 ## Final tally
 
