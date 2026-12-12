@@ -19,6 +19,7 @@
     <button id="open-network" bindtap="openNetwork">网络</button>
     <button id="open-media" bindtap="openMedia">媒体与音频</button>
     <button id="open-ui" bindtap="openUI">界面与导航</button>
+    <button id="open-bluetooth" bindtap="openBluetooth">蓝牙与 BLE</button>
   </view>
   <text id="probe-log">{{log}}</text>
 </view>

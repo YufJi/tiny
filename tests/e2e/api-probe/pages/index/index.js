@@ -237,6 +237,10 @@ Page({
     wx.navigateTo({ url: '/pages/ui/ui' })
   },
 
+  openBluetooth() {
+    wx.navigateTo({ url: '/pages/bluetooth/bluetooth' })
+  },
+
   runMap() {
     const context = wx.createMapContext('map')
     context.getScale({
