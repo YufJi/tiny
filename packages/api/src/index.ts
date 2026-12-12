@@ -1,5 +1,6 @@
 import type { ApiContext, ApiHost } from './context'
 import { createBasicsApi } from './basics'
+import { createBeaconApi } from './beacon'
 import { createBluetoothApi } from './bluetooth'
 import { createBluetoothBleApi } from './bluetooth-ble'
 import { createCanvasApi } from './canvas'
@@ -83,6 +84,7 @@ export function createApiHost(
   const table: ApiHost = {
     ...createSystemApi(apiContext),
     ...createBasicsApi(apiContext),
+    ...createBeaconApi(apiContext),
     ...createBluetoothApi(apiContext),
     ...createBluetoothBleApi(apiContext),
     ...createGlobalEventApi(apiContext),

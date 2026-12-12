@@ -13,7 +13,7 @@ API stays absent instead of faking success.
 | Group | Names | iOS plan | Mechanism |
 | --- | ---: | --- | --- |
 | Bluetooth / BLE | 30 | 27 implemented, 3 blocked (pair/paired/MTU-set) | CoreBluetooth |
-| Beacons | 7 | implement | CoreLocation iBeacon ranging |
+| Beacons | 7 | implemented | CoreLocation iBeacon ranging |
 | Wi-Fi | 12 | blocked | iOS has no public Wi-Fi scan/connect API; `NEHotspotNetwork` needs the Access WiFi Information entitlement and only reveals the current network |
 | NFC / HCE | 7 | blocked | CoreNFC reads tags but iOS forbids card emulation (HCE) and WeChat's adapter targets HCE |
 | Phone / SMS / contacts / calendar | 5 | implement | `tel:`, `MFMessageComposeViewController`, Contacts, EventKit |

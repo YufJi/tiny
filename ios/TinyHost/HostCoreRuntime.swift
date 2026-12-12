@@ -36,6 +36,7 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
   private var documentPreview: UIDocumentInteractionController?
   private var batteryObserversInstalled = false
   private var bluetooth: BluetoothHost?
+  private var beacons: BeaconHost?
   private var sockets: [String: URLSessionWebSocketTask] = [:]
   /// Last network type reported by `NWPathMonitor`, served to `wx.getNetworkType`.
   private var currentNetworkType = "wifi"
@@ -1405,6 +1406,20 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
     }
   }
 
+  // MARK: - Beacons
+
+  private func beaconHost() -> BeaconHost {
+    if let beacons { return beacons }
+    let host = BeaconHost()
+    host.onEvent = { [weak self] name, payload in
+      Task { @MainActor in
+        try? self?.core?.command(["type": "emitEvent", "name": name, "payload": payload])
+      }
+    }
+    beacons = host
+    return host
+  }
+
   // MARK: - Web sockets
 
   private func emitEvent(_ name: String, _ payload: [String: Any]) {
@@ -2402,6 +2417,15 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
         try core?.platformResult(requestId: requestId, result: [
           "errMsg": "openSystemBluetoothSetting:ok",
         ])
+      case "beacon.start":
+        try core?.platformResult(requestId: requestId, result: [
+          "errMsg": beaconHost().start(uuids: (params["uuids"] as? [String]) ?? []),
+        ])
+      case "beacon.stop":
+        beaconHost().stop()
+        try core?.platformResult(requestId: requestId, result: ["errMsg": "stopBeaconDiscovery:ok"])
+      case "beacon.list":
+        try core?.platformResult(requestId: requestId, result: ["beacons": beaconHost().list()])
       case "bluetooth.bleConnect":
         bluetoothHost().connect(deviceId: params["deviceId"] as? String ?? "") { [weak self] message in
           self?.respond(requestId, ["errMsg": message])
@@ -2997,5 +3021,104 @@ extension BluetoothHost: CBPeripheralDelegate {
   func peripheral(_ peripheral: CBPeripheral, didReadRSSI RSSI: NSNumber, error: Error?) {
     let deviceId = peripheral.identifier.uuidString
     pendingRssi.removeValue(forKey: deviceId)?(RSSI.intValue, error?.localizedDescription)
+  }
+}
+
+
+/// iBeacon ranging over CoreLocation. `CLBeaconRegion.ranging` needs location
+/// permission; the manager asks for "when in use" and reports denial through
+/// the service-change event.
+final class BeaconHost: NSObject, CLLocationManagerDelegate {
+  private var manager: CLLocationManager?
+  private var regions: [CLBeaconRegion] = []
+  private var current: [[String: Any]] = []
+  private var ranging = false
+  private var lastAvailable: Bool?
+  var onEvent: ((String, [String: Any]) -> Void)?
+
+  private func ensureManager() -> CLLocationManager {
+    if let manager { return manager }
+    let created = CLLocationManager()
+    created.delegate = self
+    manager = created
+    return created
+  }
+
+  func start(uuids: [String]) -> String {
+    let manager = ensureManager()
+    if manager.authorizationStatus == .denied || manager.authorizationStatus == .restricted {
+      return "startBeaconDiscovery:fail auth deny"
+    }
+    manager.requestWhenInUseAuthorization()
+    stopRegions()
+    regions = uuids.compactMap { raw in
+      guard let uuid = UUID(uuidString: raw) else { return nil }
+      return CLBeaconRegion(uuid: uuid, identifier: "tiny-beacon-\(raw)")
+    }
+    for region in regions {
+      manager.startRangingBeacons(in: region)
+    }
+    ranging = true
+    emitServiceChange(available: true)
+    return "startBeaconDiscovery:ok"
+  }
+
+  func stop() {
+    stopRegions()
+    ranging = false
+    emitServiceChange(available: false)
+  }
+
+  func list() -> [[String: Any]] {
+    current
+  }
+
+  private func stopRegions() {
+    guard let manager else { return }
+    for region in regions {
+      manager.stopRangingBeacons(in: region)
+    }
+    regions = []
+    current = []
+  }
+
+  private func emitServiceChange(available: Bool) {
+    if lastAvailable == available { return }
+    lastAvailable = available
+    onEvent?("beaconServiceChange", [
+      "available": available,
+      "discovering": ranging && available,
+    ])
+  }
+
+  func locationManager(_ manager: CLLocationManager, didRangeBeacons beacons: [CLBeacon], in region: CLBeaconRegion) {
+    let payload: [[String: Any]] = beacons.map { beacon in
+      let proximity: Int
+      switch beacon.proximity {
+      case .immediate: proximity = 1
+      case .near: proximity = 2
+      case .far: proximity = 3
+      default: proximity = 0
+      }
+      return [
+        "uuid": beacon.proximityUUID.uuidString,
+        "major": beacon.major.intValue,
+        "minor": beacon.minor.intValue,
+        "proximity": proximity,
+        "accuracy": beacon.accuracy,
+        "rssi": beacon.rssi,
+      ]
+    }
+    current = payload
+    onEvent?("beaconUpdate", ["beacons": payload])
+  }
+
+  func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+    let available = manager.authorizationStatus == .authorizedWhenInUse
+      || manager.authorizationStatus == .authorizedAlways
+    if manager.authorizationStatus == .denied || manager.authorizationStatus == .restricted {
+      ranging = false
+    }
+    emitServiceChange(available: available && ranging)
   }
 }
