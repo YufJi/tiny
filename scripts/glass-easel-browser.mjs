@@ -1834,6 +1834,159 @@ export async function runMiniProgramAcceptance({ baseUrl, app = 'mini', browser 
   }
 }
 
+/**
+ * `tests/apps/api-probe` covers the APIs added by the API roadmap end to end:
+ * deterministic storage/fs/canvas/worker probes on load, then interaction
+ * probes (file pickers, audio playback, scanner failure, map commands) driven
+ * through the real render tree.
+ */
+export async function runApiProbeAcceptance({ baseUrl, app = 'api-probe', browser }) {
+  const step = createStep('api-probe')
+  const page = await browser.newPage({ viewport: { width: 1000, height: 760 } })
+  const pageErrors = []
+  const failureShot = path.join(rootDir, 'tests/host/generated/acceptance-api-probe-failure.png')
+  page.on('pageerror', (error) => pageErrors.push(error.message))
+
+  let currentStep = 'start'
+  try {
+    await step('boot the api probe fixture', async () => {
+      currentStep = 'boot the api probe fixture'
+      await page.goto(appUrl(baseUrl, app), { waitUntil: 'domcontentloaded', timeout: STEP_TIMEOUT })
+      await page.waitForFunction(() => Boolean(window.__tinyRuntime), null, { timeout: STEP_TIMEOUT })
+      assert.equal(pageErrors.length, 0, `page errors during boot: ${pageErrors.join(' | ')}`)
+    })
+
+    const activeRender = async () => {
+      await page.waitForSelector('iframe.tiny-runtime-render-frame[data-state="active"]', {
+        state: 'attached',
+        timeout: STEP_TIMEOUT,
+      })
+      const src = await page.locator('iframe.tiny-runtime-render-frame[data-state="active"]').getAttribute('src')
+      const url = src ? new URL(src, baseUrl).href : ''
+      const frame = page.frames().find((item) => item.url() === url)
+      assert.ok(frame, 'active render iframe was not found')
+      return frame
+    }
+    let render = await activeRender()
+    const logText = async () => {
+      render = await activeRender()
+      return render.locator('#app').innerText()
+    }
+    const waitForLine = async (needle) => {
+      currentStep = `wait for probe line "${needle}"`
+      const deadline = Date.now() + STEP_TIMEOUT
+      let last = ''
+      while (Date.now() < deadline) {
+        last = await logText()
+        if (last.includes(needle)) return last
+        await page.waitForTimeout(150)
+      }
+      throw new Error(`probe line "${needle}" was not reported: ${last}`)
+    }
+    const click = async (id) => {
+      currentStep = `tap #${id}`
+      await (await activeRender()).locator(`#${id}`).click()
+    }
+    const pickFile = async (id, assetPath) => {
+      const chooser = page.waitForEvent('filechooser', { timeout: 10_000 })
+      await click(id)
+      try {
+        await (await chooser).setFiles(path.join(rootDir, assetPath))
+      } catch (error) {
+        // The hidden input is appended before the picker is opened; fall back to
+        // it when the browser refuses the programmatic file chooser.
+        await page.locator('input[type=file]').last().setInputFiles(path.join(rootDir, assetPath))
+        void error
+      }
+    }
+
+    await step('deterministic apis report ok', async () => {
+      currentStep = 'deterministic apis report ok'
+      const text = await waitForLine('ready')
+      for (const line of ['storage:ok', 'batch:ok', 'fs:ok', 'offscreen:ok', 'worker:ok']) {
+        assert.ok(text.includes(line), `missing deterministic probe ${line}: ${text}`)
+      }
+    })
+
+    await step('request and download reach the host origin', async () => {
+      currentStep = 'request and download reach the host origin'
+      const service = page.frames().find((frame) => frame.url().includes('/service.html'))
+      assert.ok(service, 'service frame was not found')
+      await service.evaluate((value) => {
+        const pages = getCurrentPages()
+        pages[pages.length - 1].setData({ baseUrl: value })
+      }, baseUrl)
+      await click('run-network')
+      await waitForLine('request:ok')
+      await waitForLine('download:ok')
+    })
+
+    await step('image picker returns a temp file', async () => {
+      currentStep = 'image picker returns a temp file'
+      await pickFile('choose-image', 'tests/apps/api-probe/assets/pixel.png')
+      await waitForLine('chooseImage:ok')
+    })
+
+    await step('media picker returns a temp file', async () => {
+      currentStep = 'media picker returns a temp file'
+      await pickFile('choose-media', 'tests/apps/api-probe/assets/pixel.png')
+      await waitForLine('chooseMedia:ok')
+    })
+
+    await step('video picker returns metadata', async () => {
+      currentStep = 'video picker returns metadata'
+      await pickFile('choose-video', 'tests/apps/api-probe/assets/probe.webm')
+      await waitForLine('chooseVideo:ok')
+    })
+
+    await step('inner audio plays to the end', async () => {
+      currentStep = 'inner audio plays to the end'
+      await click('play-audio')
+      await waitForLine('audio:ok')
+    })
+
+    await step('scanner fails honestly without a camera', async () => {
+      currentStep = 'scanner fails honestly without a camera'
+      await click('scan-code')
+      const text = await waitForLine('scan:')
+      // Headless Chrome has no camera permission, so the honest outcome is a
+      // failure; a full scanner result would also satisfy the contract.
+      assert.ok(/scan:(ok|fail:)/.test(text), `unexpected scanner result: ${text}`)
+    })
+
+    await step('map context reads and moves the component', async () => {
+      currentStep = 'map context reads and moves the component'
+      await click('run-map')
+      const text = await waitForLine('map:moved:')
+      assert.ok(text.includes('map:scale:18'), `map scale was not reported: ${text}`)
+      assert.ok(text.includes('map:moved:31.23,121.47'), `map centre did not move: ${text}`)
+    })
+
+    await step('probe leaves no page errors or error diagnostics', async () => {
+      currentStep = 'probe leaves no page errors or error diagnostics'
+      const diagnostics = await page.evaluate(() => window.__tinyRuntime.host.diagnostics)
+      const errors = diagnostics.filter((item) => item.severity === 'error')
+      assert.equal(errors.length, 0, `error diagnostics: ${JSON.stringify(errors).slice(0, 800)}`)
+      assert.equal(pageErrors.length, 0, `page errors: ${pageErrors.join(' | ')}`)
+    })
+
+    console.log('\n✅ [api-probe] acceptance passed.')
+  } catch (error) {
+    try {
+      await fs.mkdir(path.dirname(failureShot), { recursive: true })
+      await page.screenshot({ path: failureShot, fullPage: true })
+    } catch {
+      // Screenshots are best-effort diagnostics.
+    }
+    throw new Error(
+      `API probe acceptance failed during "${currentStep}": ${error instanceof Error ? error.message : String(error)}` +
+        `\nScreenshot: ${failureShot}`,
+    )
+  } finally {
+    await page.close().catch(() => {})
+  }
+}
+
 export async function runWechatDemoAcceptance({ baseUrl, app = 'wechat-demo', browser }) {
   const step = createStep('wechat')
   const page = await browser.newPage({ viewport: { width: 420, height: 900 } })

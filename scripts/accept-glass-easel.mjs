@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import {
   launchAcceptanceBrowser,
   runBrowserAcceptance,
+  runApiProbeAcceptance,
   runDevtoolAcceptance,
   runMiniProgramAcceptance,
   runTaroAcceptance,
@@ -103,6 +104,7 @@ async function runBrowserStages() {
       ['existing example', () => runMiniProgramAcceptance({ baseUrl, app: 'mini', browser })],
       ['Taro 3', () => runTaroAcceptance({ baseUrl, app: 'todo', browser })],
       ['WeChat demo', () => runWechatDemoAcceptance({ baseUrl, app: 'wechat-demo', browser })],
+      ['API probe', () => runApiProbeAcceptance({ baseUrl, app: 'api-probe', browser })],
       ['debugger', () => runDevtoolAcceptance({ baseUrl: devtoolUrl, browser })],
     ]
     const results = await Promise.allSettled(stages.map(([, run]) => run()))

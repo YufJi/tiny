@@ -1,0 +1,11 @@
+{
+  "pages": [
+    "pages/index/index"
+  ],
+  "workers": "workers",
+  "window": {
+    "navigationBarTitleText": "API Probe"
+  },
+  "componentFramework": "glass-easel",
+  "renderer": "webview"
+}

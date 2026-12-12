@@ -324,8 +324,8 @@ iOS 侧同理：媒体、传感器、Worker 三族的 Swift handler 补上后，
 | 检查 | 命令 | 结果 |
 | --- | --- | --- |
 | 覆盖率基线 | `pnpm api:coverage --check` | 219 / 349 名字（62.8%），语义 55.9%，demo 缺口 39 |
-| 单元测试 | `pnpm test` | 145 个文件 / 822 个用例全部通过 |
-| 验收门禁 | `pnpm accept:glass-easel` | 44.6s，五段浏览器全绿 |
+| 单元测试 | `pnpm test` | 837 个用例全部通过 |
+| 验收门禁 | `pnpm accept:glass-easel` | 49.6s，六段浏览器全绿（含 API probe） |
 | iOS 类型检查 | `pnpm --filter @tiny/host-ios typecheck` | 通过 |
 | iOS 模拟器构建 | `xcodebuild -scheme TinyHost -sdk iphonesimulator ARCHS=arm64` | BUILD SUCCEEDED |
 

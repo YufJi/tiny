@@ -1,0 +1,19 @@
+<view class="page">
+  <map
+    id="map"
+    style="width: 300px; height: 180px;"
+    latitude="{{latitude}}"
+    longitude="{{longitude}}"
+    scale="{{scale}}"
+  ></map>
+  <view class="buttons">
+    <button id="choose-image" bindtap="chooseImage">chooseImage</button>
+    <button id="choose-media" bindtap="chooseMedia">chooseMedia</button>
+    <button id="choose-video" bindtap="chooseVideo">chooseVideo</button>
+    <button id="play-audio" bindtap="playAudio">playAudio</button>
+    <button id="scan-code" bindtap="scanCode">scanCode</button>
+    <button id="run-network" bindtap="runNetwork">runNetwork</button>
+    <button id="run-map" bindtap="runMap">runMap</button>
+  </view>
+  <text id="probe-log">{{log}}</text>
+</view>

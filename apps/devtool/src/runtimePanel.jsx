@@ -470,6 +470,7 @@ class RuntimePanel extends PureComponent {
         manifest,
         wasmCoreFactory,
         serviceUrl: threadUrl('service.html'),
+        generatedBase: generatedBaseFor(app.id),
         renderUrl: threadUrl('render.html'),
         initialPath,
         container: surface,

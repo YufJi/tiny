@@ -98,6 +98,8 @@ export type DevtoolRuntimeOptions = {
   manifest: RuntimeManifest
   appId?: string
   serviceUrl: string
+  /** Generated asset root for worker scripts (falls back to the service URL). */
+  generatedBase?: string
   renderUrl: string
   initialPath: string
   systemInfo?: Partial<SystemInfo>
@@ -217,7 +219,8 @@ export class DevtoolRuntimeClient {
         onShareMenu: (visible) => this.update({ shareMenuVisible: visible }),
         emitGlobalEvent: (name, payload) => emitGlobalEvent(name, payload),
         resolveWorkerUrl: (workerPath) => {
-          const base = this.options.serviceUrl.replace(/\/[^/]*$/, '')
+          const base = this.options.generatedBase
+            ?? this.options.serviceUrl.replace(/\/[^/]*$/, '')
           return `${base}/${workerPath.split('/').map(encodeURIComponent).join('/')}`
         },
       })
