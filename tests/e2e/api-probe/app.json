@@ -4,7 +4,8 @@
     "pages/device/device",
     "pages/storage/storage",
     "pages/network/network",
-    "pages/media/media"
+    "pages/media/media",
+    "pages/ui/ui"
   ],
   "workers": "workers",
   "window": {

@@ -18,6 +18,7 @@
     <button id="open-storage" bindtap="openStorage">存储与文件</button>
     <button id="open-network" bindtap="openNetwork">网络</button>
     <button id="open-media" bindtap="openMedia">媒体与音频</button>
+    <button id="open-ui" bindtap="openUI">界面与导航</button>
   </view>
   <text id="probe-log">{{log}}</text>
 </view>

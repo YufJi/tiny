@@ -233,6 +233,10 @@ Page({
     wx.navigateTo({ url: '/pages/media/media' })
   },
 
+  openUI() {
+    wx.navigateTo({ url: '/pages/ui/ui' })
+  },
+
   runMap() {
     const context = wx.createMapContext('map')
     context.getScale({
