@@ -14,6 +14,7 @@
     <button id="scan-code" bindtap="scanCode">scanCode</button>
     <button id="run-network" bindtap="runNetwork">runNetwork</button>
     <button id="run-map" bindtap="runMap">runMap</button>
+    <button id="open-device" bindtap="openDevice">设备与系统</button>
   </view>
   <text id="probe-log">{{log}}</text>
 </view>

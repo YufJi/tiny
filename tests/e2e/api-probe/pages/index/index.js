@@ -217,6 +217,10 @@ Page({
     })
   },
 
+  openDevice() {
+    wx.navigateTo({ url: '/pages/device/device' })
+  },
+
   runMap() {
     const context = wx.createMapContext('map')
     context.getScale({
