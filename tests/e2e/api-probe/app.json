@@ -10,7 +10,8 @@
     "pages/beacon/beacon",
     "pages/native/native",
     "pages/sockets/sockets",
-    "pages/media-edit/media-edit"
+    "pages/media-edit/media-edit",
+    "pages/sensors/sensors"
   ],
   "workers": "workers",
   "window": {

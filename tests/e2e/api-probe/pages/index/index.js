@@ -257,6 +257,10 @@ Page({
     wx.navigateTo({ url: '/pages/media-edit/media-edit' })
   },
 
+  openSensors() {
+    wx.navigateTo({ url: '/pages/sensors/sensors' })
+  },
+
   runMap() {
     const context = wx.createMapContext('map')
     context.getScale({
