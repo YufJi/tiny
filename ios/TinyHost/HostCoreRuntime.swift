@@ -1,4 +1,5 @@
 import AudioToolbox
+import AVFoundation
 import Contacts
 import CoreBluetooth
 import CoreLocation
@@ -41,6 +42,8 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
   private var bluetooth: BluetoothHost?
   private var beacons: BeaconHost?
   private var smsComposer: SmsComposer?
+  private var audioOptions: [String: Bool] = [:]
+  private var debugEnabled = false
   private var sockets: [String: URLSessionWebSocketTask] = [:]
   /// Last network type reported by `NWPathMonitor`, served to `wx.getNetworkType`.
   private var currentNetworkType = "wifi"
@@ -182,6 +185,7 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
     self.meta = meta
     self.manifest = manifest
     installBatteryMonitoring()
+    installAudioMonitoring()
     let templatesFile = generatedRoot.appendingPathComponent(
       "apps/\(app.id)/assets/templates.js"
     )
@@ -1410,6 +1414,43 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
     }
   }
 
+  // MARK: - Audio / accessibility events
+
+  private func installAudioMonitoring() {
+    let center = NotificationCenter.default
+    center.addObserver(
+      forName: UIScreen.capturedDidChangeNotification,
+      object: nil,
+      queue: .main,
+    ) { [weak self] _ in
+      Task { @MainActor in
+        guard let self else { return }
+        try? self.core?.command([
+          "type": "emitEvent",
+          "name": "screenRecordingStateChanged",
+          "payload": ["state": UIScreen.main.isCaptured ? "on" : "off"],
+        ])
+      }
+    }
+    center.addObserver(
+      forName: AVAudioSession.interruptionNotification,
+      object: nil,
+      queue: .main,
+    ) { [weak self] notification in
+      Task { @MainActor in
+        guard let self else { return }
+        let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt ?? 0
+        let type = AVAudioSession.InterruptionType(rawValue: raw)
+        let name = type == .began ? "audioInterruptionBegin" : "audioInterruptionEnd"
+        try? self.core?.command([
+          "type": "emitEvent",
+          "name": name,
+          "payload": [:],
+        ])
+      }
+    }
+  }
+
   // MARK: - Native communication
 
   private func presentSms(requestId: String, params: [String: Any]) {
@@ -2541,6 +2582,23 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
         try core?.platformResult(requestId: requestId, result: ["errMsg": "makePhoneCall:ok"])
       case "device.sms":
         presentSms(requestId: requestId, params: params)
+      case "device.screenRecording":
+        try core?.platformResult(requestId: requestId, result: [
+          "state": UIScreen.main.isCaptured ? "on" : "off",
+          "errMsg": "getScreenRecordingState:ok",
+        ])
+      case "device.accessibility":
+        try core?.platformResult(requestId: requestId, result: [
+          "open": UIAccessibility.isVoiceOverRunning,
+          "errMsg": "checkIsOpenAccessibility:ok",
+        ])
+      case "device.debugMode":
+        debugEnabled = (params["enableDebug"] as? Bool) ?? true
+        try core?.platformResult(requestId: requestId, result: ["errMsg": "setEnableDebug:ok"])
+      case "audio.setOption":
+        audioOptions["mixWithOther"] = (params["mixWithOther"] as? Bool) ?? true
+        audioOptions["obeyMuteSwitch"] = (params["obeyMuteSwitch"] as? Bool) ?? true
+        try core?.platformResult(requestId: requestId, result: ["errMsg": "setInnerAudioOption:ok"])
       case "device.addContact":
         addPhoneContact(params: params) { [weak self] message in
           self?.respond(requestId, ["errMsg": message])

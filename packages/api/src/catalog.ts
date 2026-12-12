@@ -324,6 +324,18 @@ export const API_CATALOG = {
   addPhoneContact: { status: 'partial', host: 'device.addContact' },
   addPhoneCalendar: { status: 'partial', host: 'device.addCalendar' },
   addPhoneRepeatCalendar: { status: 'partial', host: 'device.addCalendar' },
+  // Native screen/accessibility probes and the debug flag: iOS host only.
+  getScreenRecordingState: { status: 'partial', host: 'device.screenRecording' },
+  onScreenRecordingStateChanged: { status: 'partial', host: 'device.screenRecording' },
+  offScreenRecordingStateChanged: { status: 'partial', host: 'device.screenRecording' },
+  checkIsOpenAccessibility: { status: 'partial', host: 'device.accessibility' },
+  setEnableDebug: { status: 'partial', host: 'device.debugMode' },
+  // Interruption events ride the audio session; setInnerAudioOption stores flags.
+  setInnerAudioOption: { status: 'partial', host: 'audio.setOption' },
+  onAudioInterruptionBegin: { status: 'partial', host: 'audio.setOption' },
+  offAudioInterruptionBegin: { status: 'partial', host: 'audio.setOption' },
+  onAudioInterruptionEnd: { status: 'partial', host: 'audio.setOption' },
+  offAudioInterruptionEnd: { status: 'partial', host: 'audio.setOption' },
   onBeaconUpdate: { status: 'partial', host: 'beacon.start' },
   offBeaconUpdate: { status: 'partial', host: 'beacon.start' },
   onBeaconServiceChange: { status: 'partial', host: 'beacon.start' },

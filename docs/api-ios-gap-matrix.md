@@ -17,10 +17,10 @@ API stays absent instead of faking success.
 | Wi-Fi | 12 | blocked | iOS has no public Wi-Fi scan/connect API; `NEHotspotNetwork` needs the Access WiFi Information entitlement and only reveals the current network |
 | NFC / HCE | 7 | blocked | CoreNFC reads tags but iOS forbids card emulation (HCE) and WeChat's adapter targets HCE |
 | Phone / SMS / contacts / calendar | 5 | implemented | `tel:`, `MFMessageComposeViewController`, Contacts, EventKit |
-| Screen recording / accessibility / debug | 5 | implement | `UIScreen.isCaptured`, `UIAccessibility` |
+| Screen recording / accessibility / debug | 5 | implemented | `UIScreen.isCaptured`, `UIAccessibility` |
 | Media contexts | 10 | video only | `video` componentCommand; no camera/live-player/pusher/WebAudio component on iOS |
 | Media editing | 3 | 2 of 3 | `compressVideo` (AVAssetExportSession), `openVideoEditor` (UIVideoEditorController); `editImage` needs an editor UI |
-| Audio interruption / inner-audio option | 5 | implement | AVAudioSession notifications; options stored |
+| Audio interruption / inner-audio option | 5 | implemented | AVAudioSession notifications; options stored |
 | Page chrome / preload | 15 | blocked | PC/devtool host concepts (window state, home button, poster, preload APIs) |
 | Route events | 14 | blocked | semantics tied to WeChat's custom routing; no confirmed contract |
 | Mini-program jumps | 7 | 2 of 7 | `exitMiniProgram` / `restartMiniProgram` native; cross-app jumps have no target |

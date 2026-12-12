@@ -1,5 +1,5 @@
 import type { ApiContext, ApiHost } from './context'
-import { callHost } from './run-api'
+import { callHost, runApi } from './run-api'
 
 /**
  * `wx.createInnerAudioContext()`.
@@ -20,6 +20,13 @@ type Listener = (event: AudioEvent) => void
 
 export function createInnerAudioApi(context: ApiContext): ApiHost {
   return {
+    setInnerAudioOption: (params: unknown = {}) => runApi(params, 'setInnerAudioOption', () => {
+      const options = (params ?? {}) as { mixWithOther?: unknown; obeyMuteSwitch?: unknown }
+      return callHost(context, 'audio.setOption', {
+        mixWithOther: options.mixWithOther !== false,
+        obeyMuteSwitch: options.obeyMuteSwitch !== false,
+      })
+    }),
     createInnerAudioContext: () => createInnerAudioContext(context),
   }
 }

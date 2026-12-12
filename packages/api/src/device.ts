@@ -39,6 +39,25 @@ export function createDeviceApi(context: ApiContext): ApiHost {
       'device.scanCode',
       params as Record<string, unknown>,
     )),
+    getScreenRecordingState: (params: unknown = {}) => runApi(
+      params,
+      'getScreenRecordingState',
+      async () => ({
+        ...(await callHost(context, 'device.screenRecording') as Record<string, unknown>),
+      }),
+    ),
+    checkIsOpenAccessibility: (params: unknown = {}) => runApi(
+      params,
+      'checkIsOpenAccessibility',
+      async () => ({
+        ...(await callHost(context, 'device.accessibility') as Record<string, unknown>),
+      }),
+    ),
+    setEnableDebug: (params: unknown = {}) => runApi(params, 'setEnableDebug', () => callHost(
+      context,
+      'device.debugMode',
+      { enableDebug: (params as { enableDebug?: unknown }).enableDebug !== false },
+    )),
     getScreenBrightness: (params: unknown = {}) => runApi(params, 'getScreenBrightness', () => (
       callHost(context, 'screen.getBrightness')
     )),
