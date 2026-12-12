@@ -43,9 +43,13 @@ function findDevice() {
   const payload = JSON.parse(fs.readFileSync(deviceJson, 'utf8'))
   const physical = (payload.result?.devices ?? []).filter((device) => {
     const properties = device.properties ?? {}
+    const connection = properties.connection ?? {}
+    // `devicectl list` can report a stale state while the device is reachable
+    // through a paired wired/network tunnel; let the install command decide.
+    const reachable = connection.state === 'connected' || connection.pairingState === 'paired'
     return properties.hardware?.reality === 'physical'
       && properties.hardware?.deviceType === 'iPhone'
-      && properties.connection?.state === 'connected'
+      && reachable
   })
   if (physical.length === 0) {
     throw new Error('No connected physical iPhone. Connect the device and trust this Mac.')
