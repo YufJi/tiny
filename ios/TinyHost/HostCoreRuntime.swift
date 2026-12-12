@@ -1397,6 +1397,14 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
     return host
   }
 
+  /// Platform replies may originate in CoreBluetooth delegate callbacks; the
+  /// caller runs on the main queue but the class is main-actor isolated.
+  nonisolated private func respond(_ requestId: String, _ result: [String: Any]) {
+    Task { @MainActor [weak self] in
+      try? self?.core?.platformResult(requestId: requestId, result: result)
+    }
+  }
+
   // MARK: - Web sockets
 
   private func emitEvent(_ name: String, _ payload: [String: Any]) {
@@ -2394,6 +2402,101 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
         try core?.platformResult(requestId: requestId, result: [
           "errMsg": "openSystemBluetoothSetting:ok",
         ])
+      case "bluetooth.bleConnect":
+        bluetoothHost().connect(deviceId: params["deviceId"] as? String ?? "") { [weak self] message in
+          self?.respond(requestId, ["errMsg": message])
+        }
+      case "bluetooth.bleDisconnect":
+        bluetoothHost().disconnect(deviceId: params["deviceId"] as? String ?? "")
+        try core?.platformResult(requestId: requestId, result: ["errMsg": "closeBLEConnection:ok"])
+      case "bluetooth.bleServices":
+        bluetoothHost().services(deviceId: params["deviceId"] as? String ?? "") { [weak self] services, error in
+          guard let self else { return }
+          if let error {
+            self.respond(requestId, ["errMsg": "getBLEDeviceServices:fail \(error)"])
+            return
+          }
+          let list: [[String: Any]] = (services ?? []).map {
+            ["uuid": $0.uuid.uuidString, "isPrimary": $0.isPrimary]
+          }
+          self.respond(requestId, ["services": list, "errMsg": "getBLEDeviceServices:ok"])
+        }
+      case "bluetooth.bleCharacteristics":
+        bluetoothHost().characteristics(
+          deviceId: params["deviceId"] as? String ?? "",
+          serviceId: params["serviceId"] as? String ?? "",
+        ) { [weak self] characteristics, error in
+          guard let self else { return }
+          if let error {
+            self.respond(requestId, ["errMsg": "getBLEDeviceCharacteristics:fail \(error)"])
+            return
+          }
+          let list: [[String: Any]] = (characteristics ?? []).map { characteristic in
+            [
+              "uuid": characteristic.uuid.uuidString,
+              "properties": [
+                "read": characteristic.properties.contains(.read),
+                "write": characteristic.properties.contains(.write)
+                  || characteristic.properties.contains(.writeWithoutResponse),
+                "notify": characteristic.properties.contains(.notify),
+                "indicate": characteristic.properties.contains(.indicate),
+              ],
+            ]
+          }
+          self.respond(requestId, ["characteristics": list, "errMsg": "getBLEDeviceCharacteristics:ok"])
+        }
+      case "bluetooth.bleRssi":
+        bluetoothHost().rssi(deviceId: params["deviceId"] as? String ?? "") { [weak self] value, error in
+          guard let self else { return }
+          if let error {
+            self.respond(requestId, ["errMsg": "getBLEDeviceRSSI:fail \(error)"])
+            return
+          }
+          self.respond(requestId, ["RSSI": value ?? 0, "errMsg": "getBLEDeviceRSSI:ok"])
+        }
+      case "bluetooth.bleRead":
+        bluetoothHost().read(
+          deviceId: params["deviceId"] as? String ?? "",
+          serviceId: params["serviceId"] as? String ?? "",
+          characteristicId: params["characteristicId"] as? String ?? "",
+        ) { [weak self] data, error in
+          guard let self else { return }
+          if let error {
+            self.respond(requestId, ["errMsg": "readBLECharacteristicValue:fail \(error)"])
+            return
+          }
+          self.respond(requestId, [
+            "value": data?.base64EncodedString() ?? "",
+            "errMsg": "readBLECharacteristicValue:ok",
+          ])
+        }
+      case "bluetooth.bleWrite":
+        let payload = Data(base64Encoded: params["value"] as? String ?? "") ?? Data()
+        bluetoothHost().write(
+          deviceId: params["deviceId"] as? String ?? "",
+          serviceId: params["serviceId"] as? String ?? "",
+          characteristicId: params["characteristicId"] as? String ?? "",
+          data: payload,
+        ) { [weak self] message in
+          self?.respond(requestId, ["errMsg": message])
+        }
+      case "bluetooth.bleNotify":
+        bluetoothHost().notify(
+          deviceId: params["deviceId"] as? String ?? "",
+          serviceId: params["serviceId"] as? String ?? "",
+          characteristicId: params["characteristicId"] as? String ?? "",
+          enabled: (params["state"] as? Bool) ?? true,
+        ) { [weak self] message in
+          self?.respond(requestId, ["errMsg": message])
+        }
+      case "bluetooth.bleMtu":
+        guard let mtu = bluetoothHost().mtu(deviceId: params["deviceId"] as? String ?? "") else {
+          try core?.platformResult(requestId: requestId, result: [
+            "errMsg": "getBLEMTU:fail device is not connected",
+          ])
+          return
+        }
+        try core?.platformResult(requestId: requestId, result: ["mtu": mtu, "errMsg": "getBLEMTU:ok"])
       case "socket.connect":
         try core?.platformResult(requestId: requestId, result: connectSocket(params))
       case "socket.send":
@@ -2543,6 +2646,15 @@ final class BluetoothHost: NSObject, CBCentralManagerDelegate {
   private var lastDiscovering: Bool?
   private var deviceOrder: [String] = []
   private var devicesById: [String: [String: Any]] = [:]
+  private var peripheralById: [String: CBPeripheral] = [:]
+  private var connectedIds = Set<String>()
+  private var pendingConnect: [String: (String) -> Void] = [:]
+  private var pendingServices: [String: ([CBService]?, String?) -> Void] = [:]
+  private var pendingCharacteristics: [String: ([CBCharacteristic]?, String?) -> Void] = [:]
+  private var pendingReads: [String: (Data?, String?) -> Void] = [:]
+  private var pendingWrites: [String: (String) -> Void] = [:]
+  private var pendingNotify: [String: (String) -> Void] = [:]
+  private var pendingRssi: [String: (Int?, String?) -> Void] = [:]
   var onEvent: ((String, [String: Any]) -> Void)?
 
   private func ensureCentral() -> CBCentralManager {
@@ -2650,7 +2762,31 @@ final class BluetoothHost: NSObject, CBCentralManagerDelegate {
     }
     if devicesById[deviceId] == nil { deviceOrder.append(deviceId) }
     devicesById[deviceId] = device
+    peripheralById[deviceId] = peripheral
     onEvent?("bluetoothDeviceFound", ["devices": [device]])
+  }
+
+  func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+    let deviceId = peripheral.identifier.uuidString
+    connectedIds.insert(deviceId)
+    peripheral.delegate = self
+    let completion = pendingConnect.removeValue(forKey: deviceId)
+    completion?("createBLEConnection:ok")
+    onEvent?("bleConnectionStateChange", ["deviceId": deviceId, "connected": true])
+    onEvent?("bleMTUChange", ["deviceId": deviceId, "mtu": mtu(deviceId: deviceId) ?? 23])
+  }
+
+  func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+    let deviceId = peripheral.identifier.uuidString
+    let message = error?.localizedDescription ?? "connection failed"
+    pendingConnect.removeValue(forKey: deviceId)?("createBLEConnection:fail \(message)")
+  }
+
+  func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+    let deviceId = peripheral.identifier.uuidString
+    connectedIds.remove(deviceId)
+    pendingConnect.removeValue(forKey: deviceId)?("createBLEConnection:fail disconnected")
+    onEvent?("bleConnectionStateChange", ["deviceId": deviceId, "connected": false])
   }
 
   private func emitStateIfNeeded() {
@@ -2662,5 +2798,204 @@ final class BluetoothHost: NSObject, CBCentralManagerDelegate {
       "available": available,
       "discovering": discovering,
     ])
+  }
+}
+
+
+extension BluetoothHost {
+  func connect(deviceId: String, completion: @escaping (String) -> Void) {
+    let manager = ensureCentral()
+    guard manager.state == .poweredOn else {
+      completion("createBLEConnection:fail not available")
+      return
+    }
+    guard let peripheral = lookupPeripheral(deviceId) else {
+      completion("createBLEConnection:fail device not found")
+      return
+    }
+    guard !connectedIds.contains(deviceId) else {
+      completion("createBLEConnection:ok")
+      return
+    }
+    pendingConnect[deviceId] = completion
+    peripheral.delegate = self
+    manager.connect(peripheral, options: nil)
+  }
+
+  func disconnect(deviceId: String) {
+    if let peripheral = peripheralById[deviceId] {
+      ensureCentral().cancelPeripheralConnection(peripheral)
+    }
+  }
+
+  func services(deviceId: String, completion: @escaping ([CBService]?, String?) -> Void) {
+    guard let peripheral = lookupPeripheral(deviceId) else {
+      completion(nil, "device not found")
+      return
+    }
+    pendingServices[deviceId] = completion
+    peripheral.delegate = self
+    peripheral.discoverServices(nil)
+  }
+
+  func characteristics(
+    deviceId: String,
+    serviceId: String,
+    completion: @escaping ([CBCharacteristic]?, String?) -> Void,
+  ) {
+    guard let peripheral = lookupPeripheral(deviceId) else {
+      completion(nil, "device not found")
+      return
+    }
+    guard let service = findService(peripheral, serviceId) else {
+      completion(nil, "service not found")
+      return
+    }
+    pendingCharacteristics[deviceId] = completion
+    peripheral.delegate = self
+    peripheral.discoverCharacteristics(nil, for: service)
+  }
+
+  func read(deviceId: String, serviceId: String, characteristicId: String, completion: @escaping (Data?, String?) -> Void) {
+    guard let peripheral = lookupPeripheral(deviceId), let characteristic = findCharacteristic(peripheral, serviceId, characteristicId) else {
+      completion(nil, "characteristic not found")
+      return
+    }
+    pendingReads[deviceId] = completion
+    peripheral.readValue(for: characteristic)
+  }
+
+  func write(
+    deviceId: String,
+    serviceId: String,
+    characteristicId: String,
+    data: Data,
+    completion: @escaping (String) -> Void,
+  ) {
+    guard let peripheral = lookupPeripheral(deviceId), let characteristic = findCharacteristic(peripheral, serviceId, characteristicId) else {
+      completion("writeBLECharacteristicValue:fail characteristic not found")
+      return
+    }
+    pendingWrites[deviceId] = completion
+    peripheral.writeValue(data, for: characteristic, type: .withResponse)
+  }
+
+  func notify(
+    deviceId: String,
+    serviceId: String,
+    characteristicId: String,
+    enabled: Bool,
+    completion: @escaping (String) -> Void,
+  ) {
+    guard let peripheral = lookupPeripheral(deviceId), let characteristic = findCharacteristic(peripheral, serviceId, characteristicId) else {
+      completion("notifyBLECharacteristicValueChange:fail characteristic not found")
+      return
+    }
+    pendingNotify[deviceId] = completion
+    peripheral.setNotifyValue(enabled, for: characteristic)
+  }
+
+  func rssi(deviceId: String, completion: @escaping (Int?, String?) -> Void) {
+    guard let peripheral = lookupPeripheral(deviceId), connectedIds.contains(deviceId) else {
+      completion(nil, "device is not connected")
+      return
+    }
+    pendingRssi[deviceId] = completion
+    peripheral.readRSSI()
+  }
+
+  func mtu(deviceId: String) -> Int? {
+    guard let peripheral = peripheralById[deviceId], connectedIds.contains(deviceId) else { return nil }
+    return peripheral.maximumWriteValueLength(for: .withoutResponse) + 3
+  }
+
+  private func lookupPeripheral(_ deviceId: String) -> CBPeripheral? {
+    if let peripheral = peripheralById[deviceId] { return peripheral }
+    guard let uuid = UUID(uuidString: deviceId) else { return nil }
+    guard let peripheral = ensureCentral().retrievePeripherals(withIdentifiers: [uuid]).first else {
+      return nil
+    }
+    peripheralById[deviceId] = peripheral
+    return peripheral
+  }
+
+  private func findService(_ peripheral: CBPeripheral, _ serviceId: String) -> CBService? {
+    peripheral.services?.first { $0.uuid.uuidString.caseInsensitiveCompare(serviceId) == .orderedSame }
+  }
+
+  private func findCharacteristic(
+    _ peripheral: CBPeripheral,
+    _ serviceId: String,
+    _ characteristicId: String,
+  ) -> CBCharacteristic? {
+    guard let service = findService(peripheral, serviceId) else { return nil }
+    return service.characteristics?.first {
+      $0.uuid.uuidString.caseInsensitiveCompare(characteristicId) == .orderedSame
+    }
+  }
+}
+
+extension BluetoothHost: CBPeripheralDelegate {
+  func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+    let deviceId = peripheral.identifier.uuidString
+    pendingServices.removeValue(forKey: deviceId)?(peripheral.services, error?.localizedDescription)
+  }
+
+  func peripheral(
+    _ peripheral: CBPeripheral,
+    didDiscoverCharacteristicsFor service: CBService,
+    error: Error?,
+  ) {
+    let deviceId = peripheral.identifier.uuidString
+    pendingCharacteristics.removeValue(forKey: deviceId)?(
+      service.characteristics,
+      error?.localizedDescription,
+    )
+  }
+
+  func peripheral(
+    _ peripheral: CBPeripheral,
+    didUpdateValueFor characteristic: CBCharacteristic,
+    error: Error?,
+  ) {
+    let deviceId = peripheral.identifier.uuidString
+    if let pending = pendingReads.removeValue(forKey: deviceId) {
+      pending(characteristic.value, error?.localizedDescription)
+      return
+    }
+    guard characteristic.isNotifying, error == nil, let value = characteristic.value else { return }
+    onEvent?("bleCharacteristicValueChange", [
+      "deviceId": deviceId,
+      "serviceId": characteristic.service?.uuid.uuidString ?? "",
+      "characteristicId": characteristic.uuid.uuidString,
+      "value": value.base64EncodedString(),
+    ])
+  }
+
+  func peripheral(
+    _ peripheral: CBPeripheral,
+    didWriteValueFor characteristic: CBCharacteristic,
+    error: Error?,
+  ) {
+    let deviceId = peripheral.identifier.uuidString
+    let message = error.map { "writeBLECharacteristicValue:fail \($0.localizedDescription)" }
+      ?? "writeBLECharacteristicValue:ok"
+    pendingWrites.removeValue(forKey: deviceId)?(message)
+  }
+
+  func peripheral(
+    _ peripheral: CBPeripheral,
+    didUpdateNotificationStateFor characteristic: CBCharacteristic,
+    error: Error?,
+  ) {
+    let deviceId = peripheral.identifier.uuidString
+    let message = error.map { "notifyBLECharacteristicValueChange:fail \($0.localizedDescription)" }
+      ?? "notifyBLECharacteristicValueChange:ok"
+    pendingNotify.removeValue(forKey: deviceId)?(message)
+  }
+
+  func peripheral(_ peripheral: CBPeripheral, didReadRSSI RSSI: NSNumber, error: Error?) {
+    let deviceId = peripheral.identifier.uuidString
+    pendingRssi.removeValue(forKey: deviceId)?(RSSI.intValue, error?.localizedDescription)
   }
 }

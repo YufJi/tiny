@@ -1,6 +1,7 @@
 import type { ApiContext, ApiHost } from './context'
 import { createBasicsApi } from './basics'
 import { createBluetoothApi } from './bluetooth'
+import { createBluetoothBleApi } from './bluetooth-ble'
 import { createCanvasApi } from './canvas'
 import { describeApi } from './catalog'
 import { createWorkletApi } from './worklet'
@@ -83,6 +84,7 @@ export function createApiHost(
     ...createSystemApi(apiContext),
     ...createBasicsApi(apiContext),
     ...createBluetoothApi(apiContext),
+    ...createBluetoothBleApi(apiContext),
     ...createGlobalEventApi(apiContext),
     ...createStorageApi(apiContext),
     ...createNavigationApi(apiContext),
