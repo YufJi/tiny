@@ -334,6 +334,9 @@ export const API_CATALOG = {
   compressVideo: { status: 'partial', host: 'media.compressVideo' },
   openVideoEditor: { status: 'partial', host: 'media.openVideoEditor' },
   openLocation: { status: 'partial', host: 'location.open' },
+  // Native lifecycle: back to the launcher / relaunch the app.
+  exitMiniProgram: { status: 'partial', host: 'device.exitMiniProgram' },
+  restartMiniProgram: { status: 'partial', host: 'device.restartMiniProgram' },
   // Native screen/accessibility probes and the debug flag: iOS host only.
   getScreenRecordingState: { status: 'partial', host: 'device.screenRecording' },
   onScreenRecordingStateChanged: { status: 'partial', host: 'device.screenRecording' },

@@ -65,6 +65,12 @@ struct MiniProgramView: View {
     .onAppear {
       session.startIfNeeded()
     }
+    .onChange(of: session.exitRequested) { requested in
+      if requested {
+        onClose()
+        dismiss()
+      }
+    }
     .onChange(of: scenePhase) { phase in
       session.setVisible(phase == .active)
     }

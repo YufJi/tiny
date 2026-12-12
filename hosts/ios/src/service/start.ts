@@ -299,6 +299,8 @@ const IOS_HOST_API_KEYS = [
   'media.compressVideo',
   'media.openVideoEditor',
   'location.open',
+  'device.exitMiniProgram',
+  'device.restartMiniProgram',
   'page.selectedTextRange',
   'page.pipActive',
   'navigate.to',

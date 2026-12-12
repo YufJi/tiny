@@ -47,6 +47,9 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
   private var audioOptions: [String: Bool] = [:]
   private var socketsHost: SocketHost?
   private var videoEditorDelegate: VideoEditorDelegate?
+  /// Set by the session; invoked after the reply has been sent.
+  var onExitRequest: (() -> Void)?
+  var onRestartRequest: (() -> Void)?
   private var debugEnabled = false
   private var sockets: [String: URLSessionWebSocketTask] = [:]
   /// Last network type reported by `NWPathMonitor`, served to `wx.getNetworkType`.
@@ -2770,6 +2773,12 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
         try core?.platformResult(requestId: requestId, result: [
           "localip": SocketHost.localIPAddress(),
         ])
+      case "device.exitMiniProgram":
+        try core?.platformResult(requestId: requestId, result: ["errMsg": "exitMiniProgram:ok"])
+        DispatchQueue.main.async { [weak self] in self?.onExitRequest?() }
+      case "device.restartMiniProgram":
+        try core?.platformResult(requestId: requestId, result: ["errMsg": "restartMiniProgram:ok"])
+        DispatchQueue.main.async { [weak self] in self?.onRestartRequest?() }
       case "device.screenRecording":
         try core?.platformResult(requestId: requestId, result: [
           "state": UIScreen.main.isCaptured ? "on" : "off",

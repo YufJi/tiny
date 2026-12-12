@@ -68,6 +68,8 @@ const CALLBACK_APIS = [
   'compressVideo',
   'openVideoEditor',
   'openLocation',
+  'exitMiniProgram',
+  'restartMiniProgram',
   'hideKeyboard',
   'getStorage',
   'setStorage',

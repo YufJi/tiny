@@ -23,10 +23,21 @@ API stays absent instead of faking success.
 | Audio interruption / inner-audio option | 5 | implemented | AVAudioSession notifications; options stored |
 | Page chrome / preload | 15 | blocked | PC/devtool host concepts (window state, home button, poster, preload APIs) |
 | Route events | 14 | blocked | semantics tied to WeChat's custom routing; no confirmed contract |
-| Mini-program jumps | 7 | 2 of 7 | `exitMiniProgram` / `restartMiniProgram` native; cross-app jumps have no target |
+| Mini-program jumps | 7 | 2 implemented, 5 blocked | `exitMiniProgram` / `restartMiniProgram` native; cross-app jumps have no target |
 | Background fetch / cache / update | 4 | blocked | BGTaskScheduler cannot reproduce WeChat's background fetch; `updateWeChatApp` has no store |
 | Location UI | 3 | 1 implemented, 2 blocked | `openLocation` via Maps; `chooseLocation` / `choosePoi` need a map picker UI |
 | TCP / UDP / local IP | 3 | implemented | Network.framework + `getifaddrs` |
+
+## Final tally
+
+130 gaps: **58 implemented on the iOS host** (Bluetooth 27, Beacons 7, phone/SMS/
+contacts/calendar 5, screen/accessibility/debug 5, media contexts 1 (video),
+media editing 2, audio 5, TCP/UDP/local IP 3, mini-program lifecycle 2,
+openLocation 1) and **72 blocked** with the reasons below (Wi-Fi 12, NFC/HCE 7,
+PC chrome 15, route events 14, cross-program jumps 5, background fetch/cache 4,
+media contexts 9, editImage 1, chooseLocation/choosePoi 2, Bluetooth pairing/MTU 3).
+The blocked groups have no public iOS API or entitlement; keeping them absent is
+the honest outcome.
 
 ## Bluetooth / BLE (30)
 

@@ -55,4 +55,14 @@ describe('native media editing and Maps', () => {
       params: { latitude: 31.23, longitude: 121.47, name: 'Shanghai' },
     })
   })
+
+  test('exitMiniProgram and restartMiniProgram forward to the host', async () => {
+    const { host, calls } = createHost()
+    await host.exitMiniProgram({})
+    await host.restartMiniProgram({})
+    expect(calls.map((call) => call.method)).toEqual([
+      'device.exitMiniProgram',
+      'device.restartMiniProgram',
+    ])
+  })
 })
