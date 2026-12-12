@@ -245,6 +245,10 @@ Page({
     wx.navigateTo({ url: '/pages/beacon/beacon' })
   },
 
+  openNative() {
+    wx.navigateTo({ url: '/pages/native/native' })
+  },
+
   runMap() {
     const context = wx.createMapContext('map')
     context.getScale({
