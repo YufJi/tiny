@@ -261,6 +261,10 @@ Page({
     wx.navigateTo({ url: '/pages/sensors/sensors' })
   },
 
+  openMisc() {
+    wx.navigateTo({ url: '/pages/misc/misc' })
+  },
+
   runMap() {
     const context = wx.createMapContext('map')
     context.getScale({

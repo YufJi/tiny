@@ -11,7 +11,8 @@
     "pages/native/native",
     "pages/sockets/sockets",
     "pages/media-edit/media-edit",
-    "pages/sensors/sensors"
+    "pages/sensors/sensors",
+    "pages/misc/misc"
   ],
   "workers": "workers",
   "window": {

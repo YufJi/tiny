@@ -1,0 +1,7 @@
+<view class="page">
+  <text class="hint">杂项：Worker、离屏画布与像素、身份 Mock、剪贴板、扩展配置、字体、加密随机数与运行时错误订阅。</text>
+  <scroll-view scroll-y class="buttons">
+    <button wx:for="{{names}}" wx:key="index" data-index="{{index}}" bindtap="run">{{item}}</button>
+  </scroll-view>
+  <text class="log">{{log}}</text>
+</view>
