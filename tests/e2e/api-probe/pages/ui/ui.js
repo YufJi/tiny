@@ -8,6 +8,15 @@ Page(Object.assign({
 
   onLoad() {
     this.entries = [
+      ['checkIsPictureInPictureActive', () => wx.checkIsPictureInPictureActive({})],
+      ['setTabBarStyle', () => wx.setTabBarStyle({ color: '#333333', selectedColor: '#0a7aff' })],
+      ['setTabBarItem', () => wx.setTabBarItem({ index: 0, text: 'Home' })],
+      ['setTabBarBadge', () => wx.setTabBarBadge({ index: 0, text: '1' })],
+      ['removeTabBarBadge', () => wx.removeTabBarBadge({ index: 0 })],
+      ['showTabBarRedDot', () => wx.showTabBarRedDot({ index: 0 })],
+      ['hideTabBarRedDot', () => wx.hideTabBarRedDot({ index: 0 })],
+      ['showTabBar', () => wx.showTabBar({})],
+      ['hideTabBar', () => wx.hideTabBar({})],
       ['showToast', () => wx.showToast({ title: 'Tiny gallery', icon: 'none' })],
       ['hideToast', () => wx.hideToast()],
       ['showLoading', () => wx.showLoading({ title: 'Loading' })],

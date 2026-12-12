@@ -9,6 +9,56 @@ Page(Object.assign({
   onLoad() {
     this.entries = [
       // Worker.
+      ['nextTick', () => {
+        let ticks = 0
+        wx.nextTick(() => { ticks += 1 })
+        return 'scheduled'
+      }],
+      ['getRandomValues', () => {
+        const bytes = new Uint8Array(4)
+        return wx.getRandomValues(bytes).then((result) => ({
+          bytes: Array.prototype.slice.call(new Uint8Array(result.randomValues || bytes), 0, 4),
+        }))
+      }],
+      ['createBufferURL / revokeBufferURL', () => {
+        const url = wx.createBufferURL(new Uint8Array([1, 2, 3]))
+        wx.revokeBufferURL(url)
+        return url
+      }],
+      ['requestIdleCallback / cancelIdleCallback', () => {
+        let fired = false
+        const id = wx.requestIdleCallback(() => { fired = true })
+        wx.cancelIdleCallback(id)
+        return 'scheduled'
+      }],
+      ['getUserInfo', () => wx.getUserInfo({})],
+      ['base64ToArrayBuffer / arrayBufferToBase64', () => {
+        const buffer = wx.base64ToArrayBuffer('AQID')
+        return wx.arrayBufferToBase64(buffer)
+      }],
+      ['createAnimation', () => {
+        const animation = wx.createAnimation({ duration: 200 })
+        animation.opacity(0.5).step()
+        return typeof animation.export()
+      }],
+      ['createCanvasContext', () => {
+        const context = wx.createCanvasContext('gallery-canvas')
+        return typeof context.draw
+      }],
+      ['createSelectorQuery', () => new Promise((resolve) => {
+        wx.createSelectorQuery()
+          .select('.page')
+          .boundingClientRect((rect) => resolve(rect || 'no rect'))
+          .exec()
+      })],
+      ['createIntersectionObserver', () => new Promise((resolve) => {
+        const observer = wx.createIntersectionObserver(this)
+        observer.relativeToViewport().observe('.page', (result) => {
+          observer.disconnect()
+          resolve(result.intersectionRatio)
+        })
+        setTimeout(() => resolve('observing'), 500)
+      })],
       ['createWorker + round trip', () => {
         if (this.worker) return 'already created'
         this.worker = wx.createWorker('workers/echo.js')

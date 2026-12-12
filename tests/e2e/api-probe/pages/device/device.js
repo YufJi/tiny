@@ -8,6 +8,13 @@ Page(Object.assign({
 
   onLoad() {
     this.entries = [
+      ['getSystemInfoAsync', () => wx.getSystemInfoAsync()],
+      ['getAccountInfoSync', () => wx.getAccountInfoSync()],
+      ['getApiCategory', () => wx.getApiCategory('showToast')],
+      ['getRendererUserAgent', () => wx.getRendererUserAgent()],
+      ['getUpdateManager', () => Promise.resolve(typeof wx.getUpdateManager())],
+      ['setBackgroundFetchToken', () => wx.setBackgroundFetchToken({ token: 'tiny-gallery' })],
+      ['getBackgroundFetchToken', () => wx.getBackgroundFetchToken()],
       ['getSystemInfoSync', () => wx.getSystemInfoSync()],
       ['getSystemInfo', () => wx.getSystemInfo()],
       ['getWindowInfo', () => wx.getWindowInfo()],

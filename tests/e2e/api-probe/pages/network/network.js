@@ -10,6 +10,28 @@ Page(Object.assign({
 
   onLoad() {
     this.entries = [
+      ['sendSocketMessage (global)', () => wx.sendSocketMessage({ data: 'global-ping' })],
+      ['closeSocket (global)', () => wx.closeSocket({ code: 1000, reason: 'global' })],
+      ['watch socket open', () => {
+        wx.onSocketOpen((payload) => this.report('socketOpen', 'event', payload))
+        return 'listening'
+      }],
+      ['unwatch socket open', () => wx.offSocketOpen()],
+      ['watch socket message', () => {
+        wx.onSocketMessage((payload) => this.report('socketMessage', 'event', payload))
+        return 'listening'
+      }],
+      ['unwatch socket message', () => wx.offSocketMessage()],
+      ['watch socket close', () => {
+        wx.onSocketClose((payload) => this.report('socketClose', 'event', payload))
+        return 'listening'
+      }],
+      ['unwatch socket close', () => wx.offSocketClose()],
+      ['watch socket error', () => {
+        wx.onSocketError((payload) => this.report('socketError', 'event', payload))
+        return 'listening'
+      }],
+      ['unwatch socket error', () => wx.offSocketError()],
       ['request GET example.com', () => wx.request({ url: 'https://example.com' })],
       ['request with header', () => wx.request({
         url: 'https://example.com',

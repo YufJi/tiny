@@ -98,6 +98,12 @@ Page(Object.assign({
         return 'listening'
       }],
       ['unwatch characteristic value', () => wx.offBLECharacteristicValueChange()],
+      ['watch MTU change', () => {
+        wx.onBLEMTUChange((payload) => this.report('bleMTUChange', 'event', payload))
+        return 'listening'
+      }],
+      ['unwatch MTU change', () => wx.offBLEMTUChange()],
+      ['getBLEDeviceRSSI', () => wx.getBLEDeviceRSSI({ deviceId: this.deviceId })],
       ['getBLEDeviceRSSI', () => wx.getBLEDeviceRSSI({ deviceId: this.deviceId })],
       ['getBLEMTU', () => wx.getBLEMTU({ deviceId: this.deviceId })],
       ['watch connection state', () => {

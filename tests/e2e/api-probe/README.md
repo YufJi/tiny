@@ -40,3 +40,9 @@ pnpm ios:sim              # or open the project and run TinyHost
 
 APIs that a host cannot honour report `fail` with the host's `errMsg`; that is
 the intended way to see which capabilities the current host really has.
+
+## Coverage check
+
+`pnpm check:gallery` (also part of `pnpm accept:glass-easel`) scans the page
+sources and fails when any supported API in the catalog has no `wx.<name>` case,
+so the gallery cannot silently fall behind the API table.

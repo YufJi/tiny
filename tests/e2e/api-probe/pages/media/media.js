@@ -13,6 +13,30 @@ Page(Object.assign({
 
   onLoad() {
     this.entries = [
+      ['saveVideoToPhotosAlbum', () => wx.saveVideoToPhotosAlbum({ filePath: media.VIDEO_URL })],
+      ['saveMediaToPhotosAlbum', () => wx.saveMediaToPhotosAlbum({ filePath: media.IMAGE_DATA_URL, mediaType: 'image' })],
+      ['playBackgroundAudio', () => wx.playBackgroundAudio({
+        dataUrl: media.WAV_DATA_URL,
+        title: 'Tiny gallery',
+      })],
+      ['pauseBackgroundAudio', () => wx.pauseBackgroundAudio()],
+      ['stopBackgroundAudio', () => wx.stopBackgroundAudio()],
+      ['seekBackgroundAudio', () => wx.seekBackgroundAudio({ position: 0 })],
+      ['getBackgroundAudioPlayerState', () => wx.getBackgroundAudioPlayerState()],
+      ['startRecord', () => wx.startRecord({ duration: 3000 })],
+      ['stopRecord', () => wx.stopRecord()],
+      ['watch background audio', () => {
+        wx.onBackgroundAudioPlay((payload) => this.report('backgroundAudioPlay', 'event', payload))
+        wx.onBackgroundAudioPause((payload) => this.report('backgroundAudioPause', 'event', payload))
+        wx.onBackgroundAudioStop((payload) => this.report('backgroundAudioStop', 'event', payload))
+        return 'listening'
+      }],
+      ['unwatch background audio', () => {
+        wx.offBackgroundAudioPlay()
+        wx.offBackgroundAudioPause()
+        wx.offBackgroundAudioStop()
+        return 'removed'
+      }],
       ['chooseImage', () => wx.chooseImage({ count: 1, sourceType: ['album'] })],
       ['chooseMedia', () => wx.chooseMedia({ count: 1, mediaType: ['image'], sourceType: ['album'] })],
       ['chooseVideo', () => wx.chooseVideo({ sourceType: ['album'] })],

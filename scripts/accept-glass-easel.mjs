@@ -26,6 +26,7 @@ const steps = [
   ['Check runtime core purity', ['node', 'scripts/check-runtime-purity.mjs']],
   ['Check runtime layer boundaries', ['node', 'scripts/check-runtime-layers.mjs']],
   ['Run unit tests', ['pnpm', 'test']],
+  ['Check the API gallery covers every supported API', ['node', 'scripts/check-gallery-coverage.mjs']],
 ]
 
 let ok = true
