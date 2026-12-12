@@ -1,7 +1,8 @@
 {
   "pages": [
     "pages/index/index",
-    "pages/device/device"
+    "pages/device/device",
+    "pages/storage/storage"
   ],
   "workers": "workers",
   "window": {

@@ -221,6 +221,10 @@ Page({
     wx.navigateTo({ url: '/pages/device/device' })
   },
 
+  openStorage() {
+    wx.navigateTo({ url: '/pages/storage/storage' })
+  },
+
   runMap() {
     const context = wx.createMapContext('map')
     context.getScale({

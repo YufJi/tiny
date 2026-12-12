@@ -1,0 +1,7 @@
+<view class="page">
+  <text class="hint">存储与文件：同步/异步/批量存储、FileSystemManager 全方法。路径固定在 wxfile://usr/gallery。</text>
+  <scroll-view scroll-y class="buttons">
+    <button wx:for="{{names}}" wx:key="index" data-index="{{index}}" bindtap="run">{{item}}</button>
+  </scroll-view>
+  <text class="log">{{log}}</text>
+</view>
