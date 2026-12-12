@@ -12,7 +12,8 @@
     "pages/sockets/sockets",
     "pages/media-edit/media-edit",
     "pages/sensors/sensors",
-    "pages/misc/misc"
+    "pages/misc/misc",
+    "pages/lifecycle/lifecycle"
   ],
   "workers": "workers",
   "window": {

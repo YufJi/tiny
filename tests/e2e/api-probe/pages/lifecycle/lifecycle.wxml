@@ -1,0 +1,7 @@
+<view class="page">
+  <text class="hint">路由与生命周期：navigateTo/redirectTo/reLaunch 会离开本页；restartMiniProgram 会重建整个小程序；exitMiniProgram 返回原生 launcher（iOS）。</text>
+  <scroll-view scroll-y class="buttons">
+    <button wx:for="{{names}}" wx:key="index" data-index="{{index}}" bindtap="run">{{item}}</button>
+  </scroll-view>
+  <text class="log">{{log}}</text>
+</view>

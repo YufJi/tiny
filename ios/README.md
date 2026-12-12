@@ -39,6 +39,7 @@ hosts/ios/                         iOS 的前端标准包（pnpm workspace）
 
 ## 能力
 
+- API 画廊：`tests/e2e/api-probe` 提供 14 个页面、200+ 个可点击用例，覆盖当前支持的 `wx.*` 面；`pnpm ios:assets` 后在原生 Launcher 打开它即可逐项体验（说明见 `tests/e2e/api-probe/README.md`）。
 - 原生 Launcher：自动列出 `tests/apps` 与 `tests/e2e` 下的全部 fixture（demo、api-probe、mini、todo、wechat-demo、echarts、custom-tab、vant、wechat-parity、weui 等），点击进入；最多保活最近 3 个小程序会话。
 - 原生导航栏、固定胶囊和 tabBar：标题、返回、返回列表胶囊、tab 图标/选中态/badge/redDot，
   颜色来自页面和 `RUNTIME_STATE`；胶囊 geometry 与 `getMenuButtonBoundingClientRect()` 同源。

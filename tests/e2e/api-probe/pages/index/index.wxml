@@ -26,6 +26,7 @@
     <button id="open-media-edit" bindtap="openMediaEdit">媒体编辑与地图</button>
     <button id="open-sensors" bindtap="openSensors">传感器与位置</button>
     <button id="open-misc" bindtap="openMisc">杂项与身份</button>
+    <button id="open-lifecycle" bindtap="openLifecycle">路由与生命周期</button>
   </view>
   <text id="probe-log">{{log}}</text>
 </view>

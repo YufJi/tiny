@@ -265,6 +265,10 @@ Page({
     wx.navigateTo({ url: '/pages/misc/misc' })
   },
 
+  openLifecycle() {
+    wx.navigateTo({ url: '/pages/lifecycle/lifecycle' })
+  },
+
   runMap() {
     const context = wx.createMapContext('map')
     context.getScale({
