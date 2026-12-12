@@ -424,6 +424,8 @@ iOS 侧同理：媒体、传感器、Worker 三族的 Swift handler 补上后，
    参照 `createOffscreenCanvas`：类型定义在 `packages/api/src/context.ts`，由 `hosts/web/src/service-entry.ts`
    注入实现。
 
+剩余缺口的 iOS 落地评估见 [api-ios-gap-matrix.md](api-ios-gap-matrix.md)（哪些能原生实现、哪些需要权限、哪些不可行）。
+
 协议与方法白名单的提案见 [ADR-0023](adr/0023-component-command-channel.md)。三块已按 ADR 落地第一刀：
 `component.invoke` 控制域（含 Rust 侧 `ProtocolDomain::Component`）、`render/thread.ts` 的分发、
 `hosts/web` 的 `invokeComponent`（白名单 + `tiny:command` 事件）、`@tiny/api` 的 `createMapContext`
