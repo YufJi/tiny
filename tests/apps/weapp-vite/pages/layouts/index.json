@@ -1,0 +1,7 @@
+{
+  "navigationBarTitleText": "页面布局",
+  "usingComponents": {
+    "weapp-layout-admin": "/layouts/admin",
+    "weapp-layout-default": "/layouts/default"
+  }
+}

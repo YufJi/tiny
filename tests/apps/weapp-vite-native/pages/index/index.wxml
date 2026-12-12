@@ -1,0 +1,18 @@
+<weapp-layout-default __wvSlotOwnerId="{{__wvSlotOwnerId || __wvOwnerId || ''}}"><view class="page">
+  <view style="display:flex;align-items:center;justify-content:center;">
+    <view>
+      <image style="width:200px;height:190px" src="/logo.png" />
+      <view bind:tap="onClick">Hello World From Weapp-vite!</view>
+    </view>
+  </view>
+  <HelloWorld
+    title="{{hello.title}}"
+    description="{{hello.description}}"
+    docs="{{hello.docs}}"
+    links="{{hello.links}}"
+  />
+  <view style="padding: 24rpx 32rpx 48rpx;">
+    <button bindtap="goToLayouts">打开布局演示页</button>
+  </view>
+</view>
+</weapp-layout-default>

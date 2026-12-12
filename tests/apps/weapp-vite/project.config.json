@@ -1,0 +1,19 @@
+{
+  "description": "weapp-vite wevu (Vue SFC) template build artifact",
+  "projectname": "tiny-weapp-vite-vue-demo",
+  "appid": "touristappid",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "./",
+  "srcMiniprogramRoot": "./",
+  "componentFramework": "glass-easel",
+  "libVersion": "3.17.5",
+  "setting": {
+    "es6": true,
+    "enhance": true,
+    "postcss": false,
+    "minified": false
+  },
+  "simulatorType": "wechat",
+  "simulatorPluginLibVersion": {},
+  "condition": {}
+}

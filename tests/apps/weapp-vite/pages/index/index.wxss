@@ -1,0 +1,36 @@
+.page {
+  box-sizing: border-box;
+  min-height: 100vh;
+  padding: 32rpx;
+  background: #f3f6fb;
+}
+.card {
+  padding: 32rpx;
+  background: #fff;
+  border: 2rpx solid #e2e8f0;
+  border-radius: 24rpx;
+}
+.hero__title {
+  font-size: 36rpx;
+  font-weight: 700;
+  color: #0f172a;
+}
+.hero__desc {
+  margin-top: 16rpx;
+  font-size: 24rpx;
+  line-height: 1.6;
+  color: #475569;
+}
+.counter {
+  display: flex;
+  gap: 24rpx;
+  margin-top: 24rpx;
+  font-size: 26rpx;
+  color: #0f172a;
+}
+.action-btn {
+  margin-top: 24rpx;
+  color: #fff;
+  background: #0f172a;
+  border-radius: 999rpx;
+}

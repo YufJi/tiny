@@ -1,0 +1,7 @@
+{
+  "usingComponents": {
+    "HelloWorld": "/components/HelloWorld/HelloWorld",
+    "weapp-layout-default": "/layouts/default/index"
+  },
+  "navigationBarTitleText": "初始模板"
+}

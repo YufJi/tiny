@@ -1,0 +1,14 @@
+{
+  "pages": [
+    "pages/index/index",
+    "pages/layouts/index"
+  ],
+  "window": {
+    "navigationBarTitleText": "weapp-vite demo"
+  },
+  "style": "v2",
+  "componentFramework": "glass-easel",
+  "sitemapLocation": "sitemap.json",
+  "renderer": "webview",
+  "subPackages": []
+}
