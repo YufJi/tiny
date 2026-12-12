@@ -26,7 +26,7 @@ API stays absent instead of faking success.
 | Mini-program jumps | 7 | 2 of 7 | `exitMiniProgram` / `restartMiniProgram` native; cross-app jumps have no target |
 | Background fetch / cache / update | 4 | blocked | BGTaskScheduler cannot reproduce WeChat's background fetch; `updateWeChatApp` has no store |
 | Location UI | 3 | 1 of 3 | `openLocation` via Maps; `chooseLocation` / `choosePoi` need a map picker UI |
-| TCP / UDP / local IP | 3 | implement | Network.framework + `getifaddrs` |
+| TCP / UDP / local IP | 3 | implemented | Network.framework + `getifaddrs` |
 
 ## Bluetooth / BLE (30)
 

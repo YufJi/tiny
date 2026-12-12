@@ -24,8 +24,8 @@ const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 /** Numbers the roadmap quotes; only raise them as work lands. */
 const BASELINE = {
-  present: 268,
-  semantic: 244,
+  present: 271,
+  semantic: 247,
   demoMissing: 39,
   inert: 0,
 }

@@ -64,6 +64,7 @@ const CALLBACK_APIS = [
   'checkIsOpenAccessibility',
   'setEnableDebug',
   'setInnerAudioOption',
+  'getLocalIPAddress',
   'hideKeyboard',
   'getStorage',
   'setStorage',

@@ -5,6 +5,7 @@ import CoreBluetooth
 import CoreLocation
 import CoreMedia
 import CoreMotion
+import Darwin
 import EventKit
 import Foundation
 import MessageUI
@@ -43,6 +44,7 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
   private var beacons: BeaconHost?
   private var smsComposer: SmsComposer?
   private var audioOptions: [String: Bool] = [:]
+  private var socketsHost: SocketHost?
   private var debugEnabled = false
   private var sockets: [String: URLSessionWebSocketTask] = [:]
   /// Last network type reported by `NWPathMonitor`, served to `wx.getNetworkType`.
@@ -1414,6 +1416,20 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
     }
   }
 
+  // MARK: - Raw sockets
+
+  private func socketHost() -> SocketHost {
+    if let socketsHost { return socketsHost }
+    let host = SocketHost()
+    host.onEvent = { [weak self] name, payload in
+      Task { @MainActor in
+        try? self?.core?.command(["type": "emitEvent", "name": name, "payload": payload])
+      }
+    }
+    socketsHost = host
+    return host
+  }
+
   // MARK: - Audio / accessibility events
 
   private func installAudioMonitoring() {
@@ -2582,6 +2598,47 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
         try core?.platformResult(requestId: requestId, result: ["errMsg": "makePhoneCall:ok"])
       case "device.sms":
         presentSms(requestId: requestId, params: params)
+      case "tcp.connect":
+        socketHost().connect(
+          socketId: params["socketId"] as? String ?? "",
+          address: params["address"] as? String ?? "",
+          port: UInt16(params["port"] as? Int ?? 0),
+        ) { [weak self] message in
+          self?.respond(requestId, ["errMsg": message])
+        }
+      case "tcp.write":
+        let data = Data(base64Encoded: params["data"] as? String ?? "") ?? Data()
+        socketHost().write(socketId: params["socketId"] as? String ?? "", data: data) { [weak self] message in
+          self?.respond(requestId, ["errMsg": message])
+        }
+      case "tcp.close":
+        socketHost().closeTCP(socketId: params["socketId"] as? String ?? "")
+        try core?.platformResult(requestId: requestId, result: ["errMsg": "tcp.close:ok"])
+      case "udp.bind":
+        try core?.platformResult(requestId: requestId, result: [
+          "errMsg": socketHost().bindUDP(
+            socketId: params["socketId"] as? String ?? "",
+            address: params["address"] as? String ?? "",
+            port: UInt16(params["port"] as? Int ?? 0),
+          ),
+        ])
+      case "udp.send":
+        let data = Data(base64Encoded: params["data"] as? String ?? "") ?? Data()
+        try core?.platformResult(requestId: requestId, result: [
+          "errMsg": socketHost().sendUDP(
+            socketId: params["socketId"] as? String ?? "",
+            address: params["address"] as? String ?? "",
+            port: UInt16(params["port"] as? Int ?? 0),
+            data: data,
+          ),
+        ])
+      case "udp.close":
+        socketHost().closeUDP(socketId: params["socketId"] as? String ?? "")
+        try core?.platformResult(requestId: requestId, result: ["errMsg": "udp.close:ok"])
+      case "device.localIP":
+        try core?.platformResult(requestId: requestId, result: [
+          "localip": SocketHost.localIPAddress(),
+        ])
       case "device.screenRecording":
         try core?.platformResult(requestId: requestId, result: [
           "state": UIScreen.main.isCaptured ? "on" : "off",
@@ -3326,5 +3383,242 @@ final class SmsComposer: NSObject, MFMessageComposeViewControllerDelegate {
     controller.dismiss(animated: true) { [weak self] in
       self?.onFinish?(sent)
     }
+  }
+}
+
+
+/// TCP/UDP client sockets over Network.framework (TCP) and BSD sockets (UDP).
+final class SocketHost {
+  private var tcp: [String: TCPClient] = [:]
+  private var udp: [String: UDPClient] = [:]
+  var onEvent: ((String, [String: Any]) -> Void)?
+
+  func connect(socketId: String, address: String, port: UInt16, completion: @escaping (String) -> Void) {
+    let client = tcp[socketId] ?? TCPClient(socketId: socketId)
+    client.emit = { [weak self] type, payload in
+      var merged = payload
+      merged["socketId"] = socketId
+      merged["type"] = type
+      self?.onEvent?("tcpSocketEvent", merged)
+    }
+    tcp[socketId] = client
+    client.connect(address: address, port: port, completion: completion)
+  }
+
+  func write(socketId: String, data: Data, completion: @escaping (String) -> Void) {
+    guard let client = tcp[socketId] else {
+      completion("tcp.write:fail socket is not connected")
+      return
+    }
+    client.write(data, completion: completion)
+  }
+
+  func closeTCP(socketId: String) {
+    tcp.removeValue(forKey: socketId)?.close()
+  }
+
+  func bindUDP(socketId: String, address: String, port: UInt16) -> String {
+    let client = udp[socketId] ?? UDPClient(socketId: socketId)
+    client.emit = { [weak self] type, payload in
+      var merged = payload
+      merged["socketId"] = socketId
+      merged["type"] = type
+      self?.onEvent?("udpSocketEvent", merged)
+    }
+    udp[socketId] = client
+    return client.bind(address: address, port: port)
+  }
+
+  func sendUDP(socketId: String, address: String, port: UInt16, data: Data) -> String {
+    guard let client = udp[socketId] else { return "udp.send:fail socket is not bound" }
+    return client.send(address: address, port: port, data: data)
+  }
+
+  func closeUDP(socketId: String) {
+    udp.removeValue(forKey: socketId)?.close()
+  }
+
+  static func localIPAddress() -> String {
+    var result = ""
+    var ifaddr: UnsafeMutablePointer<ifaddrs>?
+    guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return "" }
+    defer { freeifaddrs(ifaddr) }
+    for pointer in sequence(first: first, next: { $0.pointee.ifa_next }) {
+      let interface = pointer.pointee
+      guard let address = interface.ifa_addr, address.pointee.sa_family == UInt8(AF_INET) else { continue }
+      if String(cString: interface.ifa_name) == "lo0" { continue }
+      var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+      if getnameinfo(
+        address,
+        socklen_t(address.pointee.sa_len),
+        &host,
+        socklen_t(host.count),
+        nil,
+        0,
+        NI_NUMERICHOST,
+      ) == 0 {
+        result = String(cString: host)
+        break
+      }
+    }
+    return result
+  }
+}
+
+final class TCPClient {
+  let socketId: String
+  private var connection: NWConnection?
+  private let queue = DispatchQueue(label: "tiny.tcp")
+  var emit: ((String, [String: Any]) -> Void)?
+
+  init(socketId: String) {
+    self.socketId = socketId
+  }
+
+  func connect(address: String, port: UInt16, completion: @escaping (String) -> Void) {
+    guard let nwPort = NWEndpoint.Port(rawValue: port) else {
+      completion("tcp.connect:fail invalid port")
+      return
+    }
+    let connection = NWConnection(host: NWEndpoint.Host(address), port: nwPort, using: .tcp)
+    self.connection = connection
+    var settled = false
+    connection.stateUpdateHandler = { [weak self] state in
+      switch state {
+      case .ready:
+        if !settled {
+          settled = true
+          completion("tcp.connect:ok")
+          self?.emit?("connect", [:])
+        }
+        self?.receive()
+      case .failed(let error):
+        if !settled {
+          settled = true
+          completion("tcp.connect:fail \(error.localizedDescription)")
+        }
+        self?.emit?("error", ["message": error.localizedDescription])
+        self?.emit?("close", [:])
+      case .cancelled:
+        self?.emit?("close", [:])
+      default:
+        break
+      }
+    }
+    connection.start(queue: queue)
+  }
+
+  func write(_ data: Data, completion: @escaping (String) -> Void) {
+    guard let connection else {
+      completion("tcp.write:fail socket is not connected")
+      return
+    }
+    connection.send(content: data, completion: .contentProcessed { error in
+      completion(error == nil ? "tcp.write:ok" : "tcp.write:fail \(error!.localizedDescription)")
+    })
+  }
+
+  func close() {
+    connection?.cancel()
+    connection = nil
+  }
+
+  private func receive() {
+    connection?.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
+      if let data, !data.isEmpty {
+        self?.emit?("message", ["data": data.base64EncodedString(), "isBuffer": true])
+      }
+      if let error {
+        self?.emit?("error", ["message": error.localizedDescription])
+      }
+      if !isComplete, error == nil {
+        self?.receive()
+      }
+    }
+  }
+}
+
+final class UDPClient {
+  let socketId: String
+  private var fd: Int32 = -1
+  private var source: DispatchSourceRead?
+  private let queue = DispatchQueue(label: "tiny.udp")
+  var emit: ((String, [String: Any]) -> Void)?
+
+  init(socketId: String) {
+    self.socketId = socketId
+  }
+
+  func bind(address: String, port: UInt16) -> String {
+    if fd >= 0 { return "udp.bind:ok" }
+    fd = socket(AF_INET, SOCK_DGRAM, 0)
+    guard fd >= 0 else { return "udp.bind:fail socket()" }
+    var value: Int32 = 1
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &value, socklen_t(MemoryLayout<Int32>.size))
+    var addr = sockaddr_in()
+    addr.sin_family = sa_family_t(AF_INET)
+    addr.sin_port = port.bigEndian
+    addr.sin_addr.s_addr = inet_addr(address.isEmpty ? "0.0.0.0" : address)
+    let bound = withUnsafePointer(to: &addr) { pointer in
+      pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+        Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+      }
+    }
+    guard bound == 0 else {
+      Darwin.close(fd)
+      fd = -1
+      return "udp.bind:fail bind"
+    }
+    let readSource = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
+    readSource.setEventHandler { [weak self] in
+      self?.readAvailable()
+    }
+    readSource.resume()
+    source = readSource
+    return "udp.bind:ok"
+  }
+
+  func send(address: String, port: UInt16, data: Data) -> String {
+    guard fd >= 0 else { return "udp.send:fail socket is not bound" }
+    var addr = sockaddr_in()
+    addr.sin_family = sa_family_t(AF_INET)
+    addr.sin_port = port.bigEndian
+    addr.sin_addr.s_addr = inet_addr(address)
+    let sent = data.withUnsafeBytes { buffer -> Int in
+      withUnsafePointer(to: &addr) { pointer in
+        pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+          sendto(fd, buffer.baseAddress, buffer.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+        }
+      }
+    }
+    return sent >= 0 ? "udp.send:ok" : "udp.send:fail sendto"
+  }
+
+  func close() {
+    source?.cancel()
+    source = nil
+    if fd >= 0 {
+      Darwin.close(fd)
+      fd = -1
+    }
+  }
+
+  private func readAvailable() {
+    var buffer = [UInt8](repeating: 0, count: 65536)
+    var addr = sockaddr_in()
+    var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+    let count = withUnsafeMutablePointer(to: &addr) { pointer in
+      pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+        recvfrom(fd, &buffer, buffer.count, 0, $0, &length)
+      }
+    }
+    guard count > 0 else { return }
+    let data = Data(buffer.prefix(count))
+    emit?("message", [
+      "data": data.base64EncodedString(),
+      "isBuffer": true,
+      "remoteAddress": String(cString: inet_ntoa(addr.sin_addr)),
+      "remotePort": Int(UInt16(bigEndian: addr.sin_port)),
+    ])
   }
 }

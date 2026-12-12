@@ -324,6 +324,10 @@ export const API_CATALOG = {
   addPhoneContact: { status: 'partial', host: 'device.addContact' },
   addPhoneCalendar: { status: 'partial', host: 'device.addCalendar' },
   addPhoneRepeatCalendar: { status: 'partial', host: 'device.addCalendar' },
+  // Raw sockets and the local address: iOS host only.
+  createTCPSocket: { status: 'partial', host: 'tcp.connect' },
+  createUDPSocket: { status: 'partial', host: 'udp.bind' },
+  getLocalIPAddress: { status: 'partial', host: 'device.localIP' },
   // Native screen/accessibility probes and the debug flag: iOS host only.
   getScreenRecordingState: { status: 'partial', host: 'device.screenRecording' },
   onScreenRecordingStateChanged: { status: 'partial', host: 'device.screenRecording' },
