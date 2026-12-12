@@ -295,6 +295,19 @@ export const API_CATALOG = {
 
   // --- compat-stubs.ts: platform surface with no backend ------------------
   // Native-only: the iOS host writes UIScreen.brightness; browsers fail.
+  // Bluetooth adapter + discovery: CoreBluetooth on iOS only.
+  openBluetoothAdapter: { status: 'partial', host: 'bluetooth.openAdapter' },
+  closeBluetoothAdapter: { status: 'partial', host: 'bluetooth.closeAdapter' },
+  getBluetoothAdapterState: { status: 'partial', host: 'bluetooth.adapterState' },
+  startBluetoothDevicesDiscovery: { status: 'partial', host: 'bluetooth.startDiscovery' },
+  stopBluetoothDevicesDiscovery: { status: 'partial', host: 'bluetooth.stopDiscovery' },
+  getBluetoothDevices: { status: 'partial', host: 'bluetooth.devices' },
+  getConnectedBluetoothDevices: { status: 'partial', host: 'bluetooth.connectedDevices' },
+  openSystemBluetoothSetting: { status: 'partial', host: 'bluetooth.openSettings' },
+  onBluetoothAdapterStateChange: { status: 'partial', host: 'bluetooth.openAdapter' },
+  offBluetoothAdapterStateChange: { status: 'partial', host: 'bluetooth.openAdapter' },
+  onBluetoothDeviceFound: { status: 'partial', host: 'bluetooth.openAdapter' },
+  offBluetoothDeviceFound: { status: 'partial', host: 'bluetooth.openAdapter' },
   getScreenBrightness: { status: 'partial', host: 'screen.getBrightness' },
   setScreenBrightness: { status: 'partial', host: 'screen.setBrightness' },
   createBLEPeripheralServer: { status: 'stub' },

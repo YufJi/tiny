@@ -35,6 +35,14 @@ import type {
 /** APIs whose `success` / `fail` / `complete` callbacks the API layer drives. */
 const CALLBACK_APIS = [
   'getSystemInfo',
+  'openBluetoothAdapter',
+  'closeBluetoothAdapter',
+  'getBluetoothAdapterState',
+  'startBluetoothDevicesDiscovery',
+  'stopBluetoothDevicesDiscovery',
+  'getBluetoothDevices',
+  'getConnectedBluetoothDevices',
+  'openSystemBluetoothSetting',
   'hideKeyboard',
   'getStorage',
   'setStorage',

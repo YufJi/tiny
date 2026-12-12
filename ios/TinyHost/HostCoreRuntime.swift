@@ -1,4 +1,5 @@
 import AudioToolbox
+import CoreBluetooth
 import CoreLocation
 import CoreMedia
 import CoreMotion
@@ -34,6 +35,7 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
   private var locationTracking = false
   private var documentPreview: UIDocumentInteractionController?
   private var batteryObserversInstalled = false
+  private var bluetooth: BluetoothHost?
   private var sockets: [String: URLSessionWebSocketTask] = [:]
   /// Last network type reported by `NWPathMonitor`, served to `wx.getNetworkType`.
   private var currentNetworkType = "wifi"
@@ -1381,6 +1383,20 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
     return text
   }
 
+  // MARK: - Bluetooth
+
+  private func bluetoothHost() -> BluetoothHost {
+    if let bluetooth { return bluetooth }
+    let host = BluetoothHost()
+    host.onEvent = { [weak self] name, payload in
+      Task { @MainActor in
+        try? self?.core?.command(["type": "emitEvent", "name": name, "payload": payload])
+      }
+    }
+    bluetooth = host
+    return host
+  }
+
   // MARK: - Web sockets
 
   private func emitEvent(_ name: String, _ payload: [String: Any]) {
@@ -2340,6 +2356,44 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
         try core?.platformResult(requestId: requestId, result: ["errMsg": "stopLocationUpdate:ok"])
       case "network.request":
         performNetworkRequest(requestId: requestId, params: params)
+      case "bluetooth.openAdapter":
+        bluetoothHost().open { [weak self] message in
+          Task { @MainActor in
+            try? self?.core?.platformResult(requestId: requestId, result: ["errMsg": message])
+          }
+        }
+      case "bluetooth.closeAdapter":
+        bluetoothHost().close()
+        try core?.platformResult(requestId: requestId, result: ["errMsg": "closeBluetoothAdapter:ok"])
+      case "bluetooth.adapterState":
+        let snapshot = bluetoothHost().snapshot()
+        try core?.platformResult(requestId: requestId, result: [
+          "available": snapshot.available,
+          "discovering": snapshot.discovering,
+          "errMsg": "getBluetoothAdapterState:ok",
+        ])
+      case "bluetooth.startDiscovery":
+        try core?.platformResult(requestId: requestId, result: [
+          "errMsg": bluetoothHost().startDiscovery(params),
+        ])
+      case "bluetooth.stopDiscovery":
+        bluetoothHost().stopDiscovery()
+        try core?.platformResult(requestId: requestId, result: [
+          "errMsg": "stopBluetoothDevicesDiscovery:ok",
+        ])
+      case "bluetooth.devices":
+        try core?.platformResult(requestId: requestId, result: ["devices": bluetoothHost().devices()])
+      case "bluetooth.connectedDevices":
+        try core?.platformResult(requestId: requestId, result: [
+          "devices": bluetoothHost().connectedDevices(params),
+        ])
+      case "bluetooth.openSettings":
+        if let url = URL(string: UIApplication.openSettingsURLString) {
+          UIApplication.shared.open(url)
+        }
+        try core?.platformResult(requestId: requestId, result: [
+          "errMsg": "openSystemBluetoothSetting:ok",
+        ])
       case "socket.connect":
         try core?.platformResult(requestId: requestId, result: connectSocket(params))
       case "socket.send":
@@ -2475,5 +2529,138 @@ final class LocationDelegate: NSObject, CLLocationManagerDelegate {
 
   func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
     onAuthorization?(manager.authorizationStatus)
+  }
+}
+
+
+/// CoreBluetooth adapter + discovery. Event callbacks run on the main queue
+/// because the central manager is created with `queue: .main`.
+final class BluetoothHost: NSObject, CBCentralManagerDelegate {
+  private var central: CBCentralManager?
+  private var discovering = false
+  private var pendingOpen: ((String) -> Void)?
+  private var lastAvailable: Bool?
+  private var lastDiscovering: Bool?
+  private var deviceOrder: [String] = []
+  private var devicesById: [String: [String: Any]] = [:]
+  var onEvent: ((String, [String: Any]) -> Void)?
+
+  private func ensureCentral() -> CBCentralManager {
+    if let central { return central }
+    let created = CBCentralManager(delegate: self, queue: .main)
+    central = created
+    return created
+  }
+
+  func open(completion: @escaping (String) -> Void) {
+    let manager = ensureCentral()
+    switch manager.state {
+    case .poweredOn:
+      completion("openBluetoothAdapter:ok")
+      emitStateIfNeeded()
+    case .unauthorized:
+      completion("openBluetoothAdapter:fail auth deny")
+    case .poweredOff:
+      completion("openBluetoothAdapter:fail not available")
+    case .unsupported:
+      completion("openBluetoothAdapter:fail not supported")
+    default:
+      pendingOpen = completion
+    }
+  }
+
+  func close() {
+    central?.stopScan()
+    discovering = false
+    emitStateIfNeeded()
+  }
+
+  func snapshot() -> (available: Bool, discovering: Bool) {
+    (central?.state == .poweredOn, discovering)
+  }
+
+  func startDiscovery(_ params: [String: Any]) -> String {
+    let manager = ensureCentral()
+    guard manager.state == .poweredOn else {
+      return "startBluetoothDevicesDiscovery:fail not available"
+    }
+    let services = (params["services"] as? [String] ?? []).compactMap { CBUUID(string: $0) }
+    let allowDuplicates = (params["allowDuplicatesKey"] as? Bool) ?? false
+    manager.scanForPeripherals(
+      withServices: services.isEmpty ? nil : services,
+      options: [CBCentralManagerScanOptionAllowDuplicatesKey: allowDuplicates],
+    )
+    discovering = true
+    emitStateIfNeeded()
+    return "startBluetoothDevicesDiscovery:ok"
+  }
+
+  func stopDiscovery() {
+    central?.stopScan()
+    discovering = false
+    emitStateIfNeeded()
+  }
+
+  func devices() -> [[String: Any]] {
+    deviceOrder.compactMap { devicesById[$0] }
+  }
+
+  func connectedDevices(_ params: [String: Any]) -> [[String: Any]] {
+    let manager = ensureCentral()
+    let services = (params["services"] as? [String] ?? []).compactMap { CBUUID(string: $0) }
+    guard !services.isEmpty else { return [] }
+    return manager.retrieveConnectedPeripherals(withServices: services).map {
+      ["deviceId": $0.identifier.uuidString, "name": $0.name ?? ""]
+    }
+  }
+
+  func centralManagerDidUpdateState(_ central: CBCentralManager) {
+    emitStateIfNeeded()
+    guard let pending = pendingOpen else { return }
+    pendingOpen = nil
+    switch central.state {
+    case .poweredOn: pending("openBluetoothAdapter:ok")
+    case .unauthorized: pending("openBluetoothAdapter:fail auth deny")
+    case .poweredOff: pending("openBluetoothAdapter:fail not available")
+    case .unsupported: pending("openBluetoothAdapter:fail not supported")
+    default: pending("openBluetoothAdapter:fail unknown state")
+    }
+  }
+
+  func centralManager(
+    _ central: CBCentralManager,
+    didDiscover peripheral: CBPeripheral,
+    advertisementData: [String: Any],
+    rssi RSSI: NSNumber,
+  ) {
+    let deviceId = peripheral.identifier.uuidString
+    let localName = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? ""
+    var device: [String: Any] = [
+      "deviceId": deviceId,
+      "name": peripheral.name ?? localName,
+      "localName": localName,
+      "RSSI": RSSI.intValue,
+      "connectable": (advertisementData[CBAdvertisementDataIsConnectable] as? Bool) ?? false,
+    ]
+    if let data = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data {
+      device["advertisData"] = data.base64EncodedString()
+    }
+    if let uuids = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] {
+      device["advertisServiceUUIDs"] = uuids.map(\.uuidString)
+    }
+    if devicesById[deviceId] == nil { deviceOrder.append(deviceId) }
+    devicesById[deviceId] = device
+    onEvent?("bluetoothDeviceFound", ["devices": [device]])
+  }
+
+  private func emitStateIfNeeded() {
+    let available = central?.state == .poweredOn
+    if lastAvailable == available && lastDiscovering == discovering { return }
+    lastAvailable = available
+    lastDiscovering = discovering
+    onEvent?("bluetoothAdapterStateChange", [
+      "available": available,
+      "discovering": discovering,
+    ])
   }
 }
