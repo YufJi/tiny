@@ -229,6 +229,10 @@ Page({
     wx.navigateTo({ url: '/pages/network/network' })
   },
 
+  openMedia() {
+    wx.navigateTo({ url: '/pages/media/media' })
+  },
+
   runMap() {
     const context = wx.createMapContext('map')
     context.getScale({

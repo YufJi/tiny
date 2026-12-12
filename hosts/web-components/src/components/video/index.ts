@@ -67,13 +67,15 @@ export function defineVideo(ctx: BuiltinContext): BuiltinDefinition {
     lifetimes: {
       attached() {
         const runtime = this as unknown as VideoRuntime
-        const host = runtime.getBackendElement?.() ?? null
-        const commandHandler = (event: Event) => {
-          ;(this as unknown as { handleCommand: (event: Event) => void }).handleCommand(event)
+        const commandHost = runtime.getBackendElement?.() ?? null
+        if (commandHost && !runtime._commandHost) {
+          const commandHandler = (event: Event) => {
+            ;(this as unknown as { handleCommand: (event: Event) => void }).handleCommand(event)
+          }
+          commandHost.addEventListener('tiny:command', commandHandler)
+          runtime._commandHost = commandHost
+          runtime._commandHandler = commandHandler
         }
-        host?.addEventListener('tiny:command', commandHandler)
-        runtime._commandHost = host
-        runtime._commandHandler = commandHandler
         const video = (this as unknown as { videoElement: () => HTMLVideoElement | null })
           .videoElement()
         if (!video) return
@@ -94,6 +96,18 @@ export function defineVideo(ctx: BuiltinContext): BuiltinDefinition {
         ;(this as unknown as { apply: () => void }).apply()
         ;(this as unknown as { centerPlayChanged: (value: boolean) => void })
           .centerPlayChanged(Boolean(this.data.showCenterPlayBtn))
+      },
+      ready() {
+        const runtime = this as unknown as VideoRuntime
+        const commandHost = runtime.getBackendElement?.() ?? null
+        if (commandHost && !runtime._commandHost) {
+          const commandHandler = (event: Event) => {
+            ;(this as unknown as { handleCommand: (event: Event) => void }).handleCommand(event)
+          }
+          commandHost.addEventListener('tiny:command', commandHandler)
+          runtime._commandHost = commandHost
+          runtime._commandHandler = commandHandler
+        }
       },
       detached() {
         const runtime = this as unknown as VideoRuntime
@@ -142,10 +156,10 @@ export function defineVideo(ctx: BuiltinContext): BuiltinDefinition {
         try {
           switch (detail.method) {
             case 'play':
-              void Promise.resolve(video.play()).then(
-                () => detail.reply?.({}),
-                (error: unknown) => detail.fail?.(error instanceof Error ? error.message : String(error)),
-              )
+              // The component command channel is synchronous; playback errors
+              // surface through the video's own error event.
+              void Promise.resolve(video.play()).catch(() => undefined)
+              detail.reply?.({})
               return
             case 'pause':
               video.pause()
@@ -169,10 +183,8 @@ export function defineVideo(ctx: BuiltinContext): BuiltinDefinition {
                 webkitEnterFullscreen?: () => void
               }
               if (typeof video.requestFullscreen === 'function') {
-                void video.requestFullscreen().then(
-                  () => detail.reply?.({}),
-                  (error: unknown) => detail.fail?.(error instanceof Error ? error.message : String(error)),
-                )
+                void Promise.resolve(video.requestFullscreen()).catch(() => undefined)
+                detail.reply?.({})
               } else if (typeof element.webkitEnterFullscreen === 'function') {
                 element.webkitEnterFullscreen()
                 detail.reply?.({})
@@ -183,13 +195,9 @@ export function defineVideo(ctx: BuiltinContext): BuiltinDefinition {
             }
             case 'exitFullScreen':
               if (typeof document.exitFullscreen === 'function') {
-                void document.exitFullscreen().then(
-                  () => detail.reply?.({}),
-                  (error: unknown) => detail.fail?.(error instanceof Error ? error.message : String(error)),
-                )
-              } else {
-                detail.reply?.({})
+                void Promise.resolve(document.exitFullscreen()).catch(() => undefined)
               }
+              detail.reply?.({})
               return
             default:
               detail.fail?.(`unsupported method ${String(detail.method)}`)
