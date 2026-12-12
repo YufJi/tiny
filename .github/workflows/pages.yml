@@ -11,7 +11,7 @@ on:
       - 'native/host-core-wasm/**'
       - 'packages/**'
       - 'tools/cli/**'
-      - 'tests/apps/demo/**'
+      - 'tests/e2e/demo/**'
       - 'scripts/build-site-devtool.mjs'
       - 'scripts/devtool-apps.mjs'
       - 'scripts/check-website.mjs'

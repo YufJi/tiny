@@ -115,7 +115,7 @@ pnpm --filter @tiny/host-web-components test
 pnpm accept:glass-easel   # 至少跑 P0 浏览器阶段
 ```
 
-修复前可用以下方式复现：临时在 `tests/apps/demo/pages/semantics/semantics.wxml` 加一个 `<button native>`，`pnpm compile:glass-easel` 后在 render iframe 里读 wrapper 的 computed style。
+修复前可用以下方式复现：临时在 `tests/e2e/demo/pages/semantics/semantics.wxml` 加一个 `<button native>`，`pnpm compile:glass-easel` 后在 render iframe 里读 wrapper 的 computed style。
 
 ## 相关文档
 

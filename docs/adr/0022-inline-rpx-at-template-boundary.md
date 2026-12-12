@@ -37,7 +37,7 @@ inside `url(...)` paths and quoted strings (`url("/icon-10rpx.png")` became
 
 ## Consequences
 
-- `tests/apps/demo/pages/timing` renders three inline styles (static,
+- `tests/e2e/demo/pages/timing` renders three inline styles (static,
   interpolated, `style:` binding) and the browser gate asserts each computed
   width equals `innerWidth / 7.5` and that a `url("/a-10rpx.png")` path is
   untouched.

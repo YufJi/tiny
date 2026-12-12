@@ -12,10 +12,10 @@ TINY_DEVTOOL_PORT=8090 pnpm dev:devtool
 # http://localhost:8090/（8080 被占用时）
 ```
 
-`dev:devtool` 会扫描 `tests/apps/*`（要求目录内存在 `app.json`），为每个测试应用启动
+`dev:devtool` 会扫描 `tests/apps/*` 与 `tests/e2e/*`（要求目录内存在 `app.json`），为每个测试应用启动
 一个 watcher，把产物写到 `apps/devtool/static/runtime/apps/<app>/generated`，再启动
 Vite dev server。首次打开显示测试小程序列表；点击某个应用启动，列表会自动展示已保活/后台
-运行的应用。编译完成后进入应用点 `Reload` 重新加载产物。新增或删除 `tests/apps/*` 后需要
+运行的应用。编译完成后进入应用点 `Reload` 重新加载产物。新增或删除任一 fixture 后需要
 重启 `dev:devtool`。
 
 也可以一次性编译全部测试应用而不启动服务：

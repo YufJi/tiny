@@ -28,7 +28,7 @@ const APP_LABELS = {
 }
 
 const APP_DEFS = discoverTestApps().map((app) => {
-  const label = APP_LABELS[app.id] ?? `tests/apps/${app.id}`
+  const label = APP_LABELS[app.id] ?? app.label ?? app.id
   return {
     id: app.id,
     source: app.sourceDir,

@@ -171,7 +171,7 @@ hosts       hosts/web              -> runtime, bridge, api, host-web-components 
 apps        apps/devtool               -> host-web, host-core-wasm
 tests       tests/host                 -> host-web, host-web-components
                                           (不是 workspace 包)
-fixtures    tests/apps/*               -> 只有源码，编译后交给宿主
+fixtures    tests/apps/*, tests/e2e/*  -> 只有源码，编译后交给宿主
 
 规则：packages/* 不能导入 tools/*、apps/*、hosts/*、tests/*
 ```

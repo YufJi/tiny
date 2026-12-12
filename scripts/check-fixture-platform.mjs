@@ -1,9 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { FIXTURE_ROOTS } from './devtool-apps.mjs'
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const fixturesRoot = path.join(rootDir, 'tests/apps')
 const expected = {
   renderer: 'webview',
   componentFramework: 'glass-easel',
@@ -69,11 +69,14 @@ function collectJsonFiles(directory) {
   return files
 }
 
-const fixtures = fs.readdirSync(fixturesRoot, { withFileTypes: true })
-  .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
-  .map((entry) => path.join(fixturesRoot, entry.name))
-  .filter((directory) => fs.existsSync(path.join(directory, 'app.json')))
-  .sort()
+const fixtures = FIXTURE_ROOTS.flatMap((root) => {
+  const fixturesRoot = path.join(rootDir, root)
+  if (!fs.existsSync(fixturesRoot)) return []
+  return fs.readdirSync(fixturesRoot, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
+    .map((entry) => path.join(fixturesRoot, entry.name))
+    .filter((directory) => fs.existsSync(path.join(directory, 'app.json')))
+}).sort()
 
 for (const fixture of fixtures) {
   const appConfigPath = path.join(fixture, 'app.json')

@@ -1835,7 +1835,7 @@ export async function runMiniProgramAcceptance({ baseUrl, app = 'mini', browser 
 }
 
 /**
- * `tests/apps/api-probe` covers the APIs added by the API roadmap end to end:
+ * `tests/e2e/api-probe` covers the APIs added by the API roadmap end to end:
  * deterministic storage/fs/canvas/worker probes on load, then interaction
  * probes (file pickers, audio playback, scanner failure, map commands) driven
  * through the real render tree.
@@ -1923,19 +1923,19 @@ export async function runApiProbeAcceptance({ baseUrl, app = 'api-probe', browse
 
     await step('image picker returns a temp file', async () => {
       currentStep = 'image picker returns a temp file'
-      await pickFile('choose-image', 'tests/apps/api-probe/assets/pixel.png')
+      await pickFile('choose-image', 'tests/e2e/api-probe/assets/pixel.png')
       await waitForLine('chooseImage:ok')
     })
 
     await step('media picker returns a temp file', async () => {
       currentStep = 'media picker returns a temp file'
-      await pickFile('choose-media', 'tests/apps/api-probe/assets/pixel.png')
+      await pickFile('choose-media', 'tests/e2e/api-probe/assets/pixel.png')
       await waitForLine('chooseMedia:ok')
     })
 
     await step('video picker returns metadata', async () => {
       currentStep = 'video picker returns metadata'
-      await pickFile('choose-video', 'tests/apps/api-probe/assets/probe.webm')
+      await pickFile('choose-video', 'tests/e2e/api-probe/assets/probe.webm')
       await waitForLine('chooseVideo:ok')
     })
 
@@ -2704,7 +2704,7 @@ export async function runDevtoolAcceptance({ baseUrl, browser }) {
     // The launcher ships every fixture; only the CI-built public site hides
     // the local-only P0 demo.
     const fixtures = discoverTestApps()
-    assert.ok(fixtures.length > 0, 'no tests/apps fixtures were discovered')
+    assert.ok(fixtures.length > 0, 'no fixtures were discovered under tests/apps or tests/e2e')
     const expectedText = {
       demo: 'Tiny Glass-easel P0',
       mini: 'Learning Javascript',
@@ -3378,7 +3378,7 @@ export async function runDevtoolAcceptance({ baseUrl, browser }) {
       )
 
       for (const fixture of fixtures) {
-        currentStep = `preview tests/apps/${fixture.id}`
+        currentStep = `preview ${fixture.label ?? fixture.id}`
         await openFixture(fixture)
         currentStep = `preview ${fixture.id}: wait for ${fixture.firstPage}`
         await page.waitForFunction(

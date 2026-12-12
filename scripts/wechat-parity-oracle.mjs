@@ -3,7 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const project = path.join(repoRoot, 'tests/apps/wechat-parity')
+const project = path.join(repoRoot, 'tests/e2e/wechat-parity')
 const clientName = process.env.WECHATIDE_CLIENT ?? 'Codex'
 const wechatide = process.env.WECHATIDE_BIN ?? 'wechatide'
 const settleMs = Number(process.env.WECHAT_PARITY_SETTLE_MS ?? 800)

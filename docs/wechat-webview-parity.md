@@ -178,7 +178,7 @@ WebView renderer 和 glass-easel component framework 为准。
 
 > 事件覆盖按“事件名已绑定并能触发基础 detail”统计；button open-type 事件和部分 scroll-view refresher 事件目前是失败/模拟回调，不是微信平台 API 的真实成功语义。
 
-**外观保真度**：P0 视觉重写已完成，P1 组件也补齐了 wrapper/结构（input/textarea/button/form/swiper）；`button` 按微信 3.17.5 模拟器 44 组对拍（block 自动宽度、`14px` 横向 padding、`18px/400`、`46px` 行高、`5px` 圆角、`::after` 半像素边框，以及 type/plain/disabled/mini/loading/hover 状态）；switch/checkbox/radio/slider 的主题色已对齐模拟器的 `#07c160`，宿主盒分别为 57×32、29×24.87、29×24.87、315×18。`tests/apps/wechat-parity/pages/button` 覆盖 44 种组合，`pnpm parity:wechat:button` 会逐项对比微信模拟器与 Tiny 的计算样式。剩余差异主要是原生键盘属性、native/open-type、picker region 和 scroll-view 的 native 滚动。
+**外观保真度**：P0 视觉重写已完成，P1 组件也补齐了 wrapper/结构（input/textarea/button/form/swiper）；`button` 按微信 3.17.5 模拟器 44 组对拍（block 自动宽度、`14px` 横向 padding、`18px/400`、`46px` 行高、`5px` 圆角、`::after` 半像素边框，以及 type/plain/disabled/mini/loading/hover 状态）；switch/checkbox/radio/slider 的主题色已对齐模拟器的 `#07c160`，宿主盒分别为 57×32、29×24.87、29×24.87、315×18。`tests/e2e/wechat-parity/pages/button` 覆盖 44 种组合，`pnpm parity:wechat:button` 会逐项对比微信模拟器与 Tiny 的计算样式。剩余差异主要是原生键盘属性、native/open-type、picker region 和 scroll-view 的 native 滚动。
 
 > 不支持的标签会降级为普通 DOM 元素，只发 `UNSUPPORTED_COMPONENT` warning，不抛错。页面能开，但组件没有行为。
 
@@ -761,7 +761,7 @@ pnpm --filter @tiny/cli exec vite --config ../../tests/host/vite.config.ts --por
 | 分享/下拉刷新/主题宿主通道 | [service/page/navigation.ts](../packages/runtime/src/service/page/navigation.ts)、[service/boot.ts](../packages/runtime/src/service/boot.ts) |
 | 下拉手势桥 | [page-lifecycle.ts](../hosts/web/src/page-lifecycle.ts:1) |
 | generics / pure data / 生命周期验收 | [component-generics.test.ts](../packages/runtime/tests/component-generics.test.ts:1)、[pure-data.test.ts](../packages/runtime/tests/pure-data.test.ts:1)、[framework-lifecycle.test.ts](../packages/runtime/tests/framework-lifecycle.test.ts:1) |
-| 组件语义验收 fixture | [semantics.js](../tests/apps/demo/pages/semantics/semantics.js:1) |
+| 组件语义验收 fixture | [semantics.js](../tests/e2e/demo/pages/semantics/semantics.js:1) |
 | Component-as-page 实例 | [service/page/instance.ts](../packages/runtime/src/service/page/instance.ts:1) |
 | Component-as-page 测试 | [component-page.test.ts](../packages/runtime/tests/component-page.test.ts:1) |
 | 内置组件共享 behaviors | [behaviors/](../hosts/web-components/src/behaviors/index.ts:1) |

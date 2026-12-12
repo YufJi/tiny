@@ -146,7 +146,7 @@ if (requiredBuilds.some((relativePath) => !fs.existsSync(path.join(rootDir, rela
 }
 
 const apps = discoverTestApps()
-if (apps.length === 0) fail('no test apps found under tests/apps')
+if (apps.length === 0) fail('no test apps found under tests/apps or tests/e2e')
 const selectedApps = requestedApps.length > 0
   ? [...new Set(requestedApps)].map((id) => findRequiredApp(apps, id))
   : apps

@@ -8,7 +8,7 @@
 
 基于 [glass-easel](https://github.com/wechat-miniprogram/glass-easel) 的小程序引擎：双侧树（service 逻辑树 + 宿主渲染树）、版本化 bridge 协议、独立编译器，以及浏览器调试器。
 
-**在线体验**：[Tiny 调试器在线版](https://yufji.github.io/tiny/devtool/index.html)，无需本地构建，可直接选择 `tests/apps` 下的示例应用运行。
+**在线体验**：[Tiny 调试器在线版](https://yufji.github.io/tiny/devtool/index.html)，无需本地构建，可直接选择 `tests/apps` / `tests/e2e` 下的示例应用运行。
 
 ## 一份代码，多端渲染
 
@@ -94,7 +94,9 @@ Canvas 和系统 API。
 | Path | 作用 |
 | --- | --- |
 | `tests/host` | 浏览器测试宿主（Vite，加载编译产物） |
-| `tests/apps/demo` | P0 验收 demo（保留在门禁中，不再展示于 devtool） |
+| `tests/e2e/demo` | P0 验收 demo（保留在门禁中，不再展示于 devtool） |
+| `tests/e2e/api-probe` | 新增 API 的端到端验收（storage/fs/worker/canvas/media/audio/map） |
+| `tests/e2e/wechat-parity` | WXS / 组件语义 parity fixture |
 | `tests/apps/mini` | 完整示例（todos / add-todo / bar ECharts / 子包） |
 | `tests/apps/todo` | Taro 3 预编译产物 |
 | `tests/apps/wechat-demo` | 微信官方组件/API 示例子集 |
@@ -110,17 +112,17 @@ Canvas 和系统 API。
 
 ```bash
 pnpm install
-pnpm accept:glass-easel      # 构建 + 单测 + 五段并行浏览器验收
+pnpm accept:glass-easel      # 构建 + 单测 + 六段并行浏览器验收
 ```
 
 本地调试：
 
 ```bash
-pnpm dev:glass-easel         # 编译 tests/apps/demo 并启动测试宿主：http://localhost:5173
-pnpm dev:devtool             # 调试器：http://localhost:8080（可切换全部 tests/apps）
+pnpm dev:glass-easel         # 编译 tests/e2e/demo 并启动测试宿主：http://localhost:5173
+pnpm dev:devtool             # 调试器：http://localhost:8080（可切换两个根目录的全部 fixture）
 ```
 
-调试器会扫描 `tests/apps/*`（`demo` 除外）并为每个应用生成产物与 watcher；顶部下拉框可预览全部测试应用，
+调试器会扫描 `tests/apps/*` 与 `tests/e2e/*`（`demo` 除外）并为每个应用生成产物与 watcher；顶部下拉框可预览全部测试应用，
 也支持 `http://localhost:8080/?app=wechat-demo` 这样的深链。
 
 ## 兼容输入与内部命名
@@ -199,8 +201,8 @@ pnpm site:devtool            # 只重建 website/.cache/site-public/devtool
 pnpm site:build              # 构建内嵌 devtool + website/dist
 pnpm site:check              # 构建并检查产物资源（含 dist/devtool）
 pnpm test                    # 全部包的单元测试（一个 Vitest 进程）
-pnpm compile:glass-easel     # tests/apps/demo -> tests/host/generated/apps/demo
-pnpm compile:devtool:all     # 全部 tests/apps -> devtool 静态目录
+pnpm compile:glass-easel     # tests/e2e/demo -> tests/host/generated/apps/demo
+pnpm compile:devtool:all     # 全部 fixture -> devtool 静态目录
 pnpm compile:wechat-demo     # 微信官方组件/API 示例 -> tests/host/generated/apps/wechat-demo
 pnpm check:fixture-platform  # 校验所有测试小程序都是 webview + glass-easel + libVersion 3.17.5
 pnpm check:runtime-purity    # 校验 runtime 内核无宿主全局依赖

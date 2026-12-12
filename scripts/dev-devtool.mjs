@@ -7,7 +7,7 @@ const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const apps = discoverTestApps()
 
 if (apps.length === 0) {
-  console.error('[dev:devtool] no test apps found under tests/apps')
+  console.error('[dev:devtool] no test apps found under tests/apps or tests/e2e')
   process.exit(1)
 }
 
@@ -16,7 +16,7 @@ if (apps.length === 0) {
 writeDevtoolAppsRegistry(apps)
 console.log(
   `[dev:devtool] watching ${apps.length} test apps: ${apps.map((app) => app.id).join(', ')} ` +
-    '(restart after adding or removing tests/apps fixtures)',
+    '(restart after adding or removing fixtures in tests/apps or tests/e2e)',
 )
 
 let stopping = false

@@ -6,7 +6,7 @@ import playwright from 'playwright-core'
 
 const { chromium } = playwright
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const project = path.join(repoRoot, 'tests/apps/wechat-parity')
+const project = path.join(repoRoot, 'tests/e2e/wechat-parity')
 const reportDir = path.join(repoRoot, 'tests/host/generated/parity')
 const reportPath = path.join(reportDir, 'button-style-comparison.json')
 const clientName = process.env.WECHATIDE_CLIENT ?? 'Codex'
@@ -240,7 +240,7 @@ async function main() {
   try {
     if (!process.env.TINY_BASE_URL) {
       const port = Number(process.env.TINY_PARITY_PORT ?? DEFAULT_PORT)
-      console.log(`▶ compiling tests/apps/wechat-parity`)
+      console.log(`▶ compiling tests/e2e/wechat-parity`)
       const compile = spawnSync('pnpm', ['compile:wechat-parity'], {
         cwd: repoRoot,
         stdio: 'inherit',

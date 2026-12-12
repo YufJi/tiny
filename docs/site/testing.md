@@ -28,30 +28,31 @@ pnpm accept:glass-easel 是唯一完整的端到端入口，任何单个包的�
 :::sequence
 | title | detail | code |
 | --- | --- | --- |
-| 校验 fixture 平台 | 扫描 `tests/apps/*` 的 `app.json`、页面/组件配置和 `project.config.json`，要求统一为 WebView + glass-easel、基础库 3.17.5，禁止 Skyline 覆盖。 | `pnpm check:fixture-platform` |
+| 校验 fixture 平台 | 扫描 `tests/apps/*` 与 `tests/e2e/*` 的 `app.json`、页面/组件配置和 `project.config.json`，要求统一为 WebView + glass-easel、基础库 3.17.5，禁止 Skyline 覆盖。 | `pnpm check:fixture-platform` |
 | 构建 12 个目标 | 通过 turbo 构建 css-units、manifest、wxs-runtime、stylesheet-compiler、template-compiler、bridge、cli、runtime、api、host-web-components、host-core-wasm 和 host-web；本地命中 turbo 缓存时约 1 秒。 | `pnpm build:glass-easel` |
 | 检查内核依赖 | 从 packages/runtime/src/index.ts、packages/api/src/index.ts 和 packages/wxs-runtime/src/index.ts 遍历依赖图，禁止浏览器全局，也禁止反向依赖 @tiny/host-* 或 hosts/*；WXS 语言级 require 单独放行。 | `pnpm check:runtime-purity` |
 | 一次跑完单元测试 | 根 `vitest.workspace.ts` 把 12 个包的配置装进同一个 Vitest 进程，各包仍保留自己的 alias、snapshot 和 globals 配置；单包调试仍可 `pnpm --filter <package> test`。 | `pnpm test` |
-| 一次编译全部 fixture | 9 个测试小程序并发编译到 `tests/host/generated/apps/<id>/generated`，并写入 `apps.json` 清单；比逐段重编译少 3 次覆盖和 1 次恢复。 | `node scripts/compile-apps.mjs --all` |
+| 一次编译全部 fixture | 12 个测试小程序（`tests/apps` + `tests/e2e`）并发编译到 `tests/host/generated/apps/<id>/generated`，并写入 `apps.json` 清单；比逐段重编译少 3 次覆盖和 1 次恢复。 | `node scripts/compile-apps.mjs --all` |
 | 启动两个宿主 | 测试宿主（默认 5199）与调试器（默认 5180）各启动一次，结束后只关闭一次。 | `node scripts/accept-glass-easel.mjs` |
 | P0 demo 流程 | 29 步：启动、渲染、作用域样式、快照、自定义事件、checkbox/slider/switch、导航、输入、storage、toast、组件语义、样式隔离、按钮矩阵、relations、WXS 本地事件与 change:prop、catchtouchmove 滚动锁、真实滚动触发 `onPageScroll`、canvas 诊断和零 console error。 | `runBrowserAcceptance({ baseUrl, app: 'demo' })` |
 | mini 流程 | 共享同一棵产物树，用 `?app=mini` 选择；10 步：真实 todos、双组件实例、import/include/template、输入、ECharts、子包、warning 和零错误。 | `runMiniProgramAcceptance({ baseUrl, app: 'mini' })` |
 | Taro 3 流程 | 用 `?app=todo` 读取 Taro 3 预构建产物；6 步：Redux todos、Enter 新增、勾选、筛选、清空和零错误。 | `runTaroAcceptance({ baseUrl, app: 'todo' })` |
 | WeChat demo 流程 | 用 `?app=wechat-demo` 读取官方示例子集；12 步：组件索引、button 页、aria、swiper、radio、API 页、navigator、WXS 拖拽、Canvas 2D/WebGL 和零错误。 | `runWechatDemoAcceptance({ baseUrl, app: 'wechat-demo' })` |
-| 调试器流程 | `TINY_DEVTOOL_RUNTIME_ROOT` 指向同一棵产物树，不再重编译 9 个 fixture；9 步：默认应用列表、点击启动、状态投影、渲染、导航/返回、逐应用预览与 3 个应用 LRU 保活、回到列表/深链/页面栈上限/Reload/Close app、零错误；渲染树由 `bootRenderEntry` 创建。 | `runDevtoolAcceptance({ baseUrl: devtoolUrl })` |
+| API probe 流程 | 用 `?app=api-probe` 跑新增 API；10 步：确定性探针（storage/batch/fs/offscreen/worker）、request/download、chooseImage/chooseMedia/chooseVideo、innerAudio、scanCode 诚实失败、map context、零 page error / 零 error 诊断。 | `runApiProbeAcceptance({ baseUrl, app: 'api-probe' })` |
+| 调试器流程 | `TINY_DEVTOOL_RUNTIME_ROOT` 指向同一棵产物树，不再重编译 12 个 fixture；9 步：默认应用列表、点击启动、状态投影、渲染、导航/返回、逐应用预览与 3 个应用 LRU 保活、回到列表/深链/页面栈上限/Reload/Close app、零错误；渲染树由 `bootRenderEntry` 创建。 | `runDevtoolAcceptance({ baseUrl: devtoolUrl })` |
 :::
 
-:::callout{title="五段流程共享产物树，并行执行"}
-全部 fixture 只编译一次到 `tests/host/generated/apps/<id>`，测试宿主用 `?app=` 选择，调试器把同一个目录挂到 `/runtime`。因为不再有阶段重写别人的产物，五段浏览器验收共用一个 Chromium（每段独立 page/context）并行执行；单步日志带 `[P0]`、`[mini]` 等前缀，失败仍按阶段输出 `currentStep` 并保存截图。
+:::callout{title="六段流程共享产物树，并行执行"}
+全部 fixture 只编译一次到 `tests/host/generated/apps/<id>`，测试宿主用 `?app=` 选择，调试器把同一个目录挂到 `/runtime`。因为不再有阶段重写别人的产物，六段浏览器验收共用一个 Chromium（每段独立 page/context）并行执行；单步日志带 `[P0]`、`[mini]` 等前缀，失败仍按阶段输出 `currentStep` 并保存截图。
 :::
 
-## 66 个步骤怎么分配 {#flows kicker="浏览器流程"}
+## 76 个步骤怎么分配 {#flows kicker="浏览器流程"}
 
 每一步都在真实 Chromium 中执行，会检查页面状态、DOM、像素或 console。
 
 | 流程 | 测试小程序 | 步数 | 验证内容 |
 | --- | --- | --- | --- |
-| P0 demo | `tests/apps/demo` | 29 | 双线程启动、内置组件、按钮矩阵、样式作用域、事件、导航、storage、WXS 事件、滚动锁、页面滚动 `onPageScroll`、canvas 诊断、组件语义、零 console error |
+| P0 demo | `tests/e2e/demo` | 29 | 双线程启动、内置组件、按钮矩阵、样式作用域、事件、导航、storage、WXS 事件、滚动锁、页面滚动 `onPageScroll`、canvas 诊断、组件语义、零 console error |
 | 现有示例 | `tests/apps/mini` | 10 | 真实 todos、双 add-button 实例、import/include/template、输入、ECharts 柱状图、子包、warning |
 | Taro 3 | `tests/apps/todo` | 6 | Redux todos、输入 + Enter、勾选、筛选、清空、零错误 |
 | WeChat demo | `tests/apps/wechat-demo` | 12 | 组件索引、button 页、aria、text、swiper autoplay、radio、storage API 页、navigator、WXS 拖拽、Canvas 2D/WebGL、零错误 |
@@ -168,7 +169,7 @@ fixture 不是单元测试里的假数据，而是完整的小程序源码或预
 `wechat-parity` 先用 `pnpm compile:wechat-parity` 生成 Tiny 产物，在 5199 启动测试宿主
 （`pnpm --filter @tiny/cli exec vite --config ../../tests/host/vite.config.ts --port 5199 --host 127.0.0.1`，
 与浏览器验收同一入口），并在微信开发者工具里打开 fixture
-（`wechatide open_project_window --project tests/apps/wechat-parity`），再运行
+（`wechatide open_project_window --project tests/e2e/wechat-parity`），再运行
 `pnpm parity:wechat:compare`。比较脚本会分别调用 Tiny 测试宿主和微信开发者工具
 CLI，采集 A 首屏、双组件 property 更新、WXS 事件、B 导航、返回 A、reLaunch，宿主内模板子组件与
 slot 子组件的创建/销毁，以及 keyed `wx:for` 重排共十六个检查点；随机 key 会被规范化，

@@ -50,7 +50,7 @@ if (ok && process.env.SKIP_BROWSER === '1') {
 finish(ok)
 
 /**
- * Run all five browser stages concurrently against one browser and two dev
+ * Run all six browser stages concurrently against one browser and two dev
  * servers. Artifacts are compiled once into `tests/host/generated/apps/<id>`,
  * so no stage rewrites another stage's files. Every stage still owns its page
  * (and therefore its storage/console), and every failure keeps its

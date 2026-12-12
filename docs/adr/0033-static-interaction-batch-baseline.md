@@ -17,7 +17,7 @@ question was whether they actually render like the 3.17.5 simulator:
 
 ## Decision
 
-Add parity fixtures under `tests/apps/wechat-parity/pages/visual-batch` and
+Add parity fixtures under `tests/e2e/wechat-parity/pages/visual-batch` and
 `pages/container`, compare them with the simulator screenshot, and lock the
 observable values in the P0 gate with a dedicated demo page:
 

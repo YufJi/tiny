@@ -62,8 +62,11 @@ must not depend on tools, apps, hosts, or tests.
   It has no mini-program source; each fixture is compiled to
   `tests/host/generated/apps/<id>/generated` and selected with `?app=<id>`
   (`generated/apps.json` lists what has been compiled).
-- `tests/apps/*`: mini-program fixtures used by acceptance (`demo`, `mini`, `todo`,
-  `wechat-demo`, `echarts`).
+- `tests/apps/*`: mini-program fixtures derived from upstream demos (`mini`, `todo`,
+  `wechat-demo`, `echarts`, `vant`, `weui`, `custom-tab`, `weapp-vite*`).
+- `tests/e2e/*`: local end-to-end fixtures (`demo` is the P0 demo, `wechat-parity`
+  backs the parity scripts, `api-probe` exercises the API surface). The compiler,
+  discovery and `check:fixture-platform` scan both roots; ids must stay unique.
 
 ### Hosts
 
@@ -78,12 +81,12 @@ must not depend on tools, apps, hosts, or tests.
 ```bash
 pnpm install                 # install workspace dependencies
 pnpm build                   # build all workspace packages
-pnpm accept:glass-easel      # full gate: build, unit tests, 5 browser stages
-pnpm dev:glass-easel         # compile tests/apps/demo + host on :5173
-pnpm dev:devtool             # debugger on :8080 (watches every tests/apps fixture)
+pnpm accept:glass-easel      # full gate: build, unit tests, 6 browser stages
+pnpm dev:glass-easel         # compile tests/e2e/demo + host on :5173
+pnpm dev:devtool             # debugger on :8080 (watches every fixture in both roots)
 pnpm test                    # every package's vitest suite in one process
-pnpm compile:glass-easel     # compile tests/apps/demo -> tests/host/generated/apps/demo
-pnpm compile:devtool:all     # compile every tests/apps fixture for the debugger
+pnpm compile:glass-easel     # compile tests/e2e/demo -> tests/host/generated/apps/demo
+pnpm compile:devtool:all     # compile every fixture (tests/apps + tests/e2e)
 pnpm compile:wechat-demo     # compile the WeChat component/API subset
 pnpm parity:probe            # compile tests/apps/wechat-demo and probe every page in headless Chrome
 pnpm dev:wechat-demo         # WeChat demo host on :5174
@@ -129,10 +132,11 @@ The end-to-end gate is `pnpm accept:glass-easel`:
 2. core runtime purity and service/render/tree layer boundary checks
 3. unit tests for all packages in one Vitest process
 4. one concurrent compile of every fixture into `tests/host/generated/apps/<id>`
-5. five browser stages, run concurrently against one browser and two dev servers:
-   P0 demo (`tests/apps/demo`), `tests/apps/mini`, Taro 3 (`tests/apps/todo`),
-   WeChat demo (`tests/apps/wechat-demo`) and the runtime debugger (which
-   previews the same artifact tree instead of recompiling it)
+5. six browser stages, run concurrently against one browser and two dev servers:
+   P0 demo (`tests/e2e/demo`), `tests/apps/mini`, Taro 3 (`tests/apps/todo`),
+   WeChat demo (`tests/apps/wechat-demo`), the API probe (`tests/e2e/api-probe`)
+   and the runtime debugger (which previews the same artifact tree instead of
+   recompiling it)
 
 `SKIP_BROWSER=1`, `TINY_ACCEPT_PORT`, `TINY_DEVTOOL_PORT`, and `HEADED=1`
 control the gate. `SKIP_BROWSER=1` stops after the unit tests (it does not
@@ -153,9 +157,10 @@ Reuse a running host with
 - `hosts/web-components/src/generated/`, `tests/host/generated/`,
   `apps/devtool/static/`, `ios/Generated/`, and `hosts/ios/dist/` are build output
   and gitignored.
-- `tests/apps/*` are complete mini-program fixtures; `tests/apps/todo` is the Taro 3
-  compatibility target. `tests/apps/echarts` is historical reference only.
-- Every `tests/apps/*` fixture must declare `renderer: "webview"` and
+- `tests/apps/*` and `tests/e2e/*` are complete mini-program fixtures; `tests/apps/todo`
+  is the Taro 3 compatibility target and `tests/apps/echarts` is historical reference
+  only. Fixtures that only serve local e2e live under `tests/e2e/`.
+- Every fixture in both roots must declare `renderer: "webview"` and
   `componentFramework: "glass-easel"` in `app.json`, must not override the renderer
   to Skyline in page/component configs, and must use `libVersion: "3.17.5"` in
   `project.config.json`. Run `pnpm check:fixture-platform`; the acceptance gate runs

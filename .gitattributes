@@ -3,3 +3,4 @@
 # the engine itself (packages/, tools/, hosts/, apps/, ios/, native/).
 # https://github.com/github-linguist/linguist/blob/main/docs/overrides.md
 tests/apps/** linguist-detectable=false
+tests/e2e/** linguist-detectable=false
