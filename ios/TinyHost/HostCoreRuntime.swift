@@ -8,6 +8,7 @@ import CoreMotion
 import Darwin
 import EventKit
 import Foundation
+import MapKit
 import MessageUI
 import Network
 import UIKit
@@ -45,6 +46,7 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
   private var smsComposer: SmsComposer?
   private var audioOptions: [String: Bool] = [:]
   private var socketsHost: SocketHost?
+  private var videoEditorDelegate: VideoEditorDelegate?
   private var debugEnabled = false
   private var sockets: [String: URLSessionWebSocketTask] = [:]
   /// Last network type reported by `NWPathMonitor`, served to `wx.getNetworkType`.
@@ -1416,6 +1418,127 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
     }
   }
 
+  // MARK: - Media editing and Maps
+
+  private func compressVideo(params: [String: Any], completion: @escaping ([String: Any]) -> Void) {
+    guard let url = userPath(params["src"] as? String ?? ""),
+          FileManager.default.fileExists(atPath: url.path)
+    else {
+      completion(["errMsg": "compressVideo:fail no such file"])
+      return
+    }
+    let asset = AVURLAsset(url: url)
+    let quality = params["quality"] as? String ?? "medium"
+    let preset = quality == "low"
+      ? AVAssetExportPresetLowQuality
+      : quality == "high" ? AVAssetExportPresetHighestQuality : AVAssetExportPresetMediumQuality
+    guard let session = AVAssetExportSession(asset: asset, presetName: preset) else {
+      completion(["errMsg": "compressVideo:fail export session is not available"])
+      return
+    }
+    let output = userDirectory().appendingPathComponent("compressed-\(UUID().uuidString).mp4")
+    try? FileManager.default.createDirectory(at: userDirectory(), withIntermediateDirectories: true)
+    session.outputURL = output
+    session.outputFileType = .mp4
+    session.exportAsynchronously {
+      switch session.status {
+      case .completed:
+        let size = (try? FileManager.default.attributesOfItem(atPath: output.path)[.size] as? NSNumber)?.intValue ?? 0
+        completion([
+          "tempFilePath": "wxfile://usr/\(output.lastPathComponent)",
+          "size": size,
+          "errMsg": "compressVideo:ok",
+        ])
+      case .cancelled:
+        completion(["errMsg": "compressVideo:fail cancel"])
+      default:
+        completion([
+          "errMsg": "compressVideo:fail \(session.error?.localizedDescription ?? "export failed")",
+        ])
+      }
+    }
+  }
+
+  private func presentVideoEditor(requestId: String, params: [String: Any]) {
+    let raw = params["filePath"] as? String ?? params["src"] as? String ?? ""
+    guard let url = userPath(raw), FileManager.default.fileExists(atPath: url.path) else {
+      try? core?.platformResult(requestId: requestId, result: [
+        "errMsg": "openVideoEditor:fail no such file",
+      ])
+      return
+    }
+    guard UIVideoEditorController.canEditVideo(atPath: url.path) else {
+      try? core?.platformResult(requestId: requestId, result: [
+        "errMsg": "openVideoEditor:fail video is not editable",
+      ])
+      return
+    }
+    guard let controller = topViewController() else {
+      try? core?.platformResult(requestId: requestId, result: [
+        "errMsg": "openVideoEditor:fail no view controller",
+      ])
+      return
+    }
+    let editor = UIVideoEditorController()
+    editor.videoPath = url.path
+    editor.videoMaximumDuration = TimeInterval(params["maxDuration"] as? Int ?? 600)
+    let delegate = VideoEditorDelegate()
+    delegate.onFinish = { [weak self] editedPath, error in
+      Task { @MainActor in
+        self?.videoEditorDelegate = nil
+        guard let self else { return }
+        if let error {
+          self.respond(requestId, ["errMsg": "openVideoEditor:fail \(error)"])
+          return
+        }
+        guard let editedPath else {
+          self.respond(requestId, ["errMsg": "openVideoEditor:fail cancel"])
+          return
+        }
+        let source = URL(fileURLWithPath: editedPath)
+        let destination = self.userDirectory().appendingPathComponent("edited-\(UUID().uuidString).mp4")
+        do {
+          try? FileManager.default.createDirectory(at: self.userDirectory(), withIntermediateDirectories: true)
+          try FileManager.default.copyItem(at: source, to: destination)
+          self.respond(requestId, [
+            "tempFilePath": "wxfile://usr/\(destination.lastPathComponent)",
+            "errMsg": "openVideoEditor:ok",
+          ])
+        } catch {
+          self.respond(requestId, ["errMsg": "openVideoEditor:fail \(error.localizedDescription)"])
+        }
+      }
+    }
+    editor.delegate = delegate
+    videoEditorDelegate = delegate
+    controller.present(editor, animated: true)
+  }
+
+  private func openLocation(requestId: String, params: [String: Any]) {
+    let latitude = params["latitude"] as? Double ?? 0
+    let longitude = params["longitude"] as? Double ?? 0
+    guard latitude != 0 || longitude != 0 else {
+      try? core?.platformResult(requestId: requestId, result: [
+        "errMsg": "openLocation:fail invalid latitude/longitude",
+      ])
+      return
+    }
+    let placemark = MKPlacemark(coordinate: CLLocationCoordinate2D(
+      latitude: latitude,
+      longitude: longitude,
+    ))
+    let item = MKMapItem(placemark: placemark)
+    item.name = params["name"] as? String ?? ""
+    let options: [String: Any] = [
+      MKLaunchOptionsShowsTrafficKey: false,
+      MKLaunchOptionsMapTypeKey: MKMapType.standard.rawValue,
+    ]
+    let opened = item.openInMaps(launchOptions: options)
+    try? core?.platformResult(requestId: requestId, result: [
+      "errMsg": opened ? "openLocation:ok" : "openLocation:fail Maps is not available",
+    ])
+  }
+
   // MARK: - Raw sockets
 
   private func socketHost() -> SocketHost {
@@ -2598,6 +2721,14 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
         try core?.platformResult(requestId: requestId, result: ["errMsg": "makePhoneCall:ok"])
       case "device.sms":
         presentSms(requestId: requestId, params: params)
+      case "media.compressVideo":
+        compressVideo(params: params) { [weak self] result in
+          self?.respond(requestId, result)
+        }
+      case "media.openVideoEditor":
+        presentVideoEditor(requestId: requestId, params: params)
+      case "location.open":
+        openLocation(requestId: requestId, params: params)
       case "tcp.connect":
         socketHost().connect(
           socketId: params["socketId"] as? String ?? "",
@@ -3620,5 +3751,26 @@ final class UDPClient {
       "remoteAddress": String(cString: inet_ntoa(addr.sin_addr)),
       "remotePort": Int(UInt16(bigEndian: addr.sin_port)),
     ])
+  }
+}
+
+
+/// Video editor delegate: returns the edited path, or an error string on cancel.
+final class VideoEditorDelegate: NSObject, UIVideoEditorControllerDelegate, UINavigationControllerDelegate {
+  var onFinish: ((String?, String?) -> Void)?
+
+  func videoEditorController(
+    _ editor: UIVideoEditorController,
+    didSaveEditedVideoToPath editedVideoPath: String,
+  ) {
+    onFinish?(editedVideoPath, nil)
+  }
+
+  func videoEditorControllerDidCancel(_ editor: UIVideoEditorController) {
+    onFinish?(nil, "cancel")
+  }
+
+  func videoEditorController(_ editor: UIVideoEditorController, didFailWithError error: Error) {
+    onFinish?(nil, error.localizedDescription)
   }
 }

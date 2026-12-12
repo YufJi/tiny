@@ -11,6 +11,11 @@ import { callHost, runApi } from './run-api'
  */
 export function createLocationApi(context: ApiContext): ApiHost {
   return {
+    openLocation: (params: unknown = {}) => runApi(params, 'openLocation', () => callHost(
+      context,
+      'location.open',
+      params as Record<string, unknown>,
+    )),
     getLocation: (params: unknown = {}) => runApi(params, 'getLocation', () => callHost(
       context,
       'location.get',

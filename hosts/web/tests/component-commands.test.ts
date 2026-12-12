@@ -16,9 +16,18 @@ function createElement(tagName: string, reply?: (detail: Record<string, any>) =>
 }
 
 describe('component commands', () => {
-  test('whitelists the map methods', () => {
+  test('whitelists the map and video methods', () => {
     expect(COMPONENT_COMMANDS[MAP_TAG]).toEqual(['getCenterLocation', 'moveToLocation', 'getScale'])
-    expect(COMPONENT_COMMANDS['tiny-video']).toBeUndefined()
+    expect(COMPONENT_COMMANDS['tiny-video']).toEqual([
+      'play',
+      'pause',
+      'stop',
+      'seek',
+      'playbackRate',
+      'requestFullScreen',
+      'exitFullScreen',
+    ])
+    expect(COMPONENT_COMMANDS['tiny-camera']).toBeUndefined()
   })
 
   test('dispatches a whitelisted command and returns its reply', () => {

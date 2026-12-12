@@ -18,14 +18,14 @@ API stays absent instead of faking success.
 | NFC / HCE | 7 | blocked | CoreNFC reads tags but iOS forbids card emulation (HCE) and WeChat's adapter targets HCE |
 | Phone / SMS / contacts / calendar | 5 | implemented | `tel:`, `MFMessageComposeViewController`, Contacts, EventKit |
 | Screen recording / accessibility / debug | 5 | implemented | `UIScreen.isCaptured`, `UIAccessibility` |
-| Media contexts | 10 | video only | `video` componentCommand; no camera/live-player/pusher/WebAudio component on iOS |
-| Media editing | 3 | 2 of 3 | `compressVideo` (AVAssetExportSession), `openVideoEditor` (UIVideoEditorController); `editImage` needs an editor UI |
+| Media contexts | 10 | 1 implemented (video), 9 blocked | `video` componentCommand; no camera/live-player/pusher/WebAudio component on iOS |
+| Media editing | 3 | 2 implemented, editImage blocked | `compressVideo` (AVAssetExportSession), `openVideoEditor` (UIVideoEditorController); `editImage` needs an editor UI |
 | Audio interruption / inner-audio option | 5 | implemented | AVAudioSession notifications; options stored |
 | Page chrome / preload | 15 | blocked | PC/devtool host concepts (window state, home button, poster, preload APIs) |
 | Route events | 14 | blocked | semantics tied to WeChat's custom routing; no confirmed contract |
 | Mini-program jumps | 7 | 2 of 7 | `exitMiniProgram` / `restartMiniProgram` native; cross-app jumps have no target |
 | Background fetch / cache / update | 4 | blocked | BGTaskScheduler cannot reproduce WeChat's background fetch; `updateWeChatApp` has no store |
-| Location UI | 3 | 1 of 3 | `openLocation` via Maps; `chooseLocation` / `choosePoi` need a map picker UI |
+| Location UI | 3 | 1 implemented, 2 blocked | `openLocation` via Maps; `chooseLocation` / `choosePoi` need a map picker UI |
 | TCP / UDP / local IP | 3 | implemented | Network.framework + `getifaddrs` |
 
 ## Bluetooth / BLE (30)

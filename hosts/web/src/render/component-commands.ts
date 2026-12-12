@@ -9,6 +9,15 @@ import type { ComponentCommandRequest, ComponentCommandResult } from '@tiny/runt
  */
 export const COMPONENT_COMMANDS: Record<string, readonly string[]> = {
   [`${TINY_ENGINE_NAMING.hostTagPrefix}map`]: ['getCenterLocation', 'moveToLocation', 'getScale'],
+  [`${TINY_ENGINE_NAMING.hostTagPrefix}video`]: [
+    'play',
+    'pause',
+    'stop',
+    'seek',
+    'playbackRate',
+    'requestFullScreen',
+    'exitFullScreen',
+  ],
 }
 
 /** Minimal element surface used by the dispatcher (testable without a DOM). */

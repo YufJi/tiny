@@ -244,6 +244,8 @@ export const API_CATALOG = {
   createOffscreenCanvas: { status: 'partial' },
   // Component command channel (ADR-0023); the map whitelist is the first cut.
   createMapContext: { status: 'partial' },
+  // Component command channel; video only (camera/live-player have no component).
+  createVideoContext: { status: 'partial' },
   canvasGetImageData: { status: 'real' },
   canvasPutImageData: { status: 'real' },
   // Legacy alias kept for pre-1.9 bundles; not a WeChat 3.17.5 name.
@@ -328,6 +330,10 @@ export const API_CATALOG = {
   createTCPSocket: { status: 'partial', host: 'tcp.connect' },
   createUDPSocket: { status: 'partial', host: 'udp.bind' },
   getLocalIPAddress: { status: 'partial', host: 'device.localIP' },
+  // AVFoundation edit + Maps hand-off: iOS host only.
+  compressVideo: { status: 'partial', host: 'media.compressVideo' },
+  openVideoEditor: { status: 'partial', host: 'media.openVideoEditor' },
+  openLocation: { status: 'partial', host: 'location.open' },
   // Native screen/accessibility probes and the debug flag: iOS host only.
   getScreenRecordingState: { status: 'partial', host: 'device.screenRecording' },
   onScreenRecordingStateChanged: { status: 'partial', host: 'device.screenRecording' },

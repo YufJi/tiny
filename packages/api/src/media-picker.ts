@@ -30,6 +30,12 @@ export function createMediaPickerApi(context: ApiContext): ApiHost {
       'cropImage',
       () => callHost(context, 'media.cropImage', params as Record<string, unknown>),
     ),
+    compressVideo: (params: unknown = {}) => runApi(params, 'compressVideo', () => (
+      callHost(context, 'media.compressVideo', params as Record<string, unknown>)
+    )),
+    openVideoEditor: (params: unknown = {}) => runApi(params, 'openVideoEditor', () => (
+      callHost(context, 'media.openVideoEditor', params as Record<string, unknown>)
+    )),
     saveMediaToPhotosAlbum: (params: unknown = {}) => runApi(
       params,
       'saveMediaToPhotosAlbum',

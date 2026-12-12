@@ -3,6 +3,7 @@ import { createBasicsApi } from './basics'
 import { createBeaconApi } from './beacon'
 import { createPhoneApi } from './phone'
 import { createTcpApi } from './tcp'
+import { createVideoContext } from './video-context'
 import { createBluetoothApi } from './bluetooth'
 import { createBluetoothBleApi } from './bluetooth-ble'
 import { createCanvasApi } from './canvas'
@@ -100,6 +101,7 @@ export function createApiHost(
     ...createSocketApi(apiContext),
     ...createLocationApi(apiContext),
     createMapContext: (mapId: unknown) => createMapContext(apiContext, String(mapId ?? '')),
+    createVideoContext: (videoId: unknown) => createVideoContext(apiContext, String(videoId ?? '')),
     ...createSensorApi(apiContext),
     ...createDeviceApi(apiContext),
     ...createEncodingApi(apiContext),
