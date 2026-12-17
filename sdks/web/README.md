@@ -3,8 +3,11 @@
 把小程序的编译产物嵌进 Web 页面。SDK 负责创建 service/render 线程、初始化
 HostCore wasm、组装宿主 API、加载 manifest 与资源；接入方只提供容器和产物目录。
 
-当前该包在 monorepo 内通过 workspace 消费，尚未发布到 npm；发布范围、打包和
-GitHub 流水线见仓库的 `docs/release.md`。
+当前不发布公共 npm；该包在 monorepo 内通过 workspace 消费，本地打包与 tarball
+分发见仓库的 `docs/packaging.md`。
+
+包还提供一个把全部依赖打包进单文件的 ESM 入口 `@tiny/web-sdk/browser`，
+用于 `tiny dev` 生成的预览页或直接以 `<script type="module">` 引用的静态页面。
 
 ## 使用
 

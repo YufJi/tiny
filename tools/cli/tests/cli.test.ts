@@ -33,6 +33,7 @@ describe('runCli', () => {
     const { stdout, stderr, io } = capture()
     expect(await runCli([], io)).toBe(0)
     expect(stdout.join('\n')).toContain('tiny build')
+    expect(stdout.join('\n')).toContain('tiny dev')
     expect(stderr).toEqual([])
   })
 
@@ -55,5 +56,11 @@ describe('runCli', () => {
     const second = capture()
     expect(await runCli(['build', '--bogus'], second.io)).toBe(1)
     expect(second.stderr.join('\n')).toContain('unknown option: --bogus')
+  })
+
+  test('rejects an invalid dev port before starting a server', async () => {
+    const { stderr, io } = capture()
+    expect(await runCli(['dev', '--port', 'nope'], io)).toBe(1)
+    expect(stderr.join('\n')).toContain('invalid port')
   })
 })

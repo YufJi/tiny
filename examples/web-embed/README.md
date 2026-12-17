@@ -22,7 +22,8 @@ await program.navigateTo('/pages/detail/detail?from=host')
 
 ## 外部项目怎么接
 
-在仓库外使用发布后的 npm 包：
+本仓库当前不向公共 npm 发布包。把 `@tiny/web-sdk` 和 `@tiny/cli` 通过内部包源或
+tarball 提供给外部项目后，代码用法不变：
 
 ```bash
 pnpm add @tiny/web-sdk
@@ -47,7 +48,8 @@ const program = await mountTinyProgram({
   当前默认线程文档是 blob HTML，运行环境需要允许内联脚本和 WebAssembly。
 
 这个示例在工作区中通过 pnpm 链接到本仓库的 `@tiny/web-sdk`，代码使用的就是包对外的公开
-API；发布到 npm 后，外部项目不需要本仓库的任何配置，依赖声明就是上面两条 `pnpm add`。
-如果把这个目录复制到仓库外，请把 `workspace:^` 换成发布版本（例如 `^0.1.0`），并去掉
+API；把包分发到外部项目后，依赖声明仍是 `@tiny/web-sdk` 和 `@tiny/cli`，不需要本仓库的
+构建配置。
+如果把这个目录复制到仓库外，请把 `workspace:^` 换成实际安装版本（例如 `^0.1.0`），并去掉
 `vite.config.ts` 里的 `optimizeDeps.include`：那一项只用于让工作区里的 CommonJS 宿主包
-在本地 Vite 开发服务器里也走和 npm 安装一致的预打包路径。
+在本地 Vite 开发服务器里也走和正常安装（放在 `node_modules` 中）一致的预打包路径。

@@ -6,7 +6,6 @@
   "scripts": {
     "build": "turbo run build",
     "release:pack": "pnpm build:glass-easel && node scripts/release-packages.mjs pack",
-    "release:publish": "pnpm build:glass-easel && node scripts/release-packages.mjs publish",
     "dev": "turbo run dev",
     "watch": "turbo run watch",
     "compile:glass-easel": "node scripts/compile-apps.mjs demo",

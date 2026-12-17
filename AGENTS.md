@@ -94,6 +94,7 @@ pnpm accept:glass-easel      # full gate: build, unit tests, 6 browser stages
 pnpm example:web             # run examples/web-embed on :5188 with the local packages
 pnpm release:pack            # build + pack the public package closure into .cache/release-packages
 pnpm dev:glass-easel         # compile tests/e2e/demo + host on :5173
+node tools/cli/bin/tiny.js dev tests/e2e/demo  # tiny dev preview on :5189, reload on save
 pnpm dev:devtool             # debugger on :8080 (watches every fixture in both roots)
 pnpm test                    # every package's vitest suite in one process
 pnpm compile:glass-easel     # compile tests/e2e/demo -> tests/host/generated/apps/demo

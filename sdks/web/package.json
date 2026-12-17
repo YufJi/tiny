@@ -2,7 +2,6 @@
   "name": "@tiny/web-sdk",
   "version": "0.1.0",
   "description": "Embed compiled Tiny mini-programs in a web page",
-  "publishConfig": { "access": "public" },
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -12,6 +11,11 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./browser": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/browser.js",
+      "default": "./dist/browser.js"
     }
   },
   "files": [
@@ -19,7 +23,7 @@
     "README.md"
   ],
   "scripts": {
-    "build": "node scripts/build-runtime-assets.mjs && vite build && tsc -p tsconfig.build.json",
+    "build": "node scripts/build-runtime-assets.mjs && vite build && vite build --config vite.browser.config.ts && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"

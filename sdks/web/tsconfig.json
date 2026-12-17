@@ -11,5 +11,11 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["./src/**/*", "./tests/**/*.ts", "./vite.config.ts", "./vitest.config.ts"]
+  "include": [
+    "./src/**/*",
+    "./tests/**/*.ts",
+    "./vite.config.ts",
+    "./vite.browser.config.ts",
+    "./vitest.config.ts"
+  ]
 }

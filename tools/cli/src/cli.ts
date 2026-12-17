@@ -1,7 +1,8 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { compileMiniProgram } from './compile'
-import type { Diagnostic } from '@tiny/manifest'
+import { startDevServer } from './dev'
+import { formatDiagnostic } from './format'
 
 export type RunCliIO = {
   cwd?: string
@@ -13,11 +14,13 @@ const HELP = `Tiny mini-program CLI
 
 Usage:
   tiny build [project] [options]
+  tiny dev [project] [options]
   tiny help
   tiny version
 
 Commands:
   build              Compile a mini-program into runtime artifacts
+  dev                Compile, watch and serve a local preview
   help               Show this help
   version            Print the CLI version
 
@@ -26,8 +29,15 @@ Build options:
   --no-clean         Keep files already present in the output directory
   --no-typecheck     Skip TypeScript semantic checks
 
+Dev options:
+  --port <port>      Preview server port (default: 5189)
+  --host <host>      Bind address (default: 127.0.0.1)
+  --out <dir>        Output directory (default: a temporary directory)
+  --no-typecheck     Skip TypeScript semantic checks
+
 The output directory holds manifest.json and every runtime artifact. Serve it
-over HTTP and pass its URL to mountTinyProgram({ container, source }).`
+over HTTP and pass its URL to mountTinyProgram({ container, source }). tiny dev
+does that for you and reloads the preview when files change.`
 
 async function readCliVersion(): Promise<string> {
   try {
@@ -39,13 +49,6 @@ async function readCliVersion(): Promise<string> {
   } catch {
     return '0.0.0'
   }
-}
-
-function formatDiagnostic(diagnostic: Diagnostic): string {
-  const location = diagnostic.file
-    ? `${diagnostic.file}${diagnostic.location ? `:${diagnostic.location.line}:${diagnostic.location.column}` : ''}`
-    : ''
-  return `${location ? `${location} ` : ''}${diagnostic.severity} ${diagnostic.code}: ${diagnostic.message}`
 }
 
 type BuildArgs = {
@@ -97,6 +100,72 @@ function parseBuildArgs(args: string[], cwd: string): ParsedBuildArgs {
   }
 }
 
+type DevArgs = {
+  project: string
+  port: number
+  host: string
+  out?: string
+  typecheck: boolean | undefined
+}
+
+type ParsedDevArgs = { ok: true; value: DevArgs } | { ok: false; error: string }
+
+function parseDevArgs(args: string[], cwd: string): ParsedDevArgs {
+  let project: string | undefined
+  let port = 5189
+  let host = '127.0.0.1'
+  let out: string | undefined
+  let typecheck: boolean | undefined
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]!
+    if (arg === '--port') {
+      const value = args[index + 1]
+      if (!value || value.startsWith('--')) return { ok: false, error: '--port needs a number' }
+      const parsedPort = Number(value)
+      if (!Number.isInteger(parsedPort) || parsedPort < 0 || parsedPort > 65535) {
+        return { ok: false, error: `invalid port: ${value}` }
+      }
+      port = parsedPort
+      index += 1
+      continue
+    }
+    if (arg === '--host') {
+      const value = args[index + 1]
+      if (!value || value.startsWith('--')) return { ok: false, error: '--host needs an address' }
+      host = value
+      index += 1
+      continue
+    }
+    if (arg === '--out') {
+      const value = args[index + 1]
+      if (!value || value.startsWith('--')) return { ok: false, error: '--out needs a directory' }
+      out = path.resolve(cwd, value)
+      index += 1
+      continue
+    }
+    if (arg === '--no-typecheck') {
+      typecheck = false
+      continue
+    }
+    if (arg === '--help' || arg === '-h') {
+      return { ok: false, error: '__help__' }
+    }
+    if (arg.startsWith('-')) return { ok: false, error: `unknown option: ${arg}` }
+    if (project !== undefined) return { ok: false, error: `unexpected argument: ${arg}` }
+    project = arg
+  }
+  return {
+    ok: true,
+    value: {
+      project: path.resolve(cwd, project ?? '.'),
+      port,
+      host,
+      ...(out ? { out } : {}),
+      typecheck,
+    },
+  }
+}
+
 /**
  * Run one CLI invocation without touching `process.argv` or `process.exitCode`,
  * so the bin wrapper, tests and other tools can share it.
@@ -114,6 +183,48 @@ export async function runCli(argv: string[], io: RunCliIO = {}): Promise<number>
   if (command === 'version' || command === '--version' || command === '-v') {
     stdout(await readCliVersion())
     return 0
+  }
+  if (command === 'dev') {
+    const parsed = parseDevArgs(rest, cwd)
+    if (!parsed.ok) {
+      if (parsed.error === '__help__') {
+        stdout(HELP)
+        return 0
+      }
+      stderr(parsed.error)
+      return 1
+    }
+    try {
+      const server = await startDevServer({
+        sourceDir: parsed.value.project,
+        ...(parsed.value.out ? { outputDir: parsed.value.out } : {}),
+        host: parsed.value.host,
+        port: parsed.value.port,
+        ...(parsed.value.typecheck === false ? { typecheck: false } : {}),
+        stdout,
+        stderr,
+      })
+      stdout(`Tiny dev server: ${server.url}`)
+      stdout('Watching for file changes...')
+      let onSignal: (() => void) | undefined
+      await new Promise<void>((resolve) => {
+        onSignal = () => resolve()
+        if (onSignal) {
+          process.once('SIGINT', onSignal)
+          process.once('SIGTERM', onSignal)
+        }
+      })
+      if (onSignal) {
+        process.off('SIGINT', onSignal)
+        process.off('SIGTERM', onSignal)
+      }
+      await server.stop()
+      stdout('Dev server stopped.')
+      return 0
+    } catch (error) {
+      stderr(`Dev server failed: ${error instanceof Error ? error.message : String(error)}`)
+      return 1
+    }
   }
   if (command !== 'build') {
     stderr(`Unknown command: ${command}`)

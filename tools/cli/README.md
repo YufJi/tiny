@@ -3,8 +3,18 @@
 Mini-program compiler: source directory → glass-easel runtime artifacts and a
 versioned manifest.
 
-Currently the package exposes a library API (`compileMiniProgram`); there is no
-`bin` entry yet. The test apps and devtool compile scripts call it directly.
+The package exposes the library API (`compileMiniProgram`) and a `tiny` CLI.
+
+```bash
+tiny build ./miniprogram --out public/miniprogram
+tiny dev ./miniprogram            # preview on http://127.0.0.1:5189
+```
+
+`tiny dev` compiles into a temporary directory, watches the project, serves a
+preview page that mounts the result with `@tiny/web-sdk`, and reloads the page
+when a build succeeds. Build failures are shown in the terminal and in an
+overlay on the preview page. `--out <dir>` keeps the artifacts at a fixed
+location, and `--port` / `--host` / `--no-typecheck` are supported.
 
 ## Usage
 

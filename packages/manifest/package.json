@@ -3,7 +3,6 @@
   "version": "0.1.0",
   "description": "Versioned mini-program artifact and manifest contract",
   "files": ["dist"],
-  "publishConfig": { "access": "public" },
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",

@@ -3,7 +3,6 @@
   "version": "1.0.0",
   "description": "Glass-easel template compiler Node.js implementation - WXML to JavaScript code generator",
   "files": ["dist"],
-  "publishConfig": { "access": "public" },
   "main": "dist/index.cjs",
   "module": "dist/index.js",
   "types": "dist/types/index.d.ts",
