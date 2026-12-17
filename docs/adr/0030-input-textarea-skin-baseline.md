@@ -9,7 +9,9 @@ Accepted. Third R4 asset-alignment slice.
 The 3.17.5 simulator measures the default hosts as:
 
 - input: `351 × 22.39` at a 375pt viewport (`height/min-height: 1.4rem`),
-  `content-box`, `overflow: hidden`, `white-space: nowrap`;
+  `content-box`, `overflow: hidden`, `white-space: nowrap`. Its host rule has
+  no `width` declaration, so the 351 is an auto width (the container minus
+  caller padding); forcing `width: 100%` widens a padded input past its parent;
 - textarea: `300 × 150`, `content-box`, `overflow: hidden`,
   `position: relative`;
 - `auto-height` textarea: `20px` for one line (16px × 1.25), not a 1.4em floor.

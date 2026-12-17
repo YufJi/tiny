@@ -45,4 +45,12 @@ describe('batch 4 media built-ins', () => {
     // (1.25em at the 16px root font), not 1.4em.
     expect(BUILTIN_HOST_STYLES).toContain('tiny-textarea[auto-height] {\n  height: auto;\n  min-height: 1.25em;')
   })
+
+  test('input keeps the WeChat auto width so caller padding does not overflow', () => {
+    const inputRule = BUILTIN_HOST_STYLES.match(/tiny-input \{[^}]*\}/)?.[0] ?? ''
+    expect(inputRule).toContain('display: block;')
+    expect(inputRule).toContain('box-sizing: content-box;')
+    expect(inputRule).toContain('height: 1.4rem;')
+    expect(inputRule).not.toContain('width: 100%;')
+  })
 })

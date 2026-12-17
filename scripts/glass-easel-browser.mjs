@@ -2608,6 +2608,28 @@ export async function runTaroAcceptance({ baseUrl, app = 'todo', browser }) {
         null,
         { timeout: STEP_TIMEOUT },
       )
+      // Taro's `.new-todo` host carries padding. With a forced host width the
+      // padding widens it past its flex parent, and focusing the input scrolls
+      // the whole page sideways. The WeChat input host has an auto width; keep
+      // the Taro page at its origin after the focus-induced scroll check.
+      const pageGeometry = await render.evaluate(() => {
+        const inputHost = document.querySelector('tiny-input.new-todo')
+        return {
+          scrollX: window.scrollX,
+          scrollWidth: document.documentElement.scrollWidth,
+          innerWidth: window.innerWidth,
+          inputRight: inputHost?.getBoundingClientRect().right ?? 0,
+        }
+      })
+      assert.equal(pageGeometry.scrollX, 0, 'auto-focus scrolled the Taro page horizontally')
+      assert.ok(
+        pageGeometry.scrollWidth <= pageGeometry.innerWidth,
+        `Taro page overflows horizontally: ${pageGeometry.scrollWidth} > ${pageGeometry.innerWidth}`,
+      )
+      assert.ok(
+        pageGeometry.inputRight <= pageGeometry.innerWidth + 0.5,
+        `Taro input host overflows its viewport: ${pageGeometry.inputRight} > ${pageGeometry.innerWidth}`,
+      )
     })
 
     await step('add a todo through the Taro input', async () => {
