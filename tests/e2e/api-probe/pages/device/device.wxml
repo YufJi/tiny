@@ -1,0 +1,7 @@
+<view class="page">
+  <text class="hint">点击按钮调用宿主 API，结果追加到底部日志。iOS 上需要权限的 API 会先弹系统授权。</text>
+  <scroll-view scroll-y class="buttons">
+    <button wx:for="{{names}}" wx:key="index" data-index="{{index}}" bindtap="run">{{item}}</button>
+  </scroll-view>
+  <text class="log">{{log}}</text>
+</view>

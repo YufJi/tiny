@@ -1,7 +1,8 @@
 # P0 acceptance path
 
 The browser host lives in `tests/host`; mini-program sources live under
-`tests/apps/` (`tests/apps/demo` is the P0 demo, `tests/apps/mini` the full sample).
+`tests/apps/` (upstream demos) and `tests/e2e/` (local e2e fixtures).
+`tests/e2e/demo` is the P0 demo and `tests/apps/mini` the full sample.
 
 From a clean checkout:
 
@@ -11,7 +12,7 @@ pnpm accept:glass-easel
 ```
 
 Before building, the gate runs `pnpm check:fixture-platform`. Every fixture under
-`tests/apps` must declare the WebView renderer and glass-easel component framework
+`tests/apps` and `tests/e2e` must declare the WebView renderer and glass-easel component framework
 at app level, must not override them with Skyline in page/component configs, and
 must use base library 3.17.5 in `project.config.json`. This keeps WeChat DevTools
 and Tiny on the same rendering baseline for reference comparisons.
@@ -162,13 +163,30 @@ API examples:
 The subset, adaptations, and excluded advanced packages are documented in
 `tests/apps/wechat-demo/README.md`.
 
+## API probe stage
+
+`tests/e2e/api-probe` exercises the APIs added by the API roadmap through a real
+mini program page. The page logs one line per probe and the stage asserts every
+line plus a clean runtime:
+
+1. Deterministic probes on load: storage get/set, batch storage, file-system
+   write/read/readdir, `createOffscreenCanvas` + `canvasGetImageData`, and a
+   `createWorker` round trip.
+2. `wx.request` and `wx.downloadFile` against the host origin (the stage injects
+   the base URL into the page data).
+3. `chooseImage` / `chooseMedia` / `chooseVideo` driven through the hidden file
+   input (or the Playwright file chooser).
+4. `createInnerAudioContext` plays an inline WAV to `ended`.
+5. `scanCode` fails honestly without a camera; a successful scan would also pass.
+6. `createMapContext` reads the scale and moves the centre to 31.23/121.47.
+7. No page errors and no error-level diagnostics.
+
 ## Runtime debugger stage
 
-The gate scans every `tests/apps/*` fixture with an `app.json`, compiles the fixtures that
+The gate scans every fixture with an `app.json` under `tests/apps` and `tests/e2e`, compiles the fixtures that
 are listed in the launcher into `apps/devtool/static/runtime/apps/<app>/generated`, writes
 the app registry to `apps/devtool/static/runtime/apps.json`, starts the devtool, and
-verifies the runtime debugger. `tests/apps/demo` stays in the P0 gate but is hidden from
-the devtool (`hiddenFromDevtool` in `scripts/devtool-apps.mjs`):
+verifies the runtime debugger. `tests/e2e/demo` is listed like every other fixture:
 
 1. Opening `/` shows the **Mini programs** launcher by default: every fixture is listed with
    its `navigationBarTitleText` as the row title and the fixture id plus page count as

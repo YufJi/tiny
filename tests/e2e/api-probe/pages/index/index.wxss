@@ -1,0 +1,7 @@
+.buttons {
+  margin-top: 12px;
+}
+
+button {
+  margin-bottom: 8px;
+}

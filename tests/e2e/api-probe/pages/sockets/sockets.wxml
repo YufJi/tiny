@@ -1,0 +1,7 @@
+<view class="page">
+  <text class="hint">套接字：TCP 连接 example.com:80 并发送 HTTP 请求；UDP 绑定随机端口后向本机 9 端口发包。事件会实时追加。</text>
+  <scroll-view scroll-y class="buttons">
+    <button wx:for="{{names}}" wx:key="index" data-index="{{index}}" bindtap="run">{{item}}</button>
+  </scroll-view>
+  <text class="log">{{log}}</text>
+</view>

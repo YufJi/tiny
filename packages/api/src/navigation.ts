@@ -30,6 +30,14 @@ type NavigationParams = Record<string, unknown>
  */
 export function createNavigationApi(context: ApiContext): ApiHost {
   return {
+    exitMiniProgram: (params: unknown = {}) => runApi(params, 'exitMiniProgram', () => callHost(
+      context,
+      'device.exitMiniProgram',
+    )),
+    restartMiniProgram: (params: unknown = {}) => runApi(params, 'restartMiniProgram', () => callHost(
+      context,
+      'device.restartMiniProgram',
+    )),
     navigateTo: (params: unknown = {}) => navigateTo(context, params),
     navigateBack: (params: unknown = {}) => navigate(
       context,
@@ -88,7 +96,7 @@ export function createNavigationApi(context: ApiContext): ApiHost {
     pageScrollTo: (params: unknown = {}) => runApi(
       params,
       'pageScrollTo',
-      () => ({ errMsg: 'pageScrollTo:ok' }),
+      () => callHost(context, 'page.scrollTo', navigationPayload(params)),
     ),
   }
 }

@@ -1,0 +1,10 @@
+.page {
+  padding: 12px;
+}
+
+#probe-log {
+  display: block;
+  margin-top: 12px;
+  white-space: pre-wrap;
+  font-size: 12px;
+}

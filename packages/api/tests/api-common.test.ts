@@ -73,8 +73,10 @@ describe('common host APIs', () => {
   test('request and simple device/UI APIs use host handlers', async () => {
     const { context, calls } = createContext()
     const host = createApiHost(context) as Record<string, (...args: unknown[]) => unknown>
-    const request = host.request({ url: 'https://example.test/api', method: 'POST', data: { a: 1 } })
-    expect(typeof (request as { abort?: unknown }).abort).toBe('function')
+    // The callback form returns a RequestTask; the promise form resolves with
+    // the response (WeChat behaviour).
+    const request = await host.request({ url: 'https://example.test/api', method: 'POST', data: { a: 1 } })
+    expect(request).toMatchObject({ statusCode: 200 })
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(calls.find((call) => call.method === 'network.request')?.params).toMatchObject({ url: 'https://example.test/api' })
 

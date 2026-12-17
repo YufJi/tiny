@@ -39,7 +39,8 @@ hosts/ios/                         iOS 的前端标准包（pnpm workspace）
 
 ## 能力
 
-- 原生 Launcher：自动列出 `tests/apps` 下的全部 fixture（demo、mini、todo、wechat-demo、echarts、vant、weui），点击进入；最多保活最近 3 个小程序会话。
+- API 画廊：`tests/e2e/api-probe` 提供 14 个页面、200+ 个可点击用例，覆盖当前支持的 `wx.*` 面；`pnpm ios:assets` 后在原生 Launcher 打开它即可逐项体验（说明见 `tests/e2e/api-probe/README.md`）。
+- 原生 Launcher：自动列出 `tests/apps` 与 `tests/e2e` 下的全部 fixture（demo、api-probe、mini、todo、wechat-demo、echarts、custom-tab、vant、wechat-parity、weui 等），点击进入；最多保活最近 3 个小程序会话。
 - 原生导航栏、固定胶囊和 tabBar：标题、返回、返回列表胶囊、tab 图标/选中态/badge/redDot，
   颜色来自页面和 `RUNTIME_STATE`；胶囊 geometry 与 `getMenuButtonBoundingClientRect()` 同源。
 - 逻辑层真正跑在 `JSContext`：App/Page/Component、glass-easel 逻辑树、逻辑模板实例化、WXS 表达式、observer/relations/页面栈全部在 JSCore；最终页面/组件 WXML 求值在 render WKWebView 的 pageframe。
@@ -103,7 +104,7 @@ pnpm --filter @tiny/host-ios build:web      # -> hosts/ios/dist/web/{render.html
 
 ```bash
 pnpm ios:assets
-# 等价于 node ios/scripts/build.mjs（默认 tests/apps 下全部 fixture）
+# 等价于 node ios/scripts/build.mjs（默认两个根目录下的全部 fixture）
 # 只组装一个：node ios/scripts/build.mjs demo
 ```
 
@@ -233,7 +234,7 @@ pnpm ios:smoke:jsc    # 在 macOS jsc 里启动 demo 的真实 service engine + 
 4. 复制 `hosts/ios/dist/web` → `ios/Generated/www`，复制 `hosts/ios/dist/service/service-engine.js`；
 5. 复制图片/字体资源，写 `meta.json` 和 `apps.json`。
 
-fixture 通过 `scripts/devtool-apps.mjs` 的 `discoverTestApps()` 自动发现；新增 `tests/apps/<id>/app.json` 后直接跑 `pnpm ios:assets` 即可，展示名可在 `ios/scripts/build.mjs` 的 `APP_LABELS` 里补。
+fixture 通过 `scripts/devtool-apps.mjs` 的 `discoverTestApps()` 自动发现；在 `tests/apps/<id>` 或 `tests/e2e/<id>` 新增 `app.json` 后直接跑 `pnpm ios:assets` 即可，展示名可在 `ios/scripts/build.mjs` 的 `APP_LABELS` 里补。
 
 ## Bridge 与存储
 
@@ -276,7 +277,7 @@ Launcher 持有一个最多 3 个 `MiniProgramSession` 的 LRU 池（含当前�
 
 已支持：
 
-- `tests/apps` 下 9 个 fixture（demo、mini、todo、wechat-demo、echarts、custom-tab、vant、wechat-parity、weui）的启动、首屏、页面导航、tab 切换、返回、原生导航栏/tabBar；
+- `tests/apps` 与 `tests/e2e` 下 12 个 fixture（demo、api-probe、mini、todo、wechat-demo、echarts、custom-tab、vant、weapp-vite、weapp-vite-native、wechat-parity、weui）的启动、首屏、页面导航、tab 切换、返回、原生导航栏/tabBar；
 - 每页 native WKWebView 的隐藏/恢复、滚动容器、页面 WXSS 隔离；
 - `navigateTo` 的 native push 动画、返回的 pop 动画，以及左边缘右滑交互式返回；
 - 5 个路由 API、`RUNTIME_STATE` 投影、UserDefaults storage、系统信息和 SwiftUI 原生导航/tabBar；

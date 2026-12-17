@@ -1,0 +1,32 @@
+<view class="page">
+  <map
+    id="map"
+    style="width: 300px; height: 180px;"
+    latitude="{{latitude}}"
+    longitude="{{longitude}}"
+    scale="{{scale}}"
+  ></map>
+  <view class="buttons">
+    <button id="choose-image" bindtap="chooseImage">chooseImage</button>
+    <button id="choose-media" bindtap="chooseMedia">chooseMedia</button>
+    <button id="choose-video" bindtap="chooseVideo">chooseVideo</button>
+    <button id="play-audio" bindtap="playAudio">playAudio</button>
+    <button id="scan-code" bindtap="scanCode">scanCode</button>
+    <button id="run-network" bindtap="runNetwork">runNetwork</button>
+    <button id="run-map" bindtap="runMap">runMap</button>
+    <button id="open-device" bindtap="openDevice">设备与系统</button>
+    <button id="open-storage" bindtap="openStorage">存储与文件</button>
+    <button id="open-network" bindtap="openNetwork">网络</button>
+    <button id="open-media" bindtap="openMedia">媒体与音频</button>
+    <button id="open-ui" bindtap="openUI">界面与导航</button>
+    <button id="open-bluetooth" bindtap="openBluetooth">蓝牙与 BLE</button>
+    <button id="open-beacon" bindtap="openBeacon">iBeacon</button>
+    <button id="open-native" bindtap="openNative">原生通讯与检测</button>
+    <button id="open-sockets" bindtap="openSockets">套接字</button>
+    <button id="open-media-edit" bindtap="openMediaEdit">媒体编辑与地图</button>
+    <button id="open-sensors" bindtap="openSensors">传感器与位置</button>
+    <button id="open-misc" bindtap="openMisc">杂项与身份</button>
+    <button id="open-lifecycle" bindtap="openLifecycle">路由与生命周期</button>
+  </view>
+  <text id="probe-log">{{log}}</text>
+</view>

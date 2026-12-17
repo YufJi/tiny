@@ -12,6 +12,7 @@ final class MiniProgramSession: ObservableObject {
   @Published private(set) var uiState: HostUIState?
   @Published private(set) var loading = true
   @Published private(set) var errorMessage: String?
+  @Published private(set) var exitRequested = false
 
   private var nativeRuntime: HostCoreRuntime?
   private var nativeContainer: UIView?
@@ -60,6 +61,8 @@ final class MiniProgramSession: ObservableObject {
       viewportSize: viewportSize
     )
     nativeRuntime = runtime
+    runtime.onExitRequest = { [weak self] in self?.requestExit() }
+    runtime.onRestartRequest = { [weak self] in self?.restart() }
     runtime.onUIState = { [weak self] state in
       self?.uiState = state
       self?.loading = false
@@ -115,6 +118,20 @@ final class MiniProgramSession: ObservableObject {
     if relative.hasPrefix("/") { relative.removeFirst() }
     let url = generatedRoot.appendingPathComponent("apps/\(app.id)/assets/\(relative)")
     return UIImage(contentsOfFile: url.path)
+  }
+
+  func requestExit() {
+    exitRequested = true
+  }
+
+  func restart() {
+    guard !closed else { return }
+    nativeRuntime?.close()
+    nativeRuntime = nil
+    nativeContainer?.removeFromSuperview()
+    nativeContainer = nil
+    started = false
+    _ = makeNativeView()
   }
 
   func close() {

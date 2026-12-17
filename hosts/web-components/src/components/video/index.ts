@@ -4,6 +4,9 @@ import { builtinDefinitionName } from '../../tags'
 type VideoRuntime = {
   _listeners?: Array<[string, EventListener]>
   _centerPlayListener?: () => void
+  _commandHost?: HTMLElement | null
+  _commandHandler?: (event: Event) => void
+  getBackendElement?: () => HTMLElement | null
   getShadowRoot?: () => {
     getElementById?: (id: string) => {
       getBackendElement?: () => HTMLElement | null
@@ -64,6 +67,15 @@ export function defineVideo(ctx: BuiltinContext): BuiltinDefinition {
     lifetimes: {
       attached() {
         const runtime = this as unknown as VideoRuntime
+        const commandHost = runtime.getBackendElement?.() ?? null
+        if (commandHost && !runtime._commandHost) {
+          const commandHandler = (event: Event) => {
+            ;(this as unknown as { handleCommand: (event: Event) => void }).handleCommand(event)
+          }
+          commandHost.addEventListener('tiny:command', commandHandler)
+          runtime._commandHost = commandHost
+          runtime._commandHandler = commandHandler
+        }
         const video = (this as unknown as { videoElement: () => HTMLVideoElement | null })
           .videoElement()
         if (!video) return
@@ -85,8 +97,25 @@ export function defineVideo(ctx: BuiltinContext): BuiltinDefinition {
         ;(this as unknown as { centerPlayChanged: (value: boolean) => void })
           .centerPlayChanged(Boolean(this.data.showCenterPlayBtn))
       },
+      ready() {
+        const runtime = this as unknown as VideoRuntime
+        const commandHost = runtime.getBackendElement?.() ?? null
+        if (commandHost && !runtime._commandHost) {
+          const commandHandler = (event: Event) => {
+            ;(this as unknown as { handleCommand: (event: Event) => void }).handleCommand(event)
+          }
+          commandHost.addEventListener('tiny:command', commandHandler)
+          runtime._commandHost = commandHost
+          runtime._commandHandler = commandHandler
+        }
+      },
       detached() {
         const runtime = this as unknown as VideoRuntime
+        if (runtime._commandHost && runtime._commandHandler) {
+          runtime._commandHost.removeEventListener('tiny:command', runtime._commandHandler)
+        }
+        runtime._commandHost = null
+        runtime._commandHandler = undefined
         const video = (this as unknown as { videoElement: () => HTMLVideoElement | null })
           .videoElement()
         if (video) {
@@ -105,6 +134,78 @@ export function defineVideo(ctx: BuiltinContext): BuiltinDefinition {
       },
     },
     methods: {
+      /**
+       * `createVideoContext` command (ADR-0023). The render tree dispatches
+       * `tiny:command` after checking the per-tag whitelist.
+       */
+      handleCommand(event: Event) {
+        const detail = (event as CustomEvent).detail as {
+          method?: string
+          args?: unknown
+          reply?: (value: unknown) => void
+          fail?: (message: string) => void
+        } | undefined
+        if (!detail?.reply) return
+        const video = (this as unknown as { videoElement: () => HTMLVideoElement | null })
+          .videoElement()
+        if (!video) {
+          detail.fail?.('video component is not ready')
+          return
+        }
+        const args = (detail.args ?? {}) as { position?: unknown; rate?: unknown }
+        try {
+          switch (detail.method) {
+            case 'play':
+              // The component command channel is synchronous; playback errors
+              // surface through the video's own error event.
+              void Promise.resolve(video.play()).catch(() => undefined)
+              detail.reply?.({})
+              return
+            case 'pause':
+              video.pause()
+              detail.reply?.({})
+              return
+            case 'stop':
+              video.pause()
+              video.currentTime = 0
+              detail.reply?.({})
+              return
+            case 'seek':
+              video.currentTime = Number(args.position ?? 0)
+              detail.reply?.({})
+              return
+            case 'playbackRate':
+              video.playbackRate = Number(args.rate ?? 1)
+              detail.reply?.({})
+              return
+            case 'requestFullScreen': {
+              const element = video as HTMLVideoElement & {
+                webkitEnterFullscreen?: () => void
+              }
+              if (typeof video.requestFullscreen === 'function') {
+                void Promise.resolve(video.requestFullscreen()).catch(() => undefined)
+                detail.reply?.({})
+              } else if (typeof element.webkitEnterFullscreen === 'function') {
+                element.webkitEnterFullscreen()
+                detail.reply?.({})
+              } else {
+                detail.fail?.('fullscreen is not available')
+              }
+              return
+            }
+            case 'exitFullScreen':
+              if (typeof document.exitFullscreen === 'function') {
+                void Promise.resolve(document.exitFullscreen()).catch(() => undefined)
+              }
+              detail.reply?.({})
+              return
+            default:
+              detail.fail?.(`unsupported method ${String(detail.method)}`)
+          }
+        } catch (error) {
+          detail.fail?.(error instanceof Error ? error.message : String(error))
+        }
+      },
       videoElement(): HTMLVideoElement | null {
         const runtime = this as unknown as VideoRuntime
         return runtime.getShadowRoot?.()?.getElementById?.('video')

@@ -119,7 +119,7 @@ The migration is staged to keep the gate green:
 
 ## Acceptance
 
-The parity fixture is `tests/apps/wechat-parity`. The same fixture is opened by
+The parity fixture is `tests/e2e/wechat-parity`. The same fixture is opened by
 the WeChat developer tool CLI and by the Tiny test host. Each step records a
 canonical trace of:
 

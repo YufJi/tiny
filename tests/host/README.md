@@ -14,7 +14,7 @@ app/page/component scoping, built-in host styling, private built-in internals,
 and external-class entry points such as `placeholder-class`.
 
 ```bash
-pnpm compile:glass-easel                 # tests/apps/demo -> tests/host/generated/apps/demo
+pnpm compile:glass-easel                 # tests/e2e/demo -> tests/host/generated/apps/demo
 node scripts/compile-apps.mjs --all      # every fixture -> the same tree (gate path)
 pnpm dev:glass-easel                     # compile demo + Vite on :5173
 pnpm dev:wechat-demo                     # compile the WeChat subset + Vite on :5174

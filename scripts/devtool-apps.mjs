@@ -9,7 +9,8 @@ export const devtoolRuntimeRoot = path.join(devtoolStaticRoot, 'runtime')
 export const devtoolAppsRoot = path.join(devtoolRuntimeRoot, 'apps')
 export const devtoolRegistryPath = path.join(devtoolRuntimeRoot, 'apps.json')
 
-const testAppsRoot = path.join(rootDir, 'tests/apps')
+/** Fixture roots scanned in order; ids must stay unique across them. */
+export const FIXTURE_ROOTS = ['tests/apps', 'tests/e2e']
 // Keep the fixtures that the acceptance gate exercises first; any new fixture
 // is appended alphabetically without touching this list.
 const preferredOrder = ['demo', 'mini', 'todo', 'wechat-demo', 'echarts']
@@ -25,60 +26,72 @@ export function registryPathFor(outputRoot) {
 }
 
 /**
- * Discover every mini-program fixture under tests/apps.
+ * Discover every mini-program fixture under the fixture roots (`tests/apps` and
+ * `tests/e2e`).
  *
  * The devtool serves `/runtime/apps/<id>/generated` and advertises the same
  * list through `/runtime/apps.json`, so adding a fixture directory only
  * requires restarting `pnpm dev:devtool` or re-running `pnpm compile:devtool:all`.
  */
 export function discoverTestApps() {
-  if (!fs.existsSync(testAppsRoot)) return []
   const apps = []
-  for (const entry of fs.readdirSync(testAppsRoot, { withFileTypes: true })) {
-    if (!entry.isDirectory() || entry.name.startsWith('.')) continue
-    const sourceDir = path.join(testAppsRoot, entry.name)
-    const configPath = resolveAppConfigPath(sourceDir)
-    if (!fs.existsSync(configPath)) continue
+  const seen = new Map()
+  for (const root of FIXTURE_ROOTS) {
+    const rootDirPath = path.join(rootDir, root)
+    if (!fs.existsSync(rootDirPath)) continue
+    for (const entry of fs.readdirSync(rootDirPath, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name.startsWith('.')) continue
+      const previous = seen.get(entry.name)
+      if (previous) {
+        throw new Error(
+          `fixture id "${entry.name}" exists in both ${previous} and ${root}; ids must be unique`,
+        )
+      }
+      seen.set(entry.name, root)
+      const sourceDir = path.join(rootDirPath, entry.name)
+      const configPath = resolveAppConfigPath(sourceDir)
+      if (!fs.existsSync(configPath)) continue
 
-    let config
-    try {
-      config = JSON.parse(fs.readFileSync(configPath, 'utf8'))
-    } catch (error) {
-      throw new Error(
-        `Failed to parse ${path.relative(rootDir, configPath)}: ` +
-          (error instanceof Error ? error.message : String(error)),
+      let config
+      try {
+        config = JSON.parse(fs.readFileSync(configPath, 'utf8'))
+      } catch (error) {
+        throw new Error(
+          `Failed to parse ${path.relative(rootDir, configPath)}: ` +
+            (error instanceof Error ? error.message : String(error)),
+        )
+      }
+
+      const pages = Array.isArray(config.pages)
+        ? config.pages.filter((page) => typeof page === 'string' && page.length > 0)
+        : []
+      if (pages.length === 0) {
+        throw new Error(`${path.relative(rootDir, configPath)} must declare at least one page`)
+      }
+
+      const subPackages = Array.isArray(config.subPackages)
+        ? config.subPackages
+        : Array.isArray(config.subpackages) ? config.subpackages : []
+      const subPackagePages = subPackages.reduce(
+        (count, subPackage) => count + (Array.isArray(subPackage?.pages) ? subPackage.pages.length : 0),
+        0,
       )
+
+      const outputDir = path.join(devtoolAppsRoot, entry.name, 'generated')
+      apps.push({
+        id: entry.name,
+        label: `${root}/${entry.name}`,
+        title: typeof config.window?.navigationBarTitleText === 'string'
+          ? config.window.navigationBarTitleText
+          : '',
+        pages: pages.length + subPackagePages,
+        firstPage: pages[0],
+        sourceDir,
+        outputDir,
+        source: relativeToRoot(sourceDir),
+        output: relativeToRoot(outputDir),
+      })
     }
-
-    const pages = Array.isArray(config.pages)
-      ? config.pages.filter((page) => typeof page === 'string' && page.length > 0)
-      : []
-    if (pages.length === 0) {
-      throw new Error(`${path.relative(rootDir, configPath)} must declare at least one page`)
-    }
-
-    const subPackages = Array.isArray(config.subPackages)
-      ? config.subPackages
-      : Array.isArray(config.subpackages) ? config.subpackages : []
-    const subPackagePages = subPackages.reduce(
-      (count, subPackage) => count + (Array.isArray(subPackage?.pages) ? subPackage.pages.length : 0),
-      0,
-    )
-
-    const outputDir = path.join(devtoolAppsRoot, entry.name, 'generated')
-    apps.push({
-      id: entry.name,
-      label: `tests/apps/${entry.name}`,
-      title: typeof config.window?.navigationBarTitleText === 'string'
-        ? config.window.navigationBarTitleText
-        : '',
-      pages: pages.length + subPackagePages,
-      firstPage: pages[0],
-      sourceDir,
-      outputDir,
-      source: relativeToRoot(sourceDir),
-      output: relativeToRoot(outputDir),
-    })
   }
   return apps.sort(compareApps)
 }

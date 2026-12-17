@@ -1,0 +1,7 @@
+<view class="page">
+  <text class="hint">Beacon：使用 AirLocate 演示 UUID（{{uuids}}）。iOS 会先请求「使用期间定位」权限；点开始后需要附近真实 iBeacon 或模拟器广播。</text>
+  <scroll-view scroll-y class="buttons">
+    <button wx:for="{{names}}" wx:key="index" data-index="{{index}}" bindtap="run">{{item}}</button>
+  </scroll-view>
+  <text class="log">{{log}}</text>
+</view>

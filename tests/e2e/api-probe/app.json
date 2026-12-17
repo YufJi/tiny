@@ -1,0 +1,24 @@
+{
+  "pages": [
+    "pages/index/index",
+    "pages/device/device",
+    "pages/storage/storage",
+    "pages/network/network",
+    "pages/media/media",
+    "pages/ui/ui",
+    "pages/bluetooth/bluetooth",
+    "pages/beacon/beacon",
+    "pages/native/native",
+    "pages/sockets/sockets",
+    "pages/media-edit/media-edit",
+    "pages/sensors/sensors",
+    "pages/misc/misc",
+    "pages/lifecycle/lifecycle"
+  ],
+  "workers": "workers",
+  "window": {
+    "navigationBarTitleText": "API Probe"
+  },
+  "componentFramework": "glass-easel",
+  "renderer": "webview"
+}

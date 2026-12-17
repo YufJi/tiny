@@ -38,7 +38,7 @@ iframe 里的面板通过 devtool 应用自己的 `DevtoolRuntimeClient`（`apps
 :::flow
 | step | title | detail | accent |
 | --- | --- | --- | --- |
-| 01 · 测试应用 | tests/apps/* | demo · mini · todo · wechat-demo · echarts · vant · weui | yes |
+| 01 · 测试应用 | tests/apps/* + tests/e2e/* | demo · api-probe · mini · todo · wechat-demo · echarts · vant · weui | yes |
 | 02 · 编译 | compileMiniProgram | manifest · templates · styles · service | |
 | 03 · 打包 | vite build | nextHost · nextService · nextRender | |
 | 04 · 发布 | Vite publicDir | .cache/site-public/devtool → dist/devtool | |

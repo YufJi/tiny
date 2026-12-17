@@ -1,0 +1,15 @@
+<view class="page">
+  <video id="gallery-video" class="video" src="{{videoUrl}}" controls></video>
+  <map
+    id="gallery-map"
+    class="map"
+    latitude="{{latitude}}"
+    longitude="{{longitude}}"
+    scale="{{scale}}"
+  ></map>
+  <text class="hint">媒体：选择/预览/信息/压缩/裁剪/相册、innerAudio、背景音频、录音、旧版语音、视频与地图上下文。</text>
+  <scroll-view scroll-y class="buttons">
+    <button wx:for="{{names}}" wx:key="index" data-index="{{index}}" bindtap="run">{{item}}</button>
+  </scroll-view>
+  <text class="log">{{log}}</text>
+</view>

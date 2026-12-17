@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { appsRootFor, discoverTestApps, writeAppsRegistry } from './devtool-apps.mjs'
+import { appsRootFor, discoverTestApps, FIXTURE_ROOTS, writeAppsRegistry } from './devtool-apps.mjs'
 
 /**
  * Compile fixtures into one shared `<out>/apps/<id>/generated` tree.
@@ -58,7 +58,9 @@ const selected = all || ids.length === 0
   : ids.map((id) => discovered.find((app) => app.id === id))
 
 if (selected.length === 0) {
-  console.error(`[compile] no fixtures found under ${path.join(rootDir, 'tests/apps')}`)
+  console.error(
+    `[compile] no fixtures found under ${FIXTURE_ROOTS.map((root) => path.join(rootDir, root)).join(' or ')}`,
+  )
   process.exit(1)
 }
 

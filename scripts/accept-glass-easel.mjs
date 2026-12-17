@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import {
   launchAcceptanceBrowser,
   runBrowserAcceptance,
+  runApiProbeAcceptance,
   runDevtoolAcceptance,
   runMiniProgramAcceptance,
   runTaroAcceptance,
@@ -25,6 +26,7 @@ const steps = [
   ['Check runtime core purity', ['node', 'scripts/check-runtime-purity.mjs']],
   ['Check runtime layer boundaries', ['node', 'scripts/check-runtime-layers.mjs']],
   ['Run unit tests', ['pnpm', 'test']],
+  ['Check the API gallery covers every supported API', ['node', 'scripts/check-gallery-coverage.mjs']],
 ]
 
 let ok = true
@@ -49,7 +51,7 @@ if (ok && process.env.SKIP_BROWSER === '1') {
 finish(ok)
 
 /**
- * Run all five browser stages concurrently against one browser and two dev
+ * Run all six browser stages concurrently against one browser and two dev
  * servers. Artifacts are compiled once into `tests/host/generated/apps/<id>`,
  * so no stage rewrites another stage's files. Every stage still owns its page
  * (and therefore its storage/console), and every failure keeps its
@@ -103,6 +105,7 @@ async function runBrowserStages() {
       ['existing example', () => runMiniProgramAcceptance({ baseUrl, app: 'mini', browser })],
       ['Taro 3', () => runTaroAcceptance({ baseUrl, app: 'todo', browser })],
       ['WeChat demo', () => runWechatDemoAcceptance({ baseUrl, app: 'wechat-demo', browser })],
+      ['API probe', () => runApiProbeAcceptance({ baseUrl, app: 'api-probe', browser })],
       ['debugger', () => runDevtoolAcceptance({ baseUrl: devtoolUrl, browser })],
     ]
     const results = await Promise.allSettled(stages.map(([, run]) => run()))

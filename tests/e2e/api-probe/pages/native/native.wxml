@@ -1,0 +1,7 @@
+<view class="page">
+  <text class="hint">原生通讯与检测：电话、短信、通讯录、日历、录屏/无障碍检测、调试开关、音频中断。iOS 会逐个弹系统授权；短信/日历/通讯录面板需要手动确认或取消。</text>
+  <scroll-view scroll-y class="buttons">
+    <button wx:for="{{names}}" wx:key="index" data-index="{{index}}" bindtap="run">{{item}}</button>
+  </scroll-view>
+  <text class="log">{{log}}</text>
+</view>
