@@ -58,7 +58,7 @@ Canvas 和系统 API。
   @tiny/manifest / @tiny/bridge / @tiny/wxs-runtime / glass-easel
 ```
 
-`pnpm check:runtime-purity` 从内核入口遍历依赖图，出现 window、document、fetch、MessageChannel 或 `@tiny/host-*` 导入就失败。`apps/devtool` 和 `tests/host` 是这套内核的消费者：它们通过 `DevtoolRuntimeClient` / `WasmBrowserHost` 控制线程、读取诊断和元素树，不进入内核。
+`pnpm check:runtime-purity` 从内核入口遍历依赖图，出现 window、document、fetch、MessageChannel 或 `@tiny/host-*` 导入就失败。`apps/devtool` 和 `tests/host` 是这套内核的消费者：前者通过 `DevtoolRuntimeClient`、后者通过 `@tiny/web-sdk` 控制线程、读取诊断和元素树，不进入内核。
 
 ## 工作区分层
 
@@ -88,6 +88,7 @@ Canvas 和系统 API。
 | `apps/devtool` | 浏览器调试器 |
 | `hosts/web` | 通用 Web 宿主：iframe、MessageChannel、DOM 渲染树、Canvas、资源与生命周期桥 |
 | `hosts/web-components` | 内置组件的 Web/DOM 实现（view/text/input/swiper/canvas 等）与默认样式 |
+| `sdks/web` | `@tiny/web-sdk`：Web 嵌入 SDK，封装线程装配、默认宿主 API、产物加载与能力查询 |
 
 ### 测试
 
@@ -104,7 +105,7 @@ Canvas 和系统 API。
 | `tests/apps/vant` | Vant Weapp 组件库示例（`miniprogram_npm` 预构建包） |
 | `tests/apps/weui` | WeUI 官方样式库示例（54 个页面，无自定义组件） |
 
-`tests/host` 与 `apps/devtool` 都基于 `@tiny/host-web` 的 `WasmBrowserHost`（Rust HostCore + wasm），浏览器宿主固定为每页一个 render iframe。前者是无 UI 的测试宿主，产物按 fixture 存放在 `tests/host/generated/apps/<id>`，用 `?app=<id>` 切换；后者通过 `DevtoolRuntimeClient` 提供测试应用列表、最近 3 个应用保活/LRU、面板、诊断、生命周期时间线、元素树和内置 tabBar。每个应用页面栈默认最多 10 层，宿主可通过 `maxPageStack` 配置。network/clipboard/toast/modal 等宿主 API handler 由 `tests/host` 和 `apps/devtool` 各自注入，不在 `host-web` 内实现。
+`tests/host` 与 `apps/devtool` 都基于 `@tiny/host-web` 的 `WasmBrowserHost`（Rust HostCore + wasm），浏览器宿主固定为每页一个 render iframe。前者是无 UI 的测试宿主，通过 `@tiny/web-sdk` 挂载产物（按 fixture 存放在 `tests/host/generated/apps/<id>`，用 `?app=<id>` 切换）；后者通过 `DevtoolRuntimeClient` 提供测试应用列表、最近 3 个应用保活/LRU、面板、诊断、生命周期时间线、元素树和内置 tabBar。每个应用页面栈默认最多 10 层，宿主可通过 `maxPageStack` 配置。`tests/host` 的 network/clipboard/toast/modal 等宿主 API handler 来自 SDK 的默认实现，devtool 仍保留自己的宿主 API 层；两者都不在 `host-web` 内实现。
 
 ## 快速开始
 
@@ -124,6 +125,27 @@ pnpm dev:devtool             # 调试器：http://localhost:8080（可切换两�
 
 调试器会扫描 `tests/apps/*` 与 `tests/e2e/*`（`demo` 除外）并为每个应用生成产物与 watcher；顶部下拉框可预览全部测试应用，
 也支持 `http://localhost:8080/?app=wechat-demo` 这样的深链。
+
+### 嵌入 Web 页面（SDK）
+
+`@tiny/web-sdk` 把编译产物加载、两个运行时线程、HostCore wasm 和默认宿主 API 收成一个入口；`tests/host` 已经由它挂载测试应用：
+
+```bash
+pnpm build
+node tools/cli/bin/tiny.js build ./my-miniprogram --out public/miniprogram
+```
+
+```ts
+import { mountTinyProgram } from '@tiny/web-sdk'
+
+const program = await mountTinyProgram({
+  container: document.getElementById('app')!,
+  source: '/miniprogram',
+})
+await program.navigateTo('/pages/detail/detail?id=1')
+```
+
+`source` 指向 `tiny build` 的产物目录。默认提供 storage/network/文件系统/媒体/toast/modal 等 Web 宿主 API，`api.handlers` 可按 handler key 覆盖，`program.capabilities.apis` 可查询当前宿主实际支持的能力。SDK 自带 service/render 线程文档与 wasm，宿主页不需要另写 `service.html` / `render.html`。细节见 [sdks/web/README.md](sdks/web/README.md)。
 
 ## 兼容输入与内部命名
 

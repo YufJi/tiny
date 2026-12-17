@@ -18,11 +18,11 @@ export type TestAppEntry = {
 const REGISTRY_URL = '/generated/apps.json'
 
 /** URL base of one fixture's compiled artifacts. */
-export function generatedBaseFor(appId: string): string {
+function generatedBaseFor(appId: string): string {
   return `/generated/apps/${encodeURIComponent(appId)}/generated`
 }
 
-export async function fetchJson<T>(url: string): Promise<T> {
+async function fetchJson<T>(url: string): Promise<T> {
   const response = await fetch(url, { cache: 'no-store' })
   if (!response.ok) {
     throw new Error(
@@ -31,23 +31,6 @@ export async function fetchJson<T>(url: string): Promise<T> {
     )
   }
   return response.json() as Promise<T>
-}
-
-/** The `?app=` the host parent passed to this thread document. */
-export function currentAppId(): string {
-  const appId = new URLSearchParams(window.location.search).get('app')
-  if (!appId) throw new Error('missing ?app= in the thread URL; the host must select a fixture')
-  return appId
-}
-
-/**
- * Import a compiled artifact at runtime.
- *
- * The path depends on `?app=`, so it cannot be a static import; `new Function`
- * keeps Vite from trying to analyze the dynamic specifier.
- */
-export function importGenerated<T = { default: unknown }>(url: string): Promise<T> {
-  return new Function('url', 'return import(url)')(url) as Promise<T>
 }
 
 /** Resolve the requested fixture, defaulting to the first registry entry. */

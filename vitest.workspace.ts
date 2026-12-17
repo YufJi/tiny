@@ -14,6 +14,7 @@ export default defineWorkspace([
   'packages/wxs-runtime/vitest.config.ts',
   'hosts/web/vitest.config.ts',
   'hosts/web-components/vitest.config.ts',
+  'sdks/web/vitest.config.ts',
   'tools/cli/vitest.config.ts',
   'apps/devtool/vitest.config.ts',
   'apps/devtool-simulator/vitest.config.ts',

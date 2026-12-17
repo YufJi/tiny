@@ -166,7 +166,8 @@ service 不创建真实 DOM，也不加载 Web 内置组件；render 不执行�
 | 宿主 | 通信方式 | 渲染后端 | 控制方式 |
 | --- | --- | --- | --- |
 | `@tiny/host-web` | MessageChannel / iframe/WebView | DOM 渲染树、线程入口与 canvas handoff | `WasmBrowserHost`（HostCore）、`bootServiceEntry` / `bootRenderEntry` |
-| `tests/host` | service + 每页 render 的 MessageChannel | `createGlassRenderTree` | URL `?path=`、`window.__tinyRuntime` |
+| `@tiny/web-sdk` | service + 每页 render 的 MessageChannel（内嵌线程） | `createGlassRenderTree` | `mountTinyProgram`、`program.capabilities` |
+| `tests/host` | service + 每页 render 的 MessageChannel | `createGlassRenderTree` | `@tiny/web-sdk`、`window.__tinyRuntime` |
 | `apps/devtool` | service + 每页 render 的 MessageChannel | `createGlassRenderTree` | app 内 `DevtoolRuntimeClient` + React/Redux |
 | runtime 单测 | `createInMemoryTransportPair()` | 测试 renderer / headless tree | 直接持有 service / render 连接 |
 | iOS 宿主（`ios/`） | JavaScriptCore + `tinyRender` handler | 每页一个 WKWebView + `@tiny/host-web` 的 `createGlassRenderTree` | `HostCoreRuntime` / UniFFI RustHostCore |
@@ -201,7 +202,7 @@ Vant 的 dashboard、button、calendar、cascader 等页面和 WeUI 的表单/�
 :::
 
 :::card{title="可替换宿主"}
-内核边界检查；host-web 注入 service 连接、每页 render root、DOM 渲染树、OffscreenCanvas 和资源 URL；host-web-components 提供内置组件定义和默认样式；宿主 API handler 由 app 注入。
+内核边界检查；host-web 注入 service 连接、每页 render root、DOM 渲染树、OffscreenCanvas 和资源 URL；host-web-components 提供内置组件定义和默认样式；宿主 API handler 默认由 `@tiny/web-sdk` 提供，devtool 保留自己的实现。
 :::
 
 :::card{title="Canvas handoff"}

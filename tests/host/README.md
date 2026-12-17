@@ -20,13 +20,14 @@ pnpm dev:glass-easel                     # compile demo + Vite on :5173
 pnpm dev:wechat-demo                     # compile the WeChat subset + Vite on :5174
 ```
 
-- `src/host.ts` boots `WasmBrowserHost` with `@tiny/host-core-wasm` and exposes
-  `window.__tinyRuntime`.
+- `src/host.ts` mounts each fixture through `@tiny/web-sdk` and exposes
+  `window.__tinyRuntime` with the diagnostics/storage surfaces Playwright reads.
 - `src/test-app.ts` reads `generated/apps.json`, resolves `?app=` (default: the
   first registry entry) and loads that fixture's manifest.
-- `src/service-thread.ts` / `src/render-thread.ts` boot the two threads and load
-  the same fixture's templates, styles, scripts and assets from the URL base.
-- `index.html`, `service.html`, `render.html` are the three entry documents.
+- `index.html` is the only entry document. The SDK embeds the service/render
+  thread documents and builds a unique blob URL per render page.
+- The Vite dev server serves `/generated` as raw static files, so CSS and JS
+  artifacts reach the SDK the same way a production static host would serve them.
 - Use `?app=<id>` to pick a fixture and `?path=pages/...` to boot a specific page.
 - `tests/host/generated` is gitignored and rebuilt by `pnpm compile:glass-easel`
   (or `pnpm accept:glass-easel`, which compiles every fixture once).

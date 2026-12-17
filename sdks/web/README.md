@@ -1,0 +1,125 @@
+# @tiny/web-sdk
+
+把小程序的编译产物嵌进 Web 页面。SDK 负责创建 service/render 线程、初始化
+HostCore wasm、组装宿主 API、加载 manifest 与资源；接入方只提供容器和产物目录。
+
+当前该包在 monorepo 内通过 workspace 消费，尚未发布到 npm。
+
+## 使用
+
+先用 `@tiny/cli` 编译小程序：
+
+```bash
+tiny build ./my-miniprogram --out public/miniprogram
+```
+
+然后挂载：
+
+```ts
+import { mountTinyProgram } from '@tiny/web-sdk'
+
+const program = await mountTinyProgram({
+  container: document.getElementById('app')!,
+  source: '/miniprogram',
+})
+
+await program.navigateTo('/pages/detail/detail?id=1')
+program.onDiagnostic((diagnostic) => console.warn(diagnostic.code, diagnostic.message))
+
+// 卸载时：
+await program.destroy()
+```
+
+产物目录必须能被浏览器 HTTP 访问；`source` 指向包含 `manifest.json` 的目录。
+service 线程通过同步通道读取宿主事实（系统信息、存储），因此嵌入页需要能执行
+WebAssembly，并允许 SDK 创建的 blob 线程文档运行内联脚本。
+
+## API
+
+```ts
+type TinyProgramOptions = {
+  container: HTMLElement
+  source: string | { baseUrl: string }
+  appId?: string
+  initialPath?: string
+  initialExitState?: unknown
+  maxPageStack?: number
+  device?: { systemInfo?: Partial<SystemInfo>; appBaseInfo?: Partial<TinyWebAppBaseInfo> }
+  storage?: StorageValues
+  onStorageChange?: () => void
+  api?: {
+    handlers?: Partial<HostApiHandlers>
+    syncHandlers?: Partial<SyncApiHandlers>
+    identity?: TinyWebIdentity
+    onNavigationTitle?: (title: string) => void
+  }
+  onState?: (state: unknown) => void
+  onDiagnostic?: (diagnostic: RuntimeDiagnostic) => void
+  hostCoreFactory?: WasmHostCoreFactory
+}
+
+const program = await mountTinyProgram(options)
+program.capabilities.apis           // 当前宿主真正能处理的 API handler key
+program.activePage
+program.storage
+await program.navigateTo(url)
+await program.redirectTo(url)
+await program.reLaunch(url)
+await program.switchTab(url)
+await program.navigateBack(delta)
+await program.inspectTree(pageId?)
+await program.resize(width, height)
+program.emitGlobalEvent(name, payload)
+const off = program.onDiagnostic(listener)
+await program.destroy()
+```
+
+`source` 是一个目录 URL；相对路径按当前页面解析。窗口尺寸、pixelRatio 等系统事实
+默认取 `container` 的实时几何，不会跟随整页浏览器视口变化。
+
+## 默认宿主能力
+
+不传 `api.handlers` 时，SDK 提供：
+
+- `system.info`、`account.info`、`storage.*`
+- DOM 上的 `toast`、`loading`、`modal`、`actionSheet`
+- `request`、文件系统、媒体选择、音频、socket、worker、传感器、扫码等
+  `@tiny/host-web` 已实现的 Web 适配
+- `page.scrollTo`（基于活动页 iframe 滚动）
+
+`wx.login` 和 `wx.getUserProfile` 默认返回可覆盖的 mock 数据，方便联调；生产接入
+应通过 `api.handlers` 换成自己的实现。页面导航栏、tabBar 等宿主 chrome 不在
+SDK 内，`wx.setNavigationBarTitle` 只有传入 `api.onNavigationTitle` 时才会对外声明。
+
+按 API handler key 覆盖默认实现：
+
+```ts
+const program = await mountTinyProgram({
+  container,
+  source: '/miniprogram',
+  api: {
+    handlers: {
+      'network.request': (params) => myRequest(params),
+      'login': async () => ({ code: await myLoginCode(), errMsg: 'login:ok' }),
+    },
+    syncHandlers: {
+      'system.info': () => mySystemInfo,
+    },
+  },
+})
+```
+
+覆盖后的 handler key 会进入 `program.capabilities.apis`，`wx.canIUse` 也随之变化。
+
+## 设计取舍
+
+- 默认的 service/render 线程由 SDK 生成 blob 文档，线程脚本在 SDK 构建时打进 bundle；
+  接入方不需要复制 `service.html`、`render.html` 或配置线程资源路径。
+- HostCore wasm 以 base64 内嵌在 SDK bundle 里，不依赖额外的 `.wasm` 静态资源。
+- 产物加载统一走 `manifest.entries`、`manifest.styles`、`manifest.assets`；SDK 不
+  假设 `templates.js` / `service.js` 的文件名。
+- 宿主能力只由实际安装的 handler 派生，不在 SDK 里伪造 `:ok`。
+- 错误使用 `TinyWebSdkError`，带稳定的 `code` 和可执行的 `hint`；线程启动失败会
+  在 `mountTinyProgram` 的 rejection 里给出原因，而不是只等 15 秒超时。
+- 线程文档和宿主页同源。产物目录可以放到 CDN（需要 CORS 与模块 MIME），但同步
+  通道依赖同源 iframe，因此默认线程文档不能跨源部署。

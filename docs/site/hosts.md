@@ -29,9 +29,10 @@ order: 6
 | 内核编排 | `WasmBrowserHost` / `HostCoreRuntime` | 适配器持有 WebView/iframe；HostCore 不依赖 DOM | 一条 service 连接、每页一条 render 连接、平台 handler、诊断通道和启动顺序 |
 | 线程启动 | `bootServiceEntry` / `bootRenderEntry` | service 需要 JS 全局；render 需要 `TreeRenderer` | service 加载 templates 并创建逻辑树；render 消费 tree flow/patch；canvas 和资源由宿主注入 |
 | Web 宿主适配 | `@tiny/host-web` | window、iframe/WebView、MessageChannel、document | iframe/WebView 线程入口、端口、DOM 渲染树、DOM canvas、资源 URL、页面生命周期 |
+| 公开 Web SDK | `@tiny/web-sdk` | 浏览器 / DOM | `mountTinyProgram`：程序生命周期、默认宿主 API、产物加载、能力清单、内嵌 service/render 线程文档 |
 | 内置组件 | `@tiny/host-web-components` | DOM 和 CSS | 39 个 tiny-* 定义、共享 behaviors、模板和基础 CSS；不负责线程启动 |
-| 宿主 API | `tests/host` · `apps/devtool` · iOS native | 应用/平台自己的环境 | network、clipboard、toast、modal、storage 等 handler，由应用显式注入；未实现的 handler 必须返回 `<method>:fail not implemented`（iOS host-core 的默认分支），`runApi` 会把 resolved 的 `:fail` 结果路由到 `fail`/`complete`，不得伪造 `ok` |
-| 应用宿主 | `tests/host` · `apps/devtool` | 静态资源服务器 / Vite | 选择应用、加载 manifest、提供界面或自动化钩子、调用 bootstrap |
+| 宿主 API | `@tiny/web-sdk` 默认实现 · `apps/devtool` · iOS native | 应用/平台自己的环境 | network、clipboard、toast、modal、storage 等 handler 由 SDK/应用/平台显式提供；未实现的 handler 必须返回 `<method>:fail not implemented`（iOS host-core 的默认分支），`runApi` 会把 resolved 的 `:fail` 结果路由到 `fail`/`complete`，不得伪造 `ok` |
+| 应用宿主 | `tests/host`（经 SDK） · `apps/devtool` | 静态资源服务器 / Vite | 选择应用、加载 manifest、提供界面或自动化钩子、调用 bootstrap |
 
 ```text
 应用外壳（host.ts / devtool React）
@@ -87,7 +88,7 @@ devicePixelRatio · process · Buffer · require
 :::
 
 :::card{tag="宿主" tone="violet" title="@tiny/host-web"}
-负责 iframe/WebView 线程入口、MessageChannel、DOM 渲染树、OffscreenCanvas handoff、资源 URL 规则和页面生命周期桥；tests/host、devtool 和 iOS render 入口都从这里导入。它不是宿主 API 的实现者，调试器自己的会话与视图模型也不在这个包里。
+负责 iframe/WebView 线程入口、MessageChannel、DOM 渲染树、OffscreenCanvas handoff、资源 URL 规则和页面生命周期桥；`@tiny/web-sdk`、devtool 和 iOS render 入口都从这里导入。它不是宿主 API 的实现者，调试器自己的会话与视图模型也不在这个包里。
 :::
 
 :::card{tag="组件" tone="violet" title="@tiny/host-web-components"}
@@ -108,7 +109,7 @@ devicePixelRatio · process · Buffer · require
 | title | detail | code |
 | --- | --- | --- |
 | 创建 service 通道 | 宿主先创建 service 的 MessageChannel；render 连接由每页 connector 在页面创建时建立。 | createHostMessageChannelPair() |
-| 启动 service iframe | service iframe 被隐藏（0×0、absolute、opacity 0），加载 service.html。 | createThreadIframe(serviceUrl) |
+| 启动 service iframe | service iframe 被隐藏（0×0、absolute、opacity 0），加载 service 线程文档（SDK 默认是内嵌 blob 文档）。 | createThreadIframe(serviceUrl) |
 | 等待 service 就绪 | 宿主监听 tiny-runtime-port-ready，只接受目标 iframe 的消息，最多等 15 秒。 | waitForThreadReady(iframe, 'service') |
 | 转移 service 端口并握手 | 宿主把 port2 交给 service，service 安装 Transport 后完成 runtime.hello。 | postMessage({ type: 'tiny-runtime-port' }, '*', [port]) |
 | service bootstrap | 导入 service.js，安装兼容全局，加载 templates/styles，创建 glass-easel 逻辑树和首屏页面，返回 pageId、initialData 和 componentSchemas。 | service.control('runtime', 'bootstrap') |
@@ -130,60 +131,20 @@ iframe 超过 15 秒没有发 ready 会直接 reject，不会重试。产物很�
 :::
 ::::
 
+:::callout{title="SDK 已经封装了这段装配"}
+`@tiny/web-sdk` 的 `mountTinyProgram` 负责创建 service/render 线程文档、初始化 HostCore wasm、组装默认宿主 API 并把程序跑起来：
+
 ```ts
-// 宿主侧（tests/host/src/host.ts）
-import init, { WasmHostCore } from '@tiny/host-core-wasm'
-import { TestBrowserHost } from './test-host'
-import { createTestHostApiHandlers, createTestHostSyncApiHandlers } from './host-api'
+import { mountTinyProgram } from '@tiny/web-sdk'
 
-await init()
-const storage = {}
-const getSystemInfo = () => ({
-  pixelRatio: devicePixelRatio,
-  windowWidth: innerWidth,
-  windowHeight: innerHeight,
-})
-const runtime = new TestBrowserHost({
-  manifest,
-  appId: 'test-host',
-  serviceUrl: '/service.html',
-  renderUrl: '/render.html',
-  initialPath: 'pages/todos/todos',
-  container: document.getElementById('app') ?? document.body,
-  storage,
-  apiHandlers: createTestHostApiHandlers(storage, getSystemInfo),
-  syncApiHandlers: createTestHostSyncApiHandlers(storage, getSystemInfo),
-}, async (config) => {
-  const core = new WasmHostCore(config)
-  return {
-    start: (now) => core.start(now),
-    handle_event: (event, now) => core.handle_event(event, now),
-  }
-})
-window.__tinyRuntime = { host: runtime }
-await runtime.launch()
-
-// service 线程：加载模板、样式和 service bundle
-bootServiceEntry({
-  manifest,
-  initialPath,
-  loadTemplates: async () => (await import('/generated/templates.js')).default,
-  loadArtifacts: () => import('/generated/service.js'),
-  loadStyle: (path) => styles[path] ?? '',
-  resolveAssetUrl,
-  apiExtensions,
-})
-
-// render 线程：创建宿主渲染树，并加载同一份 templates.js
-bootRenderEntry({
+const program = await mountTinyProgram({
   container: document.getElementById('app'),
-  loadTemplates: async () => (await import('/generated/templates.js')).default,
-  resolveAssetUrl: (src, sourcePath) => {
-    const reference = resolveAssetReference(sourcePath, src)
-    return reference ? `${generatedBase}/${reference.path}${reference.suffix}` : undefined
-  },
+  source: '/generated/apps/demo/generated',
 })
 ```
+
+需要自建宿主时，再按上面的分层直接使用 `bootServiceEntry` / `bootRenderEntry`。SDK 内部也使用同样的两个入口，只是把线程入口、wasm 和默认 handler 一起交付。
+:::
 :::::
 
 ## 线程只接收宿主显式传入的参数 {#threads kicker="线程参数"}
@@ -268,7 +229,7 @@ HostCore 把 `api.*` 调用交给平台适配器；浏览器实现集中在 `cre
 - `getPerformance`（now/mark/measure/observer）
 - 其他依赖设备或宿主壳的同步 API
 
-测试宿主和 devtool 各有一份 `apiExtensions`，`bootServiceEntry` 负责把它们合并到默认表之上；iOS 在 `startTinyService` 里直接组装。
+`@tiny/web-sdk` 的 service 线程通过 `apiHost` 把宿主事实合并到标准表之上（测试宿主直接用 SDK 的默认实现）；devtool 仍保留一份自己的 `apiExtensions`；iOS 在 `startTinyService` 里直接组装。
 :::
 ::::
 
@@ -327,13 +288,13 @@ API 表由宿主入口组装后以值的形式传给 `ServiceThreadOptions.apiHo
 
 ::::stack
 :::card{tag="tests/host" title="无界面多应用宿主"}
-Vite 提供三个入口：`index.html` 宿主、`service.html` 和 `render.html`。宿主读取 `generated/apps.json`，用 `?app=<id>` 选择 fixture（缺省取清单第一项），把页面挂到 `#app`，并暴露 `window.__tinyRuntime` 给 Playwright。
+Vite 只提供 `index.html` 宿主。宿主读取 `generated/apps.json`，用 `?app=<id>` 选择 fixture（缺省取清单第一项），通过 `mountTinyProgram` 挂到 `#app`，再暴露少量 `window.__tinyRuntime` 表面给 Playwright。
 
-service 入口使用 `bootServiceEntry` 加载 templates/styles 和 service bundle；render 入口调用 `bootRenderEntry({ container, loadTemplates, resolveAssetUrl })`，由它安装 OffscreenCanvas responder、内置样式，等端口并创建 Web 渲染树和内置组件。
+service/render 线程文档由 SDK 在构建时打进 bundle，运行时生成逐页唯一的 blob URL；宿主页不需要再写 `service.html` / `render.html`。
 :::
 
 :::card{tag="静态资源" title="产物怎么到线程里"}
-manifest 由宿主在运行时 fetch；templates.js 和 service.js 由线程入口动态导入；styles 通过 `fetch('/generated/apps/<id>/generated/...')` 取文本后交给 `loadStyle`；资源通过同一前缀提供。`?app=` 会随 `service.html` / `render.html` 的 URL 传给两个线程，三个文档才不会读到不同的 fixture。
+SDK 按 `manifest.entries`、`manifest.styles` 和 `manifest.assets` 加载产物：manifest 与样式由宿主/线程 fetch，templates.js 和 service.js 由线程动态导入，资源走同一个 `baseUrl`。测试宿主的 Vite 中间件把 `/generated` 按原始静态文件直出，避免 `.css`/`.js` 被开发服务器 transform，这样测试环境才和真实静态部署一致。
 
 宿主需要能按 manifest 里的相对路径提供静态文件。
 :::
@@ -341,20 +302,13 @@ manifest 由宿主在运行时 fetch；templates.js 和 service.js 由线程入�
 :::::
 
 ```text
-service.html
-  |-- bootServiceEntry({
-        manifest, initialPath,
-        loadTemplates: () => import('/generated/apps/<id>/generated/templates.js'),
-        loadArtifacts: () => import('/generated/apps/<id>/generated/service.js'),
-        loadStyle, resolveAssetUrl, apiExtensions,
-      })
+mountTinyProgram({
+  container,
+  source: '/generated/apps/<id>/generated',
+})
 
-render.html
-  +-- bootRenderEntry({
-        container: document.getElementById('app'),
-        loadTemplates: () => import('/generated/apps/<id>/generated/templates.js'),
-        resolveAssetUrl,
-      })
+  ├─ service 线程：manifest + styles + templates + service bundle
+  └─ render 线程（每页一个）：templates + 宿主内置组件 + DOM 渲染树
 ```
 
 
@@ -399,7 +353,7 @@ devtool 的 service/render 入口用 `new Function('url', 'return import(url)')`
 
 | 宿主 | 线程容器 | 渲染后端 | canvas / 资源 | 控制方式 |
 | --- | --- | --- | --- | --- |
-| tests/host | 1 个 service + 每页 1 个 render iframe（Vite） | `createGlassRenderTree` | OffscreenCanvas handoff + /generated 资源 | URL ?path + window.__tinyRuntime |
+| tests/host | 1 个 service + 每页 1 个 render iframe（Vite） | `createGlassRenderTree` | OffscreenCanvas handoff + /generated 资源 | `@tiny/web-sdk` + window.__tinyRuntime |
 | apps/devtool | 1 个 service + 每页一个 render iframe（Vite） | `createGlassRenderTree` | OffscreenCanvas handoff + 相对 URL | DevtoolRuntimeClient + React/Redux |
 | runtime 单测 | 同进程 | headless TreeRenderer | 无 canvas，manifest 内联 | 直接持有 BridgeConnection |
 | iOS 宿主（ios + hosts/ios） | JavaScriptCore service + 每页一个 WKWebView（`render.html`，无 iframe） | `createGlassRenderTree`（native surface） | UserDefaults 存储；Canvas 2D 走 service 录制 + native render 回放，WebGL 未接 | SwiftUI Launcher / 最多 3 个小程序会话 LRU 保活 / 原生导航栏 + 固定胶囊 + tabBar / UniFFI HostCore |

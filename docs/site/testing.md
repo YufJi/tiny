@@ -121,11 +121,11 @@ pnpm ios:smoke:jsc    # 在 macOS jsc 里启动 demo 的 service engine + app-da
 
 ::::split
 :::card{tag="tests/host" title="无界面多应用宿主"}
-- Vite 提供 host、service、render 三个入口
+- Vite 只提供 host 入口；service/render 线程文档由 `@tiny/web-sdk` 生成
 - 用 `?app=` 从 `generated/apps.json` 选择 fixture，再加载对应 manifest
-- 启动 service 逻辑树和 render 树，把页面挂到 `#app`
+- 通过 `mountTinyProgram` 启动 service 逻辑树和 render 树，把页面挂到 `#app`
 - 暴露 `window.__tinyRuntime` 给 Playwright
-- 用 `TestBrowserHost`（`tests/host/src/test-host.ts`）保留诊断历史和 storage 供断言
+- 在 `tests/host/src/host.ts` 里保留诊断历史和 storage 引用供断言
 - P0、mini、Taro、WeChat 四段流程并行使用它
 - 只读编译产物，不依赖 devtool 应用
 :::

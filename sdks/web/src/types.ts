@@ -1,0 +1,60 @@
+import type { HostApiHandlers, StorageValues, SyncApiHandlers } from '@tiny/api'
+import type { WasmHostCoreFactory } from '@tiny/host-web'
+import type { RuntimeDiagnostic } from '@tiny/runtime'
+import type { TinyProgramSource } from './artifacts'
+import type { TinyWebDeviceOptions } from './device'
+
+export type TinyWebIdentity = {
+  /** Login code returned by `wx.login`; defaults to a random per-call code. */
+  code?: string
+  /** Fields merged over the mock profile returned by `wx.getUserProfile`. */
+  userInfo?: Record<string, unknown>
+  /** Scopes granted by default for `wx.getSetting` / `wx.authorize`. */
+  authSetting?: Record<string, boolean>
+  /** `wx.getAccountInfoSync().miniProgram.envVersion`; defaults to `develop`. */
+  envVersion?: 'develop' | 'trial' | 'release'
+}
+
+export type TinyProgramApiOptions = {
+  /** Replace individual default host handlers by API handler key. */
+  handlers?: Partial<HostApiHandlers>
+  /** Replace individual synchronous host handlers by API handler key. */
+  syncHandlers?: Partial<SyncApiHandlers>
+  /** Host-owned identity used by login / profile / scope APIs. */
+  identity?: TinyWebIdentity
+  /**
+   * Receive `wx.setNavigationBarTitle`. The SDK has no built-in chrome, so
+   * without this callback the API stays unsupported and absent from
+   * `program.capabilities.apis`.
+   */
+  onNavigationTitle?: (title: string) => void
+}
+
+export type TinyProgramOptions = {
+  /** Element that hosts the mini-program pages. It should have a size. */
+  container: HTMLElement
+  /**
+   * Directory URL of the compiled artifacts (the `tiny build` output that
+   * contains manifest.json), or `{ baseUrl }`.
+   */
+  source: TinyProgramSource
+  /** App id reported to `wx.getAccountInfoSync()`; defaults to `tiny-program`. */
+  appId?: string
+  /** First page path; defaults to the first page in the manifest. */
+  initialPath?: string
+  /** Opaque launch state forwarded to the first page's `onLoad`. */
+  initialExitState?: unknown
+  maxPageStack?: number
+  device?: TinyWebDeviceOptions
+  /**
+   * In-memory storage values. When omitted the SDK loads and flushes
+   * `localStorage` under `tiny.storage.<appId>`.
+   */
+  storage?: StorageValues
+  onStorageChange?: () => void
+  api?: TinyProgramApiOptions
+  onState?: (state: unknown) => void
+  onDiagnostic?: (diagnostic: RuntimeDiagnostic) => void
+  /** Advanced: initialize HostCore yourself (tests or a shared wasm instance). */
+  hostCoreFactory?: WasmHostCoreFactory
+}

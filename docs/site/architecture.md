@@ -147,6 +147,7 @@ glass-easel 不是完整的小程序 SDK。它负责组件、模板、数据绑�
 | `@tiny/cli` | manifest · template-compiler · stylesheet-compiler · esbuild · typescript | 负责生成全部产物 |
 | `@tiny/runtime` | manifest · bridge · wxs-runtime · glass-easel | 双线程运行时内核，不依赖宿主 |
 | `@tiny/host-web` | runtime · bridge · api · host-web-components | 通用 Web 宿主：iframe/WebView 线程入口、MessageChannel、DOM 渲染树、Canvas、页面生命周期；Rust HostCore 的 wasm 适配 |
+| `@tiny/web-sdk` | host-web · host-core-wasm · runtime · api · manifest | Web 嵌入 SDK：程序生命周期、默认宿主 API、产物加载、能力清单、内嵌 service/render 线程 |
 | `@tiny/host-core-wasm` | Rust `host-core` · wasm-bindgen | 浏览器 HostCore wasm 绑定，devtool/test host 共用 |
 | `@tiny/host-core-ffi` | Rust `host-core` · UniFFI | iOS Swift HostCore 绑定 |
 | `@tiny/host-web-components` | manifest · css-units · runtime · glass-easel；构建期 template-compiler | 39 个内置组件的定义、behaviors、AOT 模板和默认 CSS（不负责 render tree/线程启动） |
@@ -168,8 +169,10 @@ hosts       hosts/web              -> runtime, bridge, api, host-web-components 
                                           (内置组件，注入 render)
             hosts/ios                  -> runtime, bridge, api, host-web
                                           (JSCore engine + native WKWebView render)
+sdks        sdks/web               -> host-web, host-core-wasm, runtime, api, manifest
+                                          (Web 嵌入 SDK：程序生命周期、默认宿主 API、内嵌线程)
 apps        apps/devtool               -> host-web, host-core-wasm
-tests       tests/host                 -> host-web, host-web-components
+tests       tests/host                 -> web-sdk
                                           (不是 workspace 包)
 fixtures    tests/apps/*, tests/e2e/*  -> 只有源码，编译后交给宿主
 
@@ -344,7 +347,7 @@ iOS 路径不使用 iframe 或 `host.html`；页面切换由 `HostCoreRuntime` �
 :::
 
 :::card{title="依赖只能向内"}
-核心包不能依赖 tools、apps、hosts 或 tests；共享类型放在 manifest 里，不要从 CLI 反向导入。Web 宿主能力（线程、端口、DOM 渲染树、canvas）从 `hosts/web` 进入宿主，内置组件定义从 `hosts/web-components` 进入宿主；宿主 API handler 由应用注入。
+核心包不能依赖 tools、apps、hosts 或 tests；共享类型放在 manifest 里，不要从 CLI 反向导入。Web 宿主能力（线程、端口、DOM 渲染树、canvas）从 `hosts/web` 进入宿主，内置组件定义从 `hosts/web-components` 进入宿主；宿主 API handler 默认由 `sdks/web` 提供，devtool 等应用可以自己注入。
 :::
 
 :::card{title="每个线程一份 glass-easel"}

@@ -121,7 +121,7 @@ const demoExcluded = [...demo.keys()]
 // Host handlers live in the app entry plus the shared @tiny/host-web factories.
 const HANDLER_KEY = /'([a-z][a-zA-Z]*(?:\.[a-zA-Z]+)?)'\s*:/g
 const browserHandlers = new Set([
-  ...readHostHandlers('tests/host/src/host-api.ts', HANDLER_KEY),
+  ...readHostHandlers('sdks/web/src/handlers.ts', HANDLER_KEY),
   ...readHostHandlers('apps/devtool/src/host-api.ts', HANDLER_KEY),
   ...readHostHandlers('hosts/web/src/media-files.ts', HANDLER_KEY),
   ...readHostHandlers('hosts/web/src/network-tasks.ts', HANDLER_KEY),

@@ -8,6 +8,7 @@ tests/host/generated/
 tests/apps/**/project.private.config.json
 tests/e2e/**/project.private.config.json
 hosts/web-components/src/generated/
+sdks/*/src/generated/
 .agents/
 skills-lock.json
 .scratch/

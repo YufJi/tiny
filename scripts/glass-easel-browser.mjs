@@ -83,6 +83,21 @@ function appUrl(baseUrl, appId, params = {}) {
   return url.href
 }
 
+/**
+ * The SDK runs its service thread from an embedded blob document, so its URL
+ * has no stable pathname. The host still marks the iframe with its runtime
+ * class; look the frame up through that element.
+ */
+async function serviceFrameOf(page) {
+  const iframe = await page.waitForSelector('iframe.tiny-runtime-service-frame', {
+    state: 'attached',
+    timeout: STEP_TIMEOUT,
+  })
+  const frame = await iframe.contentFrame()
+  assert.ok(frame, 'service frame was not found')
+  return frame
+}
+
 /** Step logger with a stage prefix, so concurrent stages stay readable. */
 function createStep(label) {
   return async (name, run) => {
@@ -129,8 +144,7 @@ export async function runBrowserAcceptance({ baseUrl, app = 'demo', browser }) {
 
     await step('deliver host global events to wx listeners', async () => {
       currentStep = 'deliver host global events to wx listeners'
-      const service = page.frames().find((frame) => frame.url().includes('/service.html'))
-      assert.ok(service, 'service frame was not found')
+      const service = await serviceFrameOf(page)
       await service.evaluate(() => {
         window.__appShowEvents = []
         window.__networkEvents = []
@@ -1367,7 +1381,8 @@ export async function runBrowserAcceptance({ baseUrl, app = 'demo', browser }) {
       return items.filter((item) => item.severity === 'error').slice(-5)
     }).catch(() => [])
     const serviceState = await (async () => {
-      const service = page.frames().find((frame) => frame.url().includes('/service.html'))
+      const iframe = await page.$('iframe.tiny-runtime-service-frame')
+      const service = iframe ? await iframe.contentFrame() : null
       if (!service) return null
       return service.evaluate(() => {
         const pages = globalThis.getCurrentPages?.() ?? []
@@ -1910,8 +1925,7 @@ export async function runApiProbeAcceptance({ baseUrl, app = 'api-probe', browse
 
     await step('request and download reach the host origin', async () => {
       currentStep = 'request and download reach the host origin'
-      const service = page.frames().find((frame) => frame.url().includes('/service.html'))
-      assert.ok(service, 'service frame was not found')
+      const service = await serviceFrameOf(page)
       await service.evaluate((value) => {
         const pages = getCurrentPages()
         pages[pages.length - 1].setData({ baseUrl: value })
@@ -2455,8 +2469,7 @@ export async function runWechatDemoAcceptance({ baseUrl, app = 'wechat-demo', br
         }
       })
       assert.ok(transferred, 'canvas 2D node was not handed off through OffscreenCanvas')
-      const service = page.frames().find((frame) => frame.url().includes('service.html'))
-      assert.ok(service, 'service iframe was not created for the canvas 2D page')
+      const service = await serviceFrameOf(page)
       const sync = await service.evaluate(async () => {
         const result = await new Promise((resolve) => {
           wx.createSelectorQuery().select('#canvas2D').fields({ node: true, size: true }).exec(resolve)

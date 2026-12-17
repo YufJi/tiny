@@ -34,6 +34,7 @@ must not depend on tools, apps, hosts, or tests.
 | Apps | `apps/*` | Runnable applications (debugger) |
 | iOS | `ios` | Native SwiftUI/WKWebView/JavaScriptCore app, Xcode project, build/sim scripts |
 | Hosts | `hosts/*` | Browser/environment adapters (not core); `hosts/ios` is a standard Vite package |
+| SDKs | `sdks/*` | Public embedding SDKs; depend on hosts and are consumed by apps/tests |
 | Native | `native/*` | Shared Rust core (ADR-0009); platform adapters own WebView/JS engine/UI |
 | Tests | `tests/*` | Browser host + mini-program fixtures (not workspace packages) |
 | Website | `website` | React + Vite architecture site (workspace app) |
@@ -59,7 +60,8 @@ must not depend on tools, apps, hosts, or tests.
 ### Tests
 
 - `tests/host`: standalone Vite host used for development and Playwright acceptance.
-  It has no mini-program source; each fixture is compiled to
+  It mounts every fixture through `@tiny/web-sdk` and keeps only the test harness
+  surfaces (`window.__tinyRuntime`). It has no mini-program source; each fixture is compiled to
   `tests/host/generated/apps/<id>/generated` and selected with `?app=<id>`
   (`generated/apps.json` lists what has been compiled).
 - `tests/apps/*`: mini-program fixtures derived from upstream demos (`mini`, `todo`,
@@ -75,6 +77,12 @@ must not depend on tools, apps, hosts, or tests.
 | `hosts/web` | `@tiny/host-web`: iframes, message ports, DOM canvas, DOM render tree, WebView entries |
 | `hosts/web-components` | `@tiny/host-web-components`: web/DOM implementations of the built-in tags and their default styles |
 | `hosts/ios` | `@tiny/host-ios`: native adapter; `src/service` builds the JSCore engine, `src/web` builds the WKWebView transport/canvas entry on top of `@tiny/host-web` |
+
+### SDK packages
+
+| Path | Scope |
+| --- | --- |
+| `sdks/web` | `@tiny/web-sdk`: the public Web embedding facade. Owns program lifecycle, default Web host API handlers, artifact loading, capabilities and the embedded service/render thread documents. Built on `@tiny/host-web`; it must not implement runtime semantics itself. |
 
 ## Commands
 
@@ -119,7 +127,7 @@ pnpm --filter @tiny/website build
 
 Vitest is used by `api`, `bridge`, `css-units`, `manifest`, `runtime`,
 `stylesheet-compiler`, `template-compiler`, `wxs-runtime`, `host-web`,
-`host-web-components`, `cli` and `devtool`. The root `vitest.workspace.ts` runs
+`host-web-components`, `cli`, `devtool` and `web-sdk`. The root `vitest.workspace.ts` runs
 every package config in one process (`pnpm test`); use
 `pnpm --filter <package> test` to iterate on one package.
 
@@ -157,6 +165,9 @@ Reuse a running host with
 - `hosts/web-components/src/generated/`, `tests/host/generated/`,
   `apps/devtool/static/`, `ios/Generated/`, and `hosts/ios/dist/` are build output
   and gitignored.
+- `sdks/web/src/generated/` is build output too: embedded thread bundles and wasm
+  are produced from `sdks/web/src/threads/**` by
+  `sdks/web/scripts/build-runtime-assets.mjs`.
 - `tests/apps/*` and `tests/e2e/*` are complete mini-program fixtures; `tests/apps/todo`
   is the Taro 3 compatibility target and `tests/apps/echarts` is historical reference
   only. Fixtures that only serve local e2e live under `tests/e2e/`.
@@ -223,15 +234,15 @@ Reuse a running host with
   receives a `ServiceThreadOptions.onPageRelease` hook for per-page cleanup
   (canvas nodes, …) and never owns canvas semantics. Do not hardcode
   them in `packages/runtime`.
-- The browser test host and devtool both use `@tiny/host-web`’s
-  `WasmBrowserHost` over `@tiny/host-core-wasm`;
+- The browser test host consumes `@tiny/web-sdk`; the SDK and devtool both use
+  `@tiny/host-web`’s `WasmBrowserHost` over `@tiny/host-core-wasm`;
   devtool adds its own `DevtoolRuntimeClient` (`apps/devtool/src/runtimeClient.ts`)
   for lifecycle control, state projection, and element-tree inspection. Host
   packages stay platform glue: debugger session policy belongs to the app that
   owns the panel, and the host reports state/diagnostics through `onState` /
   `onDiagnostic` instead of retaining collections. Test-only history lives in
-  `tests/host/src/test-host.ts`. Do not make the test host depend on the devtool
-  app.
+  `tests/host/src/host.ts`. Do not make the test host or the SDK depend on the
+  devtool app.
 
 ## Code Style
 
