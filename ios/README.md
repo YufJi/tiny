@@ -1,7 +1,8 @@
 # Tiny iOS 宿主
 
 一个可运行的 iOS 小程序宿主：**SwiftUI 原生壳 + 一个 WKWebView 渲染层 + JavaScriptCore 逻辑层**。
-它复用 `@tiny/runtime`、`@tiny/bridge`、`@tiny/host-web` 的 render entry；
+可复用部分抽取为 `ios/TinyKit` Swift Package，`ios/TinyHost` 是消费它的示例 App。
+TinyKit 复用 `@tiny/runtime`、`@tiny/bridge`、`@tiny/host-web` 的 render entry；
 `@tiny/host-web-components` 只提供内置组件定义和样式，不复制小程序运行时语义。
 
 当前验证环境：Xcode 27 / iOS 27 Simulator（iPhone 18 Pro）。最低部署版本 iOS 16。
@@ -9,14 +10,18 @@
 ## 目录
 
 ```text
-ios/                               原生 iOS App
+ios/                               iOS 宿主
+  TinyKit/                         可嵌入 Swift Package
+    Package.swift
+    Sources/TinyKit/               TinyProgram、HostCoreRuntime、ServiceEngine、NativeRenderSurface、chrome
+    Sources/tiny_host_core_ffiFFI/ 生成 C 头 + C module target
   TinyHost.xcodeproj/              Xcode 工程（iOS + Mac Catalyst 共用一个 target）
-  TinyHost/                        SwiftUI + UIKit/WebKit/JavaScriptCore 代码和资源
-  scripts/build.mjs                构建子包 + 编译 fixture + 组装 Generated
+  TinyHost/                        示例 Launcher、应用注册表和 smoke 接线
+  scripts/build.mjs                构建子包 + 编译 fixture + 生成 TinyKit 资源/Generated app data
   scripts/sim.mjs                  构建、启动模拟器、跑 smoke、截图
   scripts/smoke-service.mjs        macOS jsc 里验证 JSCore engine
   test/service.html                浏览器 smoke 用的 dev service harness（不随 iOS app 发布）
-  Generated/                       组装产物（gitignored）
+  Generated/                       fixture app 数据（gitignored；service/render 资源在 TinyKit 里）
 
 hosts/ios/                         iOS 的前端标准包（pnpm workspace）
   package.json                     @tiny/host-ios
@@ -34,13 +39,14 @@ hosts/ios/                         iOS 的前端标准包（pnpm workspace）
 ```
 
 `hosts/ios` 是一个标准前端包：`pnpm --filter @tiny/host-ios build` 会依次构建 service 和 web 两个产物，
-也会被根目录的 `pnpm build` 构建。`ios/scripts/build.mjs` 不再自己 bundle JS；它只负责编译 fixture、
-写出 app-data、把 `dist/service` 和 `dist/web` 复制到 `ios/Generated`。
+也会被根目录的 `pnpm build` 构建。`ios/scripts/build.mjs` 不再自己 bundle JS；它负责编译 fixture、
+写出 app-data，并把 `dist/service` 和 `dist/web` 复制到
+`TinyKit/Sources/TinyKit/Resources/Runtime`；`ios/Generated` 只保留 app 数据。
 
 ## 能力
 
 - API 画廊：`tests/e2e/api-probe` 提供 14 个页面、200+ 个可点击用例，覆盖当前支持的 `wx.*` 面；`pnpm ios:assets` 后在原生 Launcher 打开它即可逐项体验（说明见 `tests/e2e/api-probe/README.md`）。
-- 原生 Launcher：自动列出 `tests/apps` 与 `tests/e2e` 下的全部 fixture（demo、api-probe、mini、todo、wechat-demo、echarts、custom-tab、vant、wechat-parity、weui 等），点击进入；最多保活最近 3 个小程序会话。
+- 原生 Launcher：自动列出 `tests/apps` 与 `tests/e2e` 下的全部 12 个 fixture，点击进入；最多保活最近 3 个小程序会话。
 - 原生导航栏、固定胶囊和 tabBar：标题、返回、返回列表胶囊、tab 图标/选中态/badge/redDot，
   颜色来自页面和 `RUNTIME_STATE`；胶囊 geometry 与 `getMenuButtonBoundingClientRect()` 同源。
 - 逻辑层真正跑在 `JSContext`：App/Page/Component、glass-easel 逻辑树、逻辑模板实例化、WXS 表达式、observer/relations/页面栈全部在 JSCore；最终页面/组件 WXML 求值在 render WKWebView 的 pageframe。
@@ -70,7 +76,7 @@ hosts/ios/                         iOS 的前端标准包（pnpm workspace）
 ┌──────────────────────────── TinyHost.app ─────────────────────────────┐
 │ SwiftUI Launcher / 3-session LRU / Native chrome (nav, tabBar)        │
 │                                                                       │
-│  MiniProgramSession (up to 3, one JSContext each)                     │
+│  TinyProgram (up to 3, one JSContext each)                           │
 │    HostCoreRuntime                                                    │
 │      RustHostCore (UniFFI)  ← host orchestration / page stack        │
 │      ├─ page WKWebView #1  render.html                       │
@@ -78,7 +84,7 @@ hosts/ios/                         iOS 的前端标准包（pnpm workspace）
 │      └─ native Host API handlers (storage, ...)                       │
 │                  ↕ JSON Bridge frames                                 │
 │  JSContext (service thread)                                           │
-│    Generated/service-engine.js  (generic engine)                      │
+│    TinyRuntimeAssets.runtimeRoot/service-engine.js  (generic engine)  │
 │    + __TINY_IOS_APP__: manifest/templates/service/styles              │
 │    → @tiny/runtime bootServiceThread → glass-easel logic tree         │
 └───────────────────────────────────────────────────────────────────────┘
@@ -108,14 +114,16 @@ pnpm ios:assets
 # 只组装一个：node ios/scripts/build.mjs demo
 ```
 
-它会先构建 `@tiny/host-ios`，再编译 fixture，最后写 `ios/Generated`：
+它会先构建 `@tiny/host-ios`，再编译 fixture；通用运行时写入 TinyKit 的 Swift Package
+资源，fixture app 数据写入 `ios/Generated`：
 
 ```text
-ios/Generated/
+ios/TinyKit/Sources/TinyKit/Resources/Runtime/
   service-engine.js
   www/
     render.html
     assets/*.js,*.css
+ios/Generated/
   apps/
     demo/app-data.json, meta.json, assets/
     mini/...
@@ -125,19 +133,22 @@ ios/Generated/
 
 用 Xcode 打开 `ios/TinyHost.xcodeproj`，选择 iPhone 模拟器或真机运行。
 同一个 target 也可以构建 Mac Catalyst 版本，用于在没有模拟器时验证 WKWebView/JSCore 链路。
+
 ## Rust HostCore (UniFFI)
 
 The native adapter now has a UniFFI-bound Rust HostCore slice:
 
 ```bash
-pnpm ios:host-core   # build simulator staticlib + generate ios/HostCoreGenerated
+pnpm ios:host-core   # build simulator/device XCFramework + generate TinyKit FFI bindings
+pnpm ios:tinykit:test # TinyKit SwiftPM tests on iOS Simulator
 pnpm ios:sim         # assets + native build + HostCore smoke
 pnpm ios:device      # build simulator/device FFI, sign, install and launch on a connected iPhone
+pnpm release:tinykit # package a self-contained TinyKit Swift Package archive
 ```
 
-`HostCoreAdapter.smoke()` creates a `RustHostCore` through the generated Swift
-bindings, starts the host handshake and writes `host-core-smoke.json`. The
-simulator gate validates that file and requires `ok: true`.
+`TinyKitDiagnostics.hostCoreSmoke()` creates a `RustHostCore` through the generated Swift
+bindings, starts the host handshake and returns the smoke result; the sample app writes it
+to `host-core-smoke.json`. The simulator gate validates that file and requires `ok: true`.
 
 The native adapter now also has:
 
@@ -145,11 +156,14 @@ The native adapter now also has:
 - `NativeRenderSurface`: one standalone WKWebView per page, `nativeRender` message handler and frame queue.
 - `render.html`: native render Bridge entry, independent of iframes/MessagePorts.
 
-`HostCoreRuntime` now wires the UniFFI HostCore to the JSCore service and
+`HostCoreRuntime` (inside TinyKit) wires the UniFFI HostCore to the JSCore service and
 `NativeRenderSurface` pages. The smoke launches the demo through this native path
 `HostCoreRuntime` is the production path; there is no JS-host fallback.
 
-`ios/Generated/` 是 Xcode 的 folder reference，构建前必须存在。
+FFI 绑定和 C 头生成到 TinyKit 的源码目录；模拟器和真机 Rust 静态库会打包为
+`TinyKit/Vendor/TinyHostCoreFFI.xcframework`，由 `Package.swift` 的 binary target
+链接，`TinyHost` target 不再手写 `-ltiny_host_core_ffi` 或静态库搜索路径。
+`ios/Generated/` 是示例 app 数据的 folder reference，构建前必须存在。
 
 一条命令验收（推荐）：
 
@@ -193,10 +207,10 @@ pnpm ios:smoke:jsc    # 在 macOS jsc 里启动 demo 的真实 service engine + 
 
 ## 启动时序
 
-1. `LauncherView` 读取 `Generated/apps.json`，点击某个 app 后全屏打开 `MiniProgramView`。
-2. `NativeHostView` 创建容器；`MiniProgramSession` 创建 `HostCoreRuntime`。
-3. `HostCoreRuntime` 启动 `ServiceEngine`（JavaScriptCore），读取 `apps/<id>/app-data.json`，
-   求值 `service-engine.js`；App/Page/Component 注册在 service bundle 内完成。
+1. `LauncherView` 读取 `Generated/apps.json`，点击某个 app 后全屏打开 `TinyProgramView`。
+2. `TinyProgram.makeNativeView()` 创建容器并启动 `HostCoreRuntime`；`TinyProgramView` 只负责宿主 chrome。
+3. `HostCoreRuntime` 启动 `ServiceEngine`（JavaScriptCore），从 TinyKit 的运行时资源读取
+   `service-engine.js`，从 `apps/<id>/app-data.json` 读取 app 数据；App/Page/Component 注册在 service bundle 内完成。
 4. UniFFI `RustHostCore` 启动 host handshake，向 JSCore 发送 `runtime.hello`；service 回复 ready。
 5. HostCore bootstrap 创建首屏页面；`createPage` action 创建 `NativeRenderSurface`。
 6. render WKWebView 加载 `render.html`，通过 `tinyRender` handler 报告 ready；
@@ -231,10 +245,11 @@ pnpm ios:smoke:jsc    # 在 macOS jsc 里启动 demo 的真实 service engine + 
 1. 调 `pnpm --filter @tiny/host-ios build`（内部先 service 后 web）；
 2. 用 `compileMiniProgram` 编译 fixture 到 `ios/.build/<id>/compiled`；
 3. 写 `apps/<id>/app-data.json`（manifest、templates 源码、service 源码、全部 WXSS）；
-4. 复制 `hosts/ios/dist/web` → `ios/Generated/www`，复制 `hosts/ios/dist/service/service-engine.js`；
+4. 复制 `hosts/ios/dist/web` 和 `hosts/ios/dist/service/service-engine.js` → TinyKit 的
+   `Resources/Runtime`；
 5. 复制图片/字体资源，写 `meta.json` 和 `apps.json`。
 
-fixture 通过 `scripts/devtool-apps.mjs` 的 `discoverTestApps()` 自动发现；在 `tests/apps/<id>` 或 `tests/e2e/<id>` 新增 `app.json` 后直接跑 `pnpm ios:assets` 即可，展示名可在 `ios/scripts/build.mjs` 的 `APP_LABELS` 里补。
+fixture 通过 `scripts/lib/devtool-apps.mjs` 的 `discoverTestApps()` 自动发现；在 `tests/apps/<id>` 或 `tests/e2e/<id>` 新增 `app.json` 后直接跑 `pnpm ios:assets` 即可，展示名可在 `ios/scripts/build.mjs` 的 `APP_LABELS` 里补。
 
 ## Bridge 与存储
 
@@ -256,12 +271,12 @@ fixture 通过 `scripts/devtool-apps.mjs` 的 `discoverTestApps()` 自动发现�
   原生胶囊继续覆盖在右上角。胶囊右侧圆环返回 Launcher 并保留会话，左侧菜单提供页面返回和显式关闭。
 - 无 tabBar 时 WebView 延伸到屏幕底部，页面背景覆盖 home indicator；有 tabBar 时 tabBar 背景延伸到底部安全区。
 - 返回列表：胶囊右侧圆环只 dismiss Launcher，会话继续保活；胶囊菜单里的“关闭当前小程序”才调用
-  `MiniProgramSession.close()`，停止 JSContext、关闭 HostCore 会话并移除所有 native render surface。
+  `TinyProgram.close()`，停止 JSContext、关闭 HostCore 会话并移除所有 native render surface。
 - 不做调试面板；Console/Elements/Lifecycle 需要的话后续在 Web host 层接 vConsole 或另做。
 
 ## 多应用会话保活
 
-Launcher 持有一个最多 3 个 `MiniProgramSession` 的 LRU 池（含当前前台会话）：
+Launcher 持有一个最多 3 个 `TinyProgram` 的 LRU 池（含当前前台会话）：
 
 - 点击应用时复用已有 session；没有则创建。每个 session 独占一个 `JSContext`、HostCore 会话和该小程序的页面 WKWebView。
 - 圆环返回 Launcher 时只调用 `setVisible(false)`，保留容器、JSContext、页面栈和渲染 surface；再次点击直接恢复现场并发送 `appShow`。
@@ -342,17 +357,17 @@ Canvas smoke 额外采样真实 canvas 像素：
 
 ## 当前迁移状态
 
-Host orchestration 已迁到 Swift：
+Host orchestration 已抽取到 `ios/TinyKit` Swift Package，`ios/TinyHost` 只保留示例 App：
 
+- `TinyProgram` / `TinyProgramView`：可复用的程序生命周期、状态和默认 SwiftUI chrome
+- `TinyRuntimeAssets`：随 Swift Package 分发的 service/render 运行时资源
 - `HostCoreRuntime`：UniFFI HostCore ↔ JSCore service ↔ 每页 `NativeRenderSurface`
 - `NativeRenderSurface`：独立 WKWebView、`tinyRender` handler、frame queue
 - `render.html`：native render Bridge entry
-- `LauncherModel`：最多 3 个 `MiniProgramSession` 的 LRU 池、前台选择和内存警告淘汰
-- `MiniProgramSession`：native-only；SwiftUI chrome 使用 HostCore UIState
+- `TinyHost` 的 LauncherModel：最多 3 个 `TinyProgram` 的 LRU 池、前台选择和内存警告淘汰
 
-仍需补齐：
+后续：
 
-- toast/network/媒体等 native host API（storage 已完成）
 - 更强的 native interaction smoke（tap、scroll、Canvas 操作）
 - 真机自动化 smoke（device build/install 已跑通）
 - 子包按需加载和真机分发签名

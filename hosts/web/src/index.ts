@@ -11,6 +11,7 @@ export {
   type WasmHostCoreFactory,
   type WasmHostCoreLike,
   type WasmHostOptions,
+  type RenderUrlContext,
 } from './wasm-host'
 export {
   bootServiceEntry,

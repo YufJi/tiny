@@ -30,8 +30,9 @@ order: 9
 | service runtime | :pill[可用]{tone="good"} | App/Page/Component、页面栈、5 个路由 API、14 项页面生命周期、7 项应用生命周期、setData、兼容全局与 behavior scheme、behaviors/observers/relations/definitionFilter/pureDataPattern、glass-easel 逻辑树、virtual node diff、tree 协议、storage/system/canvas 协议；分包在启动/导航前按需加载，页面级 `preloadRule` 会预取后续包，独立分包入口跳过主包 App 且不加载主包 `app.wxss`，跨包共享模块经 `chunks/` 保持单实例。 |
 | render tree | :pill[可用]{tone="good"} | 宿主 `TreeRenderer`：真实内置组件、组件模板求值（shadow tree）、slot、shadow root、样式、布局、DOM、元素树、query、measure、IntersectionObserver；Web 实现是 `createGlassRenderTree`。元素由渲染侧分配本地 id，组件作用域 locator 负责跨线程寻址。 |
 | bridge | :pill[可用]{tone="good"} | 7 个在用消息域，含 tree/query；信封和帧、纯 JS 协议/连接、全局 handle（`send`/`sendSync`/`onFrame`）、握手、超时、批处理、JSON 校验；MessagePort 实现在宿主胶水；capabilities 还没有用于协商。 |
-| Web 宿主 | :pill[可用]{tone="good"} | @tiny/host-web 支持每页 render 连接、MessageChannel、DOM 渲染树、WebView render entry、OffscreenCanvas handoff 和 resolveAssetUrl；@tiny/host-web-components 只提供 39 个内置组件定义和默认样式；宿主 API handler 由 tests/host 和 devtool 各自注入；devtool 的会话客户端在应用内（`apps/devtool/src/runtimeClient.ts`）。内核依赖检查通过。 |
-| iOS 宿主 | :pill[可用（MVP）]{tone="good"} | `ios/` 原生工程 + `hosts/ios` Vite 包（`src/service` / `src/web`）：Rust `HostCoreRuntime`（UniFFI）+ JavaScriptCore service + 每页一个 WKWebView；没有 `host.html`、iframe 或 JS host fallback。render WKWebView 与 browser/devtool 一样走 pageframe WXML。SwiftUI Launcher/导航栏/tabBar，UserDefaults 存储，最近 3 个小程序会话 LRU 保活；全部 9 个 fixture 已在模拟器 smoke，并覆盖 native 导航/tab 切换、push/pop 动画和左边缘右滑返回；真机 device build/install 也已跑通；Canvas 2D 走 service 录制 + native render 回放，WebGL/同步读回未接。 |
+| Web 宿主 | :pill[可用]{tone="good"} | @tiny/host-web 支持每页 render 连接、MessageChannel、DOM 渲染树、WebView render entry、OffscreenCanvas handoff 和 resolveAssetUrl；@tiny/host-web-components 只提供 39 个内置组件定义和默认样式；web SDK 与 devtool 都通过它创建线程，内核依赖检查通过。 |
+| Web SDK | :pill[可用（0.x）]{tone="good"} | `@tiny/web-sdk` 提供 `mountTinyProgram`、默认 Web 宿主 API、能力清单（`program.capabilities.apis`）、`TinyWebSdkError`，以及内嵌的 service/render 线程与 HostCore wasm；默认线程是 blob 文档，严格 CSP 页面可改用 `threads.baseUrl` 加载构建输出的静态同源线程文档。`@tiny/cli` 的 `tiny dev` 直接启动随 CLI 分发的完整 devtool 单项目调试器，自动打开当前项目并在重建后刷新当前调试会话。`tests/host` 和 devtool 都已改为消费它，devtool 只保留导航/页面类 API 覆盖和会话状态投影。不发布公共 npm；`api.handlers` 可按 handler key 覆盖，语言/主题默认取宿主，可用 `device` 覆盖。 |
+| iOS 宿主 | :pill[可用（MVP）]{tone="good"} | `ios/TinyKit` Swift Package + `ios/TinyHost` 示例 App + `hosts/ios` Vite 包（`src/service` / `src/web`）：TinyKit 提供 `TinyProgram` / `TinyProgramView`、Rust `HostCoreRuntime`（UniFFI）、JavaScriptCore service 和每页一个 WKWebView；没有 `host.html`、iframe 或 JS host fallback。render WKWebView 与 browser/devtool 一样走 pageframe WXML。Rust HostCore 以 XCFramework binary target 交付，SwiftPM 测试与自包含 TinyKit 归档已接通。SwiftUI Launcher/导航栏/tabBar，UserDefaults 存储，最近 3 个小程序会话 LRU 保活；全部 12 个 fixture 已在模拟器 smoke，并覆盖 native 导航/tab 切换、push/pop 动画和左边缘右滑返回；真机 device build/install 也已跑通；Canvas 2D 走 service 录制 + native render 回放，WebGL/同步读回未接。 |
 | 内置组件 | :pill[较完整]{tone="good"} | 39 个组件和共享 behaviors；checkbox/radio/switch/slider/icon/image/picker 已按 2.33.0 参考重写；rich-text/match-media/cover-view/cover-image/page-container/root-portal/grid-view 已完成第一版；input/textarea/scroll-view/swiper 仍是近似实现；全部 39 个标签已注册；video/map/audio/web-view 是浏览器近似实现；editor/editor-portal、广告、直播、开放能力等 20 个组件暂不支持。 |
 | API | :pill[部分]{tone="warn"} | request、同步/异步 storage、5 个路由 API、system、toast/modal/loading/actionSheet（由 app 注入的宿主 handler 提供 overlay）、clipboard/vibrate、network/battery、canvas、selector query 和 IntersectionObserver 已有；媒体、真实文件系统、位置、WebSocket 和真实账号授权还没有。 |
 | 页面能力 | :pill[部分]{tone="warn"} | 14 项页面生命周期、5 个路由 API、内置 tabBar/switchTab、页面滚动/触底/下拉刷新、分享回调和退出状态已经支持；导航栏运行时标题/颜色/loading 已接；devtool 分享面板可触发分享回调，navigateTo/navigateBack 有转场；下拉刷新按 `enablePullDownRefresh` 启用并由宿主指示器呈现，Reload/整页刷新可恢复页面栈、data 和首屏 `this.exitState`；`tabBar.custom` 通过独立页级 `tabFrame` 和 `getTabBar()` 支持。 |
@@ -42,7 +43,7 @@ order: 9
 | 诊断 | :pill[可用]{tone="good"} | 编译、transport、service、render、host 五类诊断统一收集；组件语义新增了 observer、relation、behavior 相关诊断。 |
 | Devtool | :pill[运行时级+]{tone="good"} | 应用列表、点击启动、最近 3 个应用保活、返回列表、设备框、宿主导航和 tabBar、每页 render 帧、Console/Lifecycle/Elements、Reload/Close app；Reload 会保存并恢复页面栈、data、savedExitState/exitState，整页刷新会合并最新快照；页面栈默认上限 10，宿主可配置。它仍不是完整的微信开发者工具。 |
 | 性能与稳定 | :pill[未量化]{tone="warn"} | 启动、首屏、setData、内存和长时运行都没有基准，也没有压力测试。 |
-| 测试 | :pill[核心链路]{tone="good"} | 583 个单元测试、80 个浏览器步骤、9 个测试小程序，以及 iOS 宿主 9 个 fixture 的模拟器 smoke；tree flow/patch、pageframe WXML、component identity、locator 寻址、WXS 和 trait behaviors 都有单元与浏览器覆盖；`wechat-parity` 会把 Tiny 与微信 pageframe 的十六个检查点做 1:1 trace 对比，包含组件 property 批量更新、嵌套 slot、`wx:if`、keyed reorder/`moved`，以及 relation linked/unlinked/linkFailed 顺序。 |
+| 测试 | :pill[核心链路]{tone="good"} | 882 个单元测试、97 个浏览器步骤、12 个测试小程序，以及 iOS 宿主 12 个 fixture 的模拟器 smoke 和 TinyKit SwiftPM 测试；tree flow/patch、pageframe WXML、component identity、locator 寻址、WXS 和 trait behaviors 都有单元与浏览器覆盖；`wechat-parity` 会把 Tiny 与微信 pageframe 的十六个检查点做 1:1 trace 对比，包含组件 property 批量更新、嵌套 slot、`wx:if`、keyed reorder/`moved`，以及 relation linked/unlinked/linkFailed 顺序。 |
 
 ## 现在最影响使用的问题 {#gaps kicker="主要缺口"}
 
@@ -95,11 +96,11 @@ generics（含页面级覆盖）、definitionFilter、pureDataPattern、trait be
 :::::split
 ::::stack
 :::card{tag="原生" tone="warn" title="iOS 宿主还有缺口"}
-JSCore + native WKWebView 的 Transport、页面 surface、原生 chrome、UserDefaults 和 Canvas 2D 已经跑通；还缺 toast/network 等原生 host API、WebGL、调试面板，以及真机自动化 smoke。
+JSCore + native WKWebView 的 Transport、页面 surface、原生 chrome、UserDefaults、toast/network.request 和 Canvas 2D 已经跑通；还缺媒体选择与文件类 host API、部分页面 chrome、WebGL、调试面板，以及真机自动化 smoke。
 :::
 
-:::card{tag="部署" tone="warn" title="部署假设还没有建模"}
-iframe 没有 sandbox；转移端口和发送 ready 时使用 targetOrigin `'*'`；线程侧也没有校验 origin。当前默认同源静态部署。
+:::card{tag="部署" tone="warn" title="同源部署不是安全边界"}
+线程文档、runtime port 和宿主事件已限定同源 targetOrigin 并校验来源；iframe 仍未加 sandbox，线程页面仍能访问同源 DOM。当前安全边界依赖同源部署和线程资源可信，不是浏览器级别隔离。
 :::
 
 :::card{tag="关闭" tone="warn" title="关闭连接不会补发页面卸载"}
@@ -113,7 +114,7 @@ HostCore 的 `close` 会销毁页面 surface 并关闭 Bridge，但不会补发�
 :::
 
 :::card{tag="更新" tone="warn" title="没有热更新"}
-产物变化后必须重启或 reload，协议里没有 artifact reload。devtool 的 Reload 会重建整个 iframe 运行时。
+产物变化后仍需重组会话，没有 HMR，协议里也没有 artifact reload。devtool 的 Reload 会重建整个 SDK 会话；`tiny dev` 在重建成功后通过 SSE 自动触发这次会话刷新。
 :::
 
 :::card{tag="加载" tone="warn" title="没有子包预下载策略"}
@@ -183,7 +184,7 @@ iOS 宿主补 WebGL、原生 API 和真机自动化；再评估 native `TreeRend
 :::
 
 :::card{title="宿主适配器在核心之外"}
-iframe、DOM canvas、DOM 渲染树和 WebView 线程入口放在 `hosts/web`，内置组件放在 `hosts/web-components`，宿主 API handler 由 `tests/host` / `apps/devtool` 注入；调试器的会话与界面属于 `apps/devtool`。核心包不能反向依赖 hosts。
+iframe、DOM canvas、DOM 渲染树和 WebView 线程入口放在 `hosts/web`，内置组件放在 `hosts/web-components`，默认 Web 宿主 API 由 `sdks/web` 提供；调试器的会话与界面属于 `apps/devtool`，只覆盖导航/页面类 API。核心包不能反向依赖 hosts。
 :::
 
 :::card{title="所有宿主共用一个 manifest"}
@@ -251,7 +252,7 @@ host-web、host-web-components、注入能力和接入步骤。
 :::
 
 :::card{tag="测试" title="以测试为准"}
-583 个单元测试和 80 个浏览器步骤；WXS 专项覆盖事件、descriptor、change:prop、mut-bind、动态切换、双页模块状态隔离和 render-local handler；微信对照覆盖 render-owned 页面模板、页面事件回传、组件 WXS 计数、返回复用、reLaunch，以及嵌套 slot / `wx:if` 下的 lifecycle 与 relation 顺序。iOS 宿主另有 `pnpm ios:sim`，逐 fixture 跑真实 WKWebView + JSCore。
+882 个单元测试和 97 个浏览器步骤；WXS 专项覆盖事件、descriptor、change:prop、mut-bind、动态切换、双页模块状态隔离和 render-local handler；微信对照覆盖 render-owned 页面模板、页面事件回传、组件 WXS 计数、返回复用、reLaunch，以及嵌套 slot / `wx:if` 下的 lifecycle 与 relation 顺序。iOS 宿主另有 `pnpm ios:sim`，逐 fixture 跑真实 WKWebView + JSCore。
 
 [测试与验收 →](#/testing)
 :::

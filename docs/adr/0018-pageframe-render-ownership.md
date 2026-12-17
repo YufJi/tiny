@@ -130,9 +130,9 @@ canonical trace of:
 - page stack and `setData` completion order
 - console/page errors
 
-`scripts/wechat-parity-trace.mjs` records the Tiny side and
-`scripts/wechat-parity-oracle.mjs` records the WeChat side through the
-`wechatide` element/runtime tools. `scripts/wechat-parity-compare.mjs` normalizes
+`scripts/tests/parity/wechat-parity-trace.mjs` records the Tiny side and
+`scripts/tests/parity/wechat-parity-oracle.mjs` records the WeChat side through the
+`wechatide` element/runtime tools. `scripts/tests/parity/wechat-parity-compare.mjs` normalizes
 the random fixture keys, compares both traces and writes raw/canonical reports
 under `tests/host/generated/parity/`.
 

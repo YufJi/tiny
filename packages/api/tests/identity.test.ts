@@ -5,7 +5,7 @@ import { createApiHost } from '../src'
 /**
  * Identity is host-owned and mockable: the service side must only name the
  * protocol method and keep WeChat's callback shape. These tests pin the
- * contract the browser host implements in `tests/host/src/host-api.ts` and the
+ * contract the browser host implements in `sdks/web/src/handlers.ts` and the
  * native hosts are expected to match.
  */
 function createIdentityHost() {

@@ -197,7 +197,7 @@ verifies the runtime debugger. `tests/e2e/demo` is listed like every other fixtu
    rendered component tree are projected into Redux and surfaced in the right-bottom
    Console / Lifecycle / Elements panel.
 4. The mini program renders inside the `375 × 812` iPhone X preview. Each page owns one
-   `render.html?pageId=<page-id>` iframe; the active frame is visible and hidden
+   SDK-created render iframe (`iframe[data-page-id]`); the active frame is visible and hidden
    pages stay mounted behind it. Each page frame registers only its own page WXSS and
    recursive component styles, not the other pages in the manifest. A host status bar and
    default navigation bar consume the top `88px` (content stays `375 × 724`, or `375 × 674`

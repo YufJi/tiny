@@ -16,7 +16,9 @@ Each package is a bounded context. Read only the contexts relevant to the curren
 | Test Apps | `tests/apps` | Mini-program fixtures used by acceptance |
 | Web Host | `hosts/web` | iframe/MessageChannel/DOM canvas and DOM render tree host adapters |
 | Web Components | `hosts/web-components` | Web/DOM implementations of mini-program built-in tags used by the render tree |
-| iOS App | `ios` | SwiftUI/UIKit native app, Xcode project, WKWebView/JSCore bridge, build and simulator scripts |
+| Web SDK | `sdks/web` | Public Web embedding facade: program lifecycle, default host API handlers, artifact loading, capabilities and embedded runtime threads |
+| iOS SDK | `ios/TinyKit` | Embeddable Swift Package: `TinyProgram`/`TinyProgramView`, HostCore runtime, JSCore service, per-page WKWebView render surfaces, default native chrome |
+| iOS App | `ios/TinyHost` | Sample SwiftUI app, Xcode project, launcher/registry, build and simulator scripts |
 | iOS Host Package | `hosts/ios` | One Vite package: `src/service` engine + `src/web` native render entry |
 | Native HostCore | `native/host-core` | Shared Rust host semantics (ADR-0009): bridge, page stack, routing; Android deferred |
 | Website | `website` | React + Vite site shell; page content lives in `docs/site` |

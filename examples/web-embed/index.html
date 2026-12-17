@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="data:," />
+    <title>Tiny Web SDK example</title>
+  </head>
+  <body>
+    <main class="layout">
+      <section class="intro">
+        <p class="eyebrow">@tiny/web-sdk</p>
+        <h1>把一个编译好的小程序嵌进页面</h1>
+        <p>
+          <code>mountTinyProgram</code> 负责产物加载、service/render 线程和默认 Web 宿主 API。
+          这里的 <code>miniprogram/</code> 由 <code>@tiny/cli</code> 编译，页面通过
+          <code>program.navigateTo</code> 与小程序交互。
+        </p>
+        <div class="actions">
+          <button id="open-detail" type="button">打开 detail 页</button>
+        </div>
+        <p id="status" class="status">正在启动…</p>
+        <pre class="snippet"><code>const program = await mountTinyProgram({
+  container: document.getElementById('miniprogram'),
+  source: '/miniprogram',
+})</code></pre>
+      </section>
+
+      <section class="phone" aria-label="Mini program preview">
+        <div class="phone-bar">
+          <span class="phone-dot"></span>
+          <span>Tiny mini program</span>
+          <span id="page-label" class="phone-page">—</span>
+        </div>
+        <div id="miniprogram" class="miniprogram"></div>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

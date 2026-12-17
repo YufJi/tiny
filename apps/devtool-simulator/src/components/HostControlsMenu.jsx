@@ -36,24 +36,30 @@ function HostControlsMenu({ enabled, onBackground, onReload, onShare, shareEnabl
         >
           <span className="td-capsule-dots" aria-hidden="true"><i /><i /><i /></span>
         </button>
-        <span className="td-capsule-divider" aria-hidden="true" />
-        <button
-          type="button"
-          className="td-capsule-background"
-          disabled={!enabled}
-          aria-label="Background app"
-          title="Background app and open the app list"
-          onClick={onBackground}
-        >
-          <span className="td-capsule-ring" aria-hidden="true" />
-        </button>
+        {onBackground ? (
+          <>
+            <span className="td-capsule-divider" aria-hidden="true" />
+            <button
+              type="button"
+              className="td-capsule-background"
+              disabled={!enabled}
+              aria-label="Background app"
+              title="Background app and open the app list"
+              onClick={onBackground}
+            >
+              <span className="td-capsule-ring" aria-hidden="true" />
+            </button>
+          </>
+        ) : null}
       </div>
       {menuOpen ? (
         <div className="td-nav-menu" role="menu">
           <div className="td-nav-menu-head">Host controls</div>
-          <button type="button" role="menuitem" disabled={!enabled} onClick={runMenuAction(onBackground)}>
-            <span>App list</span>
-          </button>
+          {onBackground ? (
+            <button type="button" role="menuitem" disabled={!enabled} onClick={runMenuAction(onBackground)}>
+              <span>App list</span>
+            </button>
+          ) : null}
           {onShare && shareEnabled ? (
             <button type="button" role="menuitem" disabled={!enabled} onClick={runMenuAction(onShare)}>
               <span>Share</span>

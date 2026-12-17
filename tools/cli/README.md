@@ -3,8 +3,20 @@
 Mini-program compiler: source directory → glass-easel runtime artifacts and a
 versioned manifest.
 
-Currently the package exposes a library API (`compileMiniProgram`); there is no
-`bin` entry yet. The test apps and devtool compile scripts call it directly.
+The package exposes the library API (`compileMiniProgram`) and a `tiny` CLI.
+
+```bash
+tiny build ./miniprogram --out public/miniprogram
+tiny dev ./miniprogram            # debugger on http://127.0.0.1:5189
+```
+
+`tiny dev` starts the full Tiny devtool in single-project mode: Console,
+Lifecycle, Elements, simulator and native chrome, with the current project
+opened automatically. It compiles into a temporary directory, watches the
+project, sends successful rebuilds to the active debugger session, and shows
+build failures in the terminal and in a debugger overlay. `--out <dir>` keeps
+the artifacts at a fixed location, and `--port` / `--host` / `--no-typecheck`
+are supported.
 
 ## Usage
 
@@ -49,9 +61,16 @@ pnpm --filter @tiny/cli test
 pnpm --filter @tiny/cli typecheck
 ```
 
+The source repository also needs the devtool shell for `tiny dev`:
+after building the workspace, run `pnpm build` or `pnpm build:devtool-ui` from
+the repository root. Packed CLI tarballs include `dist/devtool-ui` and need no
+separate step.
+
 Source layout:
 
 - `src/index.ts` — public barrel (`compileMiniProgram`, types, path helpers)
+- `src/cli.ts` — CLI command parsing and output
+- `src/dev.ts` — watch server, runtime artifact routes, devtool shell serving and rebuild/error SSE
 - `src/compile.ts` — orchestration only: runs the stages below in order
 - `src/compiler/context.ts` — shared per-run state: options, extensions, diagnostics, artifact maps
 - `src/compiler/project.ts` — `project.config.json` root, `app.json` pages, `usingComponents` graph

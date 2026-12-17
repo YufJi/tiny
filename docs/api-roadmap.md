@@ -358,7 +358,7 @@ iOS 侧同理：媒体、传感器、Worker 三族的 Swift handler 补上后，
 
 ## 5. 第一批 PR（建议）
 
-1. **PR-1（W0）**：`packages/api/src/catalog.ts` + `scripts/api-coverage.mjs` + `pnpm api:coverage`，
+1. **PR-1（W0）**：`packages/api/src/catalog.ts` + `scripts/checks/api-coverage.mjs` + `pnpm api:coverage`，
    零行为变化；150 个排除项登记为 `excluded`。
 2. **PR-2（W0）**：假成功清零 + `canIUse` 与实现对齐，测试断言“每个 non-stub API 至少有一个 handler key”。
 3. **PR-3（W1）**：快赢池第一批（界面 + 基础，约 25 个）。

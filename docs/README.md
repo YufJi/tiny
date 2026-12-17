@@ -9,6 +9,7 @@
 | `adr/` | 架构决策记录（Accepted），解释“为什么是现在这样” | 改动跨包边界、协议、命名约定之前 |
 | `style-isolation.md` | 样式隔离与内置组件样式的完整模型、编译/运行时分界、已知边界 | 改 WXSS 编译、scope、内置样式之前 |
 | `acceptance.md` | 验收门禁、浏览器阶段、fixture 说明 | 跑 `pnpm accept:glass-easel` 前 |
+| `packaging.md` | 公共包的本地 tarball 打包与分发范围（仓库不发布公共 npm） | 需要归档或离线分发 Web SDK 时 |
 | `wechat-webview-parity.md` | 微信 WebView 能力对齐分与缺口 | 评估兼容性、排优先级 |
 | `api-roadmap.md` | `wx.*` API 补齐的波次、DoD 与优先级（计划，不是完成度） | 决定“下一步补哪个 API” |
 | `archive/builtin-inventory-2.33.0.md` | 历史内置组件/behaviors 缺口清单与占位目录；后续实现统一以微信 3.17.5 WebView + glass-easel 为准 | 考古时 |

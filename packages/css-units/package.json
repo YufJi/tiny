@@ -2,6 +2,7 @@
   "name": "@tiny/css-units",
   "version": "0.1.0",
   "description": "Shared CSS unit conversion used by the compiler and render runtime",
+  "files": ["dist"],
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/types/index.d.ts",

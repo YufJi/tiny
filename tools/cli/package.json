@@ -6,6 +6,9 @@
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/types/index.d.ts",
+  "bin": {
+    "tiny": "./bin/tiny.js"
+  },
   "exports": {
     ".": {
       "types": "./dist/types/index.d.ts",
@@ -14,7 +17,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "bin"
   ],
   "scripts": {
     "build": "vite build && tsc -p tsconfig.build.json",
@@ -25,6 +29,7 @@
   "dependencies": {
     "@tiny/stylesheet-compiler": "workspace:*",
     "@tiny/template-compiler": "workspace:*",
+    "@tiny/web-sdk": "workspace:*",
     "esbuild": "^0.21.5",
     "@tiny/manifest": "workspace:*"
   },

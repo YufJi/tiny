@@ -1,0 +1,11 @@
+{
+  "pages": [
+    "pages/index/index",
+    "pages/detail/detail"
+  ],
+  "window": {
+    "navigationBarTitleText": "Tiny Web SDK"
+  },
+  "renderer": "webview",
+  "componentFramework": "glass-easel"
+}

@@ -4,6 +4,7 @@ import './DevtoolToolbar.css';
 // Right-side toolbar: active app state, runtime controls and navigation.
 function DevtoolToolbar({
   selectedApp,
+  singleApp = false,
   sessionCount,
   maxLiveApps,
   maxPageStack,
@@ -44,18 +45,20 @@ function DevtoolToolbar({
         </span>
       </div>
 
-      <div className="td-actions td-actions--toolbar">
-        <button
-          type="button"
-          className="td-btn"
-          disabled={!ready}
-          title="Send the running app to the background and open the app list"
-          onClick={onOpenApps}
-        >
-          App list
-        </button>
-        <span className="td-warm-count">{sessionCount} / {maxLiveApps} warm</span>
-      </div>
+      {singleApp ? null : (
+        <div className="td-actions td-actions--toolbar">
+          <button
+            type="button"
+            className="td-btn"
+            disabled={!ready}
+            title="Send the running app to the background and open the app list"
+            onClick={onOpenApps}
+          >
+            App list
+          </button>
+          <span className="td-warm-count">{sessionCount} / {maxLiveApps} warm</span>
+        </div>
+      )}
 
       <div className="td-app-meta">
         {loading ? <span>Loading test apps…</span> : null}
@@ -66,7 +69,7 @@ function DevtoolToolbar({
             {selectedApp.pages ? <span>{selectedApp.pages} pages</span> : null}
           </>
         ) : (
-          <span>No app open — choose one from the list</span>
+          <span>{singleApp ? 'Opening local project…' : 'No app open — choose one from the list'}</span>
         )}
         {manifestPath ? <code>{manifestPath}</code> : null}
       </div>
@@ -157,15 +160,17 @@ function DevtoolToolbar({
         >
           Inspect
         </button>
-        <button
-          type="button"
-          className="td-btn td-btn--danger"
-          disabled={!ready}
-          title="Close the active app and release its frames"
-          onClick={onCloseApp}
-        >
-          Close app
-        </button>
+        {singleApp ? null : (
+          <button
+            type="button"
+            className="td-btn td-btn--danger"
+            disabled={!ready}
+            title="Close the active app and release its frames"
+            onClick={onCloseApp}
+          >
+            Close app
+          </button>
+        )}
       </div>
 
       <div className="td-section-title">Navigation</div>

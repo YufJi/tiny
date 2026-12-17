@@ -8,6 +8,8 @@ tests/host/generated/
 tests/apps/**/project.private.config.json
 tests/e2e/**/project.private.config.json
 hosts/web-components/src/generated/
+sdks/*/src/generated/
+examples/*/public/miniprogram/
 .agents/
 skills-lock.json
 .scratch/
@@ -26,5 +28,10 @@ ios/TinyHost.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/
 ios/.swiftpm/
 native/target/
 native/host-core-wasm/pkg/*
-ios/HostCoreGenerated/
+ios/TinyKit/Sources/TinyKit/HostCoreGenerated/
+ios/TinyKit/Sources/tiny_host_core_ffiFFI/include/*.h
+ios/TinyKit/Sources/TinyKit/Resources/Runtime/*
+!ios/TinyKit/Sources/TinyKit/Resources/Runtime/.gitkeep
+ios/TinyKit/.build/
+ios/TinyKit/Vendor/
 ios/Vendor/

@@ -1,9 +1,10 @@
 import SwiftUI
 import UIKit
+import TinyKit
 
 struct MiniProgramPresentation: Identifiable {
   let app: AppInfo
-  let session: MiniProgramSession
+  let program: TinyProgram
 
   var id: String { app.id }
 }
@@ -11,6 +12,9 @@ struct MiniProgramPresentation: Identifiable {
 @MainActor
 final class LauncherModel: ObservableObject {
   static let maxLiveSessions = 3
+  static let appRoot = (
+    Bundle.main.resourceURL ?? URL(fileURLWithPath: "/")
+  ).appendingPathComponent("Generated", isDirectory: true)
 
   @Published var apps: [AppInfo] = []
   @Published var loadError: String?
@@ -20,7 +24,7 @@ final class LauncherModel: ObservableObject {
 
   private let launchAppId: String?
   private let runSessionSmoke: Bool
-  private var sessions: [String: MiniProgramSession] = [:]
+  private var sessions: [String: TinyProgram] = [:]
   private var recency: [String] = []
 
   init() {
@@ -50,15 +54,31 @@ final class LauncherModel: ObservableObject {
     }
   }
 
+  func runRenderSurfaceSmoke() {
+    TinyKitDiagnostics.runRenderSurfaceSmoke(
+      runtimeRoot: TinyRuntimeAssets.runtimeRoot,
+      appRoot: Self.appRoot
+    )
+  }
+
+  func runNativeHostCoreSmoke() {
+    guard let demo = apps.first(where: { $0.id == "demo" }) else { return }
+    TinyKitDiagnostics.runNativeHostCoreSmoke(
+      app: demo,
+      runtimeRoot: TinyRuntimeAssets.runtimeRoot,
+      appRoot: Self.appRoot
+    )
+  }
+
   func open(_ app: AppInfo) {
     let session = acquireSession(for: app)
-    activePresentation = MiniProgramPresentation(app: app, session: session)
+    activePresentation = MiniProgramPresentation(app: app, program: session)
     session.setVisible(true)
     HostDebug.log("launcher open \(app.id); live=\(liveAppIds.joined(separator: ","))")
   }
 
-  func close(_ session: MiniProgramSession) {
-    if activePresentation?.session === session {
+  func close(_ session: TinyProgram) {
+    if activePresentation?.program === session {
       activePresentation = nil
     }
     removeSession(appId: session.app.id)
@@ -78,7 +98,7 @@ final class LauncherModel: ObservableObject {
     sessions[app.id] != nil
   }
 
-  private func acquireSession(for app: AppInfo) -> MiniProgramSession {
+  private func acquireSession(for app: AppInfo) -> TinyProgram {
     let session = reusableSession(for: app)
     touch(app.id)
     var protectedIds: Set<String> = [app.id]
@@ -90,7 +110,7 @@ final class LauncherModel: ObservableObject {
     return session
   }
 
-  private func reusableSession(for app: AppInfo) -> MiniProgramSession {
+  private func reusableSession(for app: AppInfo) -> TinyProgram {
     if let session = sessions[app.id], !session.isClosed {
       return session
     }
@@ -98,7 +118,11 @@ final class LauncherModel: ObservableObject {
       stale.close()
       recency.removeAll { $0 == app.id }
     }
-    let session = MiniProgramSession(app: app, smoke: smoke)
+    let session = TinyProgram(
+      app: app,
+      appRoot: Self.appRoot,
+      smoke: smoke
+    )
     sessions[app.id] = session
     recency.removeAll { $0 == app.id }
     recency.append(app.id)
@@ -210,16 +234,16 @@ struct LauncherView: View {
       .navigationBarTitleDisplayMode(.large)
     }
     .fullScreenCover(item: $model.activePresentation) { presentation in
-      MiniProgramView(session: presentation.session) {
-        model.close(presentation.session)
+      TinyProgramView(program: presentation.program) {
+        model.close(presentation.program)
       }
     }
     .task {
       model.load()
       if model.smoke {
-        NativeRenderSurfaceSmoke.run()
+        model.runRenderSurfaceSmoke()
         if ProcessInfo.processInfo.arguments.contains("-TINY_HOSTCORE_SMOKE") {
-          NativeHostCoreSmoke.run()
+          model.runNativeHostCoreSmoke()
         }
       }
     }

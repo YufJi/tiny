@@ -9,6 +9,7 @@ import './PreviewRuntime.css';
 function PreviewStage({
   surfaceHostRef,
   launcher,
+  singleApp = false,
   apps,
   sessions,
   launchingAppId,
@@ -72,7 +73,16 @@ function PreviewStage({
     <SimulatorStage
       surfaceHostRef={surfaceHostRef}
       launcher={launcher}
-      launcherContent={(
+      hint={singleApp && launcher ? 'Tiny dev' : undefined}
+      launcherContent={singleApp && launcher ? (
+        <div className="td-launcher">
+          <div className="td-launcher-head">
+            <div className="td-launcher-eyebrow">Tiny dev</div>
+            <h1 className="td-launcher-title">Local project</h1>
+            <p className="td-launcher-sub">Starting the debugger session…</p>
+          </div>
+        </div>
+      ) : (
         <AppLauncher
           apps={apps}
           sessions={sessions}

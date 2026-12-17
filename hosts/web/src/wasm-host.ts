@@ -29,11 +29,28 @@ export interface WasmHostCoreLike {
 
 export type WasmHostCoreFactory = (configJson: string) => Promise<WasmHostCoreLike>
 
+export type RenderUrlContext = {
+  pageId: string
+  path: string
+  pageBehavior: { enablePullDownRefresh: boolean; onReachBottomDistance: number }
+}
+
 export type WasmHostOptions = {
   appId: string
   manifest: RuntimeManifest
   serviceUrl: string
-  renderUrl: string
+  /**
+   * Render document URL, or a factory for hosts whose render document URL
+   * cannot carry a page query (unique blob URLs per page, for example).
+   */
+  renderUrl: string | ((context: RenderUrlContext) => string)
+  /**
+   * Append `pageId` and page behavior to `renderUrl` as query parameters.
+   * Defaults to true. Set false when the render document is an opaque URL
+   * (blob/srcdoc) that cannot carry a query string; the same values are also
+   * published on the iframe as `data-page-id` / `data-page-behavior`.
+   */
+  renderUrlQuery?: boolean
   initialPath: string
   /** State loaded for the launch page's first `onLoad`. */
   initialExitState?: unknown
@@ -162,7 +179,7 @@ export class WasmBrowserHost {
     this.installSyncHost(iframe)
     iframe.contentWindow?.postMessage(
       { type: BROWSER_RUNTIME_NAMES.runtimePort, channel: 'service' },
-      '*',
+      threadTargetOrigin(),
       [channel.peerPort as unknown as Transferable],
     )
     this.serviceTransport.onFrame((frame) => {
@@ -280,6 +297,25 @@ export class WasmBrowserHost {
     return tree
   }
 
+  /**
+   * Scroll the active page document, for `wx.pageScrollTo`.
+   *
+   * The page document is the render iframe, so only the host can perform the
+   * scroll. Returns false when there is no active surface or its document is
+   * not scriptable (for example a cross-origin document).
+   */
+  scrollActivePage(scrollTop: number, behavior: 'auto' | 'smooth' = 'auto'): boolean {
+    const page = this.activePageId ? this.pages.get(this.activePageId) : undefined
+    const view = page?.iframe.contentWindow
+    if (!view) return false
+    try {
+      view.scrollTo({ top: scrollTop, behavior })
+      return true
+    } catch {
+      return false
+    }
+  }
+
   /** Deliver a host-owned capability event to one page render document. */
   sendHostEvent(name: string, payload?: unknown, pageId?: string): boolean {
     const targetId = pageId ?? this.activePageId
@@ -290,7 +326,7 @@ export class WasmBrowserHost {
       type: BROWSER_RUNTIME_NAMES.hostEvent,
       name,
       payload,
-    }, '*')
+    }, threadTargetOrigin())
     return true
   }
 
@@ -445,10 +481,15 @@ export class WasmBrowserHost {
       this.updateVisibility()
       return
     }
+    const pageBehavior = pageBehaviorOf(this.options.manifest, path)
+    const renderUrl = typeof this.options.renderUrl === 'function'
+      ? this.options.renderUrl({ pageId, path, pageBehavior })
+      : this.options.renderUrl
     const iframe = createRenderIframe(
-      this.options.renderUrl,
+      renderUrl,
       pageId,
-      pageBehaviorOf(this.options.manifest, path),
+      pageBehavior,
+      this.options.renderUrlQuery !== false,
     )
     this.pages.set(pageId, {
       iframe,
@@ -478,7 +519,7 @@ export class WasmBrowserHost {
     const channel = createHostMessageChannelPair()
     iframe.contentWindow?.postMessage(
       { type: BROWSER_RUNTIME_NAMES.runtimePort, channel: 'render' },
-      '*',
+      threadTargetOrigin(),
       [channel.peerPort as unknown as Transferable],
     )
     const surface = this.pages.get(pageId)
@@ -742,21 +783,32 @@ function createThreadIframe(className: string, src: string): HTMLIFrameElement {
   return iframe
 }
 
+function threadTargetOrigin(): string {
+  if (typeof window === 'undefined' || !window.location) return '*'
+  return window.location.origin === 'null' ? '*' : window.location.origin
+}
+
 function createRenderIframe(
   renderUrl: string,
   pageId: string,
   behavior: { enablePullDownRefresh: boolean; onReachBottomDistance: number },
+  withQuery: boolean,
 ): HTMLIFrameElement {
-  const url = new URL(renderUrl, window.location.href)
-  url.searchParams.set('pageId', pageId)
-  url.searchParams.set('enablePullDownRefresh', behavior.enablePullDownRefresh ? '1' : '0')
-  url.searchParams.set('onReachBottomDistance', String(behavior.onReachBottomDistance))
   const iframe = document.createElement('iframe')
   iframe.className = BROWSER_RUNTIME_NAMES.renderFrameClass
   iframe.dataset.pageId = pageId
+  iframe.dataset.pageBehavior = JSON.stringify(behavior)
   iframe.dataset.state = 'hidden'
   iframe.title = `Tiny render thread ${pageId}`
-  iframe.src = url.href
+  if (withQuery) {
+    const url = new URL(renderUrl, window.location.href)
+    url.searchParams.set('pageId', pageId)
+    url.searchParams.set('enablePullDownRefresh', behavior.enablePullDownRefresh ? '1' : '0')
+    url.searchParams.set('onReachBottomDistance', String(behavior.onReachBottomDistance))
+    iframe.src = url.href
+  } else {
+    iframe.src = renderUrl
+  }
   iframe.style.position = 'absolute'
   iframe.style.inset = '0'
   iframe.style.width = '100%'
@@ -783,6 +835,7 @@ function waitForThreadReady(
       const data = event.data as { type?: string; channel?: string } | undefined
       if (data?.type !== BROWSER_RUNTIME_NAMES.runtimePortReady || data.channel !== channel) return
       if (event.source !== iframe.contentWindow) return
+      if (window.location && window.location.origin !== 'null' && event.origin !== window.location.origin) return
       cleanup()
       resolve()
     }

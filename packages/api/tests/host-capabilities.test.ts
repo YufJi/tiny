@@ -13,7 +13,7 @@ const root = new URL('../../../', import.meta.url)
 const read = (path: string): string => readFileSync(new URL(path, root), 'utf8')
 
 const BROWSER_SOURCES = [
-  'tests/host/src/host-api.ts',
+  'sdks/web/src/handlers.ts',
   'apps/devtool/src/host-api.ts',
   'hosts/web/src/media-files.ts',
   'hosts/web/src/network-tasks.ts',
@@ -42,7 +42,7 @@ function rustHandlerKeys(): Set<string> {
 }
 
 function swiftHandlerKeys(): Set<string> {
-  const source = read('ios/TinyHost/HostCoreRuntime.swift')
+  const source = read('ios/TinyKit/Sources/TinyKit/HostCoreRuntime.swift')
   return new Set(
     [...source.matchAll(/case "([a-zA-Z][a-zA-Z0-9.]*)":/g)].map((match) => match[1]!),
   )

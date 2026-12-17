@@ -218,7 +218,7 @@ WebView renderer 和 glass-easel component framework 为准。
 关键代码入口：
 
 - 服务 API：[api/index.ts](../packages/api/src/index.ts:1)（按 domain 分文件）
-- 宿主 API：[api/index.ts](../packages/api/src/index.ts)、[tests/host/src/host-api.ts](../tests/host/src/host-api.ts:1)
+- 宿主 API：[api/index.ts](../packages/api/src/index.ts)、[sdks/web/src/handlers.ts](../sdks/web/src/handlers.ts:1)
 - 不支持 API 的降级：`wx` Proxy 返回 `undefined` + `UNSUPPORTED_API` warning（[service/api/globals.ts](../packages/runtime/src/service/api/globals.ts:1)）
 
 > 降级策略是“静默 undefined”，不是抛错。页面不会立刻崩，但失败会推迟到调用方 `.then`/属性访问时才暴露，排查成本高。
@@ -582,7 +582,7 @@ pnpm --filter @tiny/cli exec vite --config ../../tests/host/vite.config.ts --por
 
 1. **跑门禁**：确认单测/浏览器验收仍通过；记录测试数量与步骤数。
 2. **重数组件与组件语义**：对照[微信组件文档](https://developers.weixin.qq.com/miniprogram/dev/component/)与 [tags.ts](../hosts/web-components/src/tags.ts:1)，更新 39/60、分类表、属性/事件表；同时按第 4.5 节更新 behaviors/observers/relations/styleIsolation/selectComponent 状态。
-3. **重数 API**：对照[微信 API 索引](https://developers.weixin.qq.com/miniprogram/dev/api/)与 [api](../packages/api/src/index.ts:1) + [service-thread.ts](../tests/host/src/service-thread.ts:1) 的 `apiExtensions`，更新 73/502、能力表。
+3. **重数 API**：对照[微信 API 索引](https://developers.weixin.qq.com/miniprogram/dev/api/)与 [api](../packages/api/src/index.ts:1) + [sdks/web/src/threads/service.ts](../sdks/web/src/threads/service.ts:1) 的 `apiExtensions`，更新 73/502、能力表。
 4. **重数生命周期/路由/配置**：对照第 4.3、4.4 节逐项打勾。
 5. **重跑 125 页探针**：`pnpm parity:probe`，按 `tests/host/generated/parity-report.json` 更新启动率、可见文本与失败明细。
 6. **重算总分**：更新第 3 节表格的完成度/加权分；如果权重调整，在变更记录中说明。
@@ -772,12 +772,12 @@ pnpm --filter @tiny/cli exec vite --config ../../tests/host/vite.config.ts --por
 | 页面滚动生命周期桥 | [page-lifecycle.ts](../hosts/web/src/page-lifecycle.ts:1) |
 | tabBar 配置与页面栈 | [service/app/tab-bar.ts](../packages/runtime/src/service/app/tab-bar.ts)、[service/page/stack.ts](../packages/runtime/src/service/page/stack.ts) |
 | tabBar 宿主 UI | [HostTabBar.jsx](../apps/devtool/src/components/HostTabBar.jsx:1) |
-| tabBar 验收 | [glass-easel-browser.mjs](../scripts/glass-easel-browser.mjs:1120) |
+| tabBar 验收 | [glass-easel-browser.mjs](../scripts/gate/glass-easel-browser.mjs:1120) |
 | 页面栈上限（默认 10，宿主可配） | [service/page/stack.ts](../packages/runtime/src/service/page/stack.ts)、[service/page/navigation.ts](../packages/runtime/src/service/page/navigation.ts) |
 | Devtool 应用列表 / 3 应用保活 | [runtimePanel.jsx](../apps/devtool/src/runtimePanel.jsx:1) |
-| 多 iframe 页面栈验收 | [glass-easel-browser.mjs](../scripts/glass-easel-browser.mjs:941) |
+| 多 iframe 页面栈验收 | [glass-easel-browser.mjs](../scripts/gate/glass-easel-browser.mjs:941) |
 | 官方 demo 子集 | [app.json](../tests/apps/wechat-demo/app.json:1) |
-| 125 页探针 | [parity-probe.mjs](../scripts/parity-probe.mjs:1) |
+| 125 页探针 | [parity-probe.mjs](../scripts/tests/parity/parity-probe.mjs:1) |
 | WXS 宽松求值（`Q.S`） | [group.ts](../packages/template-compiler/src/group.ts:77) |
 | `this.animate` keyframes 归一化 | [animation.ts](../packages/runtime/src/tree-protocol/animation.ts:1) |
 | 动画下载/播放（WAAPI） | [render-tree.ts](../hosts/web/src/render/tree.ts:629) |

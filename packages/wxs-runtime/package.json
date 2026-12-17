@@ -2,6 +2,7 @@
   "name": "@tiny/wxs-runtime",
   "version": "0.1.0",
   "description": "Host-independent WXS language runtime kernel",
+  "files": ["dist"],
   "main": "./dist/index.cjs",
   "types": "./dist/types/index.d.ts",
   "exports": {

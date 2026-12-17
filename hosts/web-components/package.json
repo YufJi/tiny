@@ -2,6 +2,7 @@
   "name": "@tiny/host-web-components",
   "version": "0.1.0",
   "description": "Web/DOM implementations of the Tiny mini-program built-in components (host package, not runtime core)",
+  "files": ["dist"],
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/types/index.d.ts",

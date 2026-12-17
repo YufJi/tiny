@@ -32,8 +32,10 @@ must not depend on tools, apps, hosts, or tests.
 | Core | `packages/*` | Libraries consumed by runtime/tools/apps |
 | Tools | `tools/*` | Compiler/build tooling |
 | Apps | `apps/*` | Runnable applications (debugger) |
-| iOS | `ios` | Native SwiftUI/WKWebView/JavaScriptCore app, Xcode project, build/sim scripts |
+| iOS | `ios` | Native TinyKit Swift Package, TinyHost sample app, Xcode project, build/sim scripts |
 | Hosts | `hosts/*` | Browser/environment adapters (not core); `hosts/ios` is a standard Vite package |
+| SDKs | `sdks/*` | Public embedding SDKs; depend on hosts and are consumed by apps/tests |
+| Examples | `examples/*` | Runnable consumer examples that use the public SDK packages |
 | Native | `native/*` | Shared Rust core (ADR-0009); platform adapters own WebView/JS engine/UI |
 | Tests | `tests/*` | Browser host + mini-program fixtures (not workspace packages) |
 | Website | `website` | React + Vite architecture site (workspace app) |
@@ -54,12 +56,13 @@ must not depend on tools, apps, hosts, or tests.
 | Path | Scope |
 | --- | --- |
 | `tools/cli` | Active compiler and manifest producer |
-| `apps/devtool` | Browser debugger UI and thread entries |
+| `apps/devtool` | Browser debugger UI and debugger session client |
 
 ### Tests
 
 - `tests/host`: standalone Vite host used for development and Playwright acceptance.
-  It has no mini-program source; each fixture is compiled to
+  It mounts every fixture through `@tiny/web-sdk` and keeps only the test harness
+  surfaces (`window.__tinyRuntime`). It has no mini-program source; each fixture is compiled to
   `tests/host/generated/apps/<id>/generated` and selected with `?app=<id>`
   (`generated/apps.json` lists what has been compiled).
 - `tests/apps/*`: mini-program fixtures derived from upstream demos (`mini`, `todo`,
@@ -76,13 +79,26 @@ must not depend on tools, apps, hosts, or tests.
 | `hosts/web-components` | `@tiny/host-web-components`: web/DOM implementations of the built-in tags and their default styles |
 | `hosts/ios` | `@tiny/host-ios`: native adapter; `src/service` builds the JSCore engine, `src/web` builds the WKWebView transport/canvas entry on top of `@tiny/host-web` |
 
+### SDK packages
+
+| Path | Scope |
+| --- | --- |
+| `sdks/web` | `@tiny/web-sdk`: the public Web embedding facade. Owns program lifecycle, default Web host API handlers, artifact loading, capabilities and the embedded service/render thread documents. Built on `@tiny/host-web`; it must not implement runtime semantics itself. |
+| `ios/TinyKit` | `TinyKit`: the embeddable iOS Swift Package. Owns `TinyProgram` / `TinyProgramView`, the HostCore runtime, JSCore service, per-page WKWebView render surfaces and default native host APIs. Runtime JS assets are package resources; Rust HostCore is a generated XCFramework binary target. |
+
 ## Commands
+
+根目录脚本已按职责分组到 `scripts/{gate,tests,checks,build,dev,release,lib}/`，命令与文件的对应关系见 [scripts/README.md](scripts/README.md)。pnpm 命令名保持不变；新增脚本请放入对应分组，不要继续放在 `scripts/` 根目录。
 
 ```bash
 pnpm install                 # install workspace dependencies
-pnpm build                   # build all workspace packages
+pnpm build                   # build all workspace packages + bundled devtool UI
+pnpm build:devtool-ui        # refresh only the devtool shell embedded in @tiny/cli
 pnpm accept:glass-easel      # full gate: build, unit tests, 6 browser stages
+pnpm example:web             # run examples/web-embed on :5188 with the local packages
+pnpm release:pack            # build + pack the public package closure into .cache/release-packages
 pnpm dev:glass-easel         # compile tests/e2e/demo + host on :5173
+node tools/cli/bin/tiny.js dev tests/e2e/demo  # tiny dev debugger on :5189, reload on save
 pnpm dev:devtool             # debugger on :8080 (watches every fixture in both roots)
 pnpm test                    # every package's vitest suite in one process
 pnpm compile:glass-easel     # compile tests/e2e/demo -> tests/host/generated/apps/demo
@@ -93,9 +109,13 @@ pnpm dev:wechat-demo         # WeChat demo host on :5174
 pnpm check:runtime-purity    # assert the core runtime has no host globals
 pnpm check:runtime-layers    # assert the service/render/tree layer boundaries
 pnpm check:fixture-platform  # assert every test fixture is WebView + glass-easel on 3.17.5
-pnpm ios:assets              # build @tiny/host-ios + compile fixtures + assemble ios/Generated
+pnpm ios:assets              # build @tiny/host-ios + fixtures + TinyKit runtime/FFI artifacts
+pnpm ios:tinykit:test        # run TinyKit SwiftPM tests on the iOS Simulator
 pnpm ios:sim                 # build and smoke-test TinyHost on an iOS Simulator
 pnpm ios:device              # build, sign, install and launch on a connected iPhone
+pnpm release:tinykit         # package a self-contained TinyKit Swift Package archive
+pnpm sdk:web:check           # strict-CSP browser smoke for @tiny/web-sdk/browser + threads
+pnpm tiny:dev:check          # browser smoke for tiny dev debugger, rebuild and reload
 pnpm host-core:test          # Rust HostCore protocol/state tests
 pnpm ios:smoke:jsc           # boot the demo engine + app-data in macOS jsc
 pnpm lint                    # Biome (bridge only is configured today)
@@ -119,16 +139,22 @@ pnpm --filter @tiny/website build
 
 Vitest is used by `api`, `bridge`, `css-units`, `manifest`, `runtime`,
 `stylesheet-compiler`, `template-compiler`, `wxs-runtime`, `host-web`,
-`host-web-components`, `cli` and `devtool`. The root `vitest.workspace.ts` runs
+`host-web-components`, `cli`, `devtool` and `web-sdk`. The root `vitest.workspace.ts` runs
 every package config in one process (`pnpm test`); use
 `pnpm --filter <package> test` to iterate on one package.
 
 The iOS host has its own simulator gate, `pnpm ios:sim`; it requires an installed
 iOS Simulator runtime and is not part of `pnpm accept:glass-easel`.
 
+TinyKit also has a standalone distribution gate: `pnpm release:tinykit` builds a
+self-contained archive, and `node ios/scripts/test-tinykit.mjs --package <dir>`
+runs its SwiftPM tests. CI runs that package test in a macOS job. The Web SDK browser
+smokes (`pnpm sdk:web:check`, `pnpm tiny:dev:check`) run in the browser CI job,
+including Firefox and WebKit.
+
 The end-to-end gate is `pnpm accept:glass-easel`:
 
-1. build of the compiler/runtime/host targets in `build:glass-easel` (turbo, cached)
+1. build of the compiler/runtime/host targets and the bundled devtool shell in `build:glass-easel` (turbo, cached)
 2. core runtime purity and service/render/tree layer boundary checks
 3. unit tests for all packages in one Vitest process
 4. one concurrent compile of every fixture into `tests/host/generated/apps/<id>`
@@ -154,9 +180,19 @@ Reuse a running host with
 
 ## Repository conventions
 
+- Root-level automation belongs under `scripts/gate/`（门禁）、`scripts/tests/{smoke,parity}/`（定向测试与对拍）、`scripts/checks/`（检查）、`scripts/build/`、`scripts/dev/`、`scripts/release/` 或 `scripts/lib/`（共享 helper）；不要在 `scripts/` 根目录新增脚本。
 - `hosts/web-components/src/generated/`, `tests/host/generated/`,
   `apps/devtool/static/`, `ios/Generated/`, and `hosts/ios/dist/` are build output
   and gitignored.
+- `ios/TinyKit/Sources/TinyKit/HostCoreGenerated/`,
+  `ios/TinyKit/Sources/tiny_host_core_ffiFFI/include/*.h`, and
+  `ios/TinyKit/Sources/TinyKit/Resources/Runtime/` are generated TinyKit build output
+  as well; run `pnpm ios:assets` before building the package. The generated
+  `ios/TinyKit/Vendor/TinyHostCoreFFI.xcframework` is the package's Rust binary target.
+- `sdks/web/src/generated/` is build output too: embedded thread bundles and wasm
+  are produced from `sdks/web/src/threads/**` by
+  `sdks/web/scripts/build-runtime-assets.mjs`.
+- `examples/web-embed/public/miniprogram/` is compiled example output and gitignored.
 - `tests/apps/*` and `tests/e2e/*` are complete mini-program fixtures; `tests/apps/todo`
   is the Taro 3 compatibility target and `tests/apps/echarts` is historical reference
   only. Fixtures that only serve local e2e live under `tests/e2e/`.
@@ -169,7 +205,7 @@ Reuse a running host with
   `docs/site/CONTEXT.md`). The filename is the route, `name`/`order` drive the
   navigation, and the build fails on syntax outside the contract; do not add
   page prose back into JSX.
-- The site is prerendered (`scripts/prerender.mjs`): every route becomes a
+- The site is prerendered (`website/scripts/prerender.mjs`): every route becomes a
   static `dist/<route>/index.html` plus a `.md` mirror, `llms.txt`,
   `llms-full.txt` and `sitemap.xml`. Build it with `TINY_SITE_BASE=/tiny/` to
   reproduce the GitHub Pages prefix; `devtool` and `assets` are reserved route
@@ -223,15 +259,16 @@ Reuse a running host with
   receives a `ServiceThreadOptions.onPageRelease` hook for per-page cleanup
   (canvas nodes, …) and never owns canvas semantics. Do not hardcode
   them in `packages/runtime`.
-- The browser test host and devtool both use `@tiny/host-web`’s
-  `WasmBrowserHost` over `@tiny/host-core-wasm`;
-  devtool adds its own `DevtoolRuntimeClient` (`apps/devtool/src/runtimeClient.ts`)
-  for lifecycle control, state projection, and element-tree inspection. Host
+- The browser test host and devtool both consume `@tiny/web-sdk`, which uses
+  `@tiny/host-web`’s `WasmBrowserHost` over `@tiny/host-core-wasm`; devtool's
+  `DevtoolRuntimeClient` (`apps/devtool/src/runtimeClient.ts`) adds multi-app
+  session/LRU policy, preview device facts and navigation/page API overrides,
+  plus lifecycle control, state projection, and element-tree inspection. Host
   packages stay platform glue: debugger session policy belongs to the app that
   owns the panel, and the host reports state/diagnostics through `onState` /
   `onDiagnostic` instead of retaining collections. Test-only history lives in
-  `tests/host/src/test-host.ts`. Do not make the test host depend on the devtool
-  app.
+  `tests/host/src/host.ts`. Do not make the test host or the SDK depend on the
+  devtool app.
 
 ## Code Style
 

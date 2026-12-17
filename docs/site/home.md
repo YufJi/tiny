@@ -14,8 +14,8 @@ actions:
 stats:
   - ['2', '运行时树']
   - ['16', '工作区包']
-  - ['583', '单元测试']
-  - ['80', '浏览器步骤']
+  - ['882', '单元测试']
+  - ['97', '浏览器步骤']
 description: 'Tiny 是一个基于 glass-easel 的小程序引擎：编译 WXML/WXSS/TS，service 与 render 双线程运行，核心小程序内核不依赖宿主。'
 name: '概览'
 pageTitle: 'Tiny 小程序引擎：编译、双线程运行时与宿主适配'
@@ -107,7 +107,7 @@ Bridge 定义消息信封、帧、调用与回复、事件批处理、超时和 
 :::
 
 :::card{tag="testing" title="靠真实小程序验证"}
-583 个单元测试、80 个浏览器步骤、九个测试小程序，以及目前还没有覆盖的部分。
+882 个单元测试、97 个浏览器步骤、十二个测试小程序，以及目前还没有覆盖的部分。
 
 [进入测试与验收 →](#/testing)
 :::
@@ -115,7 +115,7 @@ Bridge 定义消息信封、帧、调用与回复、事件批处理、超时和 
 
 ## 在浏览器里试用调试器 {kicker="在线调试器"}
 
-不用克隆仓库。页面里嵌的是 devtool 的生产构建，加载 tests/apps 下真实编译产物，Console 和 Elements 都来自当前会话。
+不用克隆仓库。页面里嵌的是 devtool 的生产构建，加载 `tests/apps` 与 `tests/e2e` 下真实编译产物，Console 和 Elements 都来自当前会话。
 
 ::::split
 :::card{tag="在线" title="Tiny Runtime Debugger"}
@@ -125,7 +125,7 @@ Bridge 定义消息信封、帧、调用与回复、事件批处理、超时和 
 :::
 
 :::card{tag="构建时生成" title="跟站点一起发布"}
-构建站点时会先编译 tests/apps 下的全部 fixture，再打包 devtool。Vite 把产物复制到 `dist/devtool/`，页面通过同源 iframe 嵌入。
+构建站点时会先编译 `tests/apps` 与 `tests/e2e` 下的全部 fixture，再打包 devtool。Vite 把产物复制到 `dist/devtool/`，页面通过同源 iframe 嵌入。
 
 [查看接入方式 →](#/debugger)
 :::
@@ -166,7 +166,8 @@ service 不创建真实 DOM，也不加载 Web 内置组件；render 不执行�
 | 宿主 | 通信方式 | 渲染后端 | 控制方式 |
 | --- | --- | --- | --- |
 | `@tiny/host-web` | MessageChannel / iframe/WebView | DOM 渲染树、线程入口与 canvas handoff | `WasmBrowserHost`（HostCore）、`bootServiceEntry` / `bootRenderEntry` |
-| `tests/host` | service + 每页 render 的 MessageChannel | `createGlassRenderTree` | URL `?path=`、`window.__tinyRuntime` |
+| `@tiny/web-sdk` | service + 每页 render 的 MessageChannel（内嵌线程） | `createGlassRenderTree` | `mountTinyProgram`、`program.capabilities` |
+| `tests/host` | service + 每页 render 的 MessageChannel | `createGlassRenderTree` | `@tiny/web-sdk`、`window.__tinyRuntime` |
 | `apps/devtool` | service + 每页 render 的 MessageChannel | `createGlassRenderTree` | app 内 `DevtoolRuntimeClient` + React/Redux |
 | runtime 单测 | `createInMemoryTransportPair()` | 测试 renderer / headless tree | 直接持有 service / render 连接 |
 | iOS 宿主（`ios/`） | JavaScriptCore + `tinyRender` handler | 每页一个 WKWebView + `@tiny/host-web` 的 `createGlassRenderTree` | `HostCoreRuntime` / UniFFI RustHostCore |
@@ -177,7 +178,7 @@ service 不创建真实 DOM，也不加载 Web 内置组件；render 不执行�
 
 ## 这些能力都有自动化测试 {kicker="测试覆盖"}
 
-下面这些行为都在 80 个浏览器步骤里实际点击、输入和断言过，覆盖逻辑树与渲染树的同步。
+下面这些行为都在 97 个浏览器步骤里实际点击、输入和断言过，覆盖逻辑树与渲染树的同步。
 
 ::::cards{layout="three"}
 :::card{title="真实示例小程序"}
@@ -201,7 +202,7 @@ Vant 的 dashboard、button、calendar、cascader 等页面和 WeUI 的表单/�
 :::
 
 :::card{title="可替换宿主"}
-内核边界检查；host-web 注入 service 连接、每页 render root、DOM 渲染树、OffscreenCanvas 和资源 URL；host-web-components 提供内置组件定义和默认样式；宿主 API handler 由 app 注入。
+内核边界检查；host-web 注入 service 连接、每页 render root、DOM 渲染树、OffscreenCanvas 和资源 URL；host-web-components 提供内置组件定义和默认样式；宿主 API handler 默认由 `@tiny/web-sdk` 提供，devtool 只保留导航/页面类覆盖。
 :::
 
 :::card{title="Canvas handoff"}
@@ -218,7 +219,7 @@ Vant 的 dashboard、button、calendar、cascader 等页面和 WeUI 的表单/�
 ::::
 
 :::callout{title="也要看清没有覆盖的部分"}
-当前测试覆盖核心链路、组件语义、兼容输入、内部命名、样式隔离和九个测试小程序。API 覆盖、原生组件、跨会话冷启动恢复和性能基线仍未完成，[现状页会逐项说明](#/status)。
+当前测试覆盖核心链路、组件语义、兼容输入、内部命名、样式隔离和十二个测试小程序。API 覆盖、原生组件、跨会话冷启动恢复和性能基线仍未完成，[现状页会逐项说明](#/status)。
 :::
 
 ## 从源码跑到调试器 {kicker="快速开始"}
@@ -235,7 +236,7 @@ pnpm accept:glass-easel
 # 测试宿主（demo -> tests/host/generated/apps/demo）
 pnpm dev:glass-easel
 
-# 调试器（自动预览全部 tests/apps）
+# 调试器（自动预览全部测试应用）
 pnpm dev:devtool
 
 # 站点（先打包内嵌 devtool，再构建网站）

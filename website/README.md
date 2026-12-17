@@ -113,9 +113,9 @@ URLs in `sitemap.xml`, `llms.txt` and canonical tags.
 
 `/debugger/` embeds a production build of `apps/devtool` in a same-origin
 iframe at `/devtool/index.html`. `pnpm site:devtool` runs
-`scripts/build-site-devtool.mjs`, which:
+`scripts/build/build-site-devtool.mjs`, which:
 
-1. compiles every fixture under `tests/apps` (restrict with
+1. compiles every fixture under `tests/apps` and `tests/e2e` (restrict with
    `TINY_SITE_DEVTOOL_APPS=demo,mini`) into `.cache/site-devtool/runtime`;
 2. builds `apps/devtool` with Vite (`base: './'` for relocatable URLs),
    `TINY_DEVTOOL_RUNTIME_ROOT`, and `TINY_DEVTOOL_OUT_DIR`;

@@ -2,6 +2,7 @@
   "name": "@tiny/manifest",
   "version": "0.1.0",
   "description": "Versioned mini-program artifact and manifest contract",
+  "files": ["dist"],
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",

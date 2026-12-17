@@ -12,5 +12,5 @@
   `libVersion` 对齐 3.17.5。
 - 产物特征：`dist.js` / `common.js` 是 rolldown 生成的 CommonJS 共享 chunk，
   页面通过 `require()` 引用；Tiny 编译器会沿 `require` 收集脚本并交给 esbuild 打包。
-- 验证：`node scripts/compile-apps.mjs weapp-vite`，然后在 devtool 打开
+- 验证：`node scripts/build/compile-apps.mjs weapp-vite`，然后在 devtool 打开
   `?app=weapp-vite`（首页与 `pages/layouts/index` 布局演示页）。

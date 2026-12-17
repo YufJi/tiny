@@ -1,0 +1,51 @@
+{
+  "name": "@tiny/web-sdk",
+  "version": "0.1.0",
+  "description": "Embed compiled Tiny mini-programs in a web page",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./browser": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/browser.js",
+      "default": "./dist/browser.js"
+    },
+    "./threads/*": {
+      "default": "./dist/threads/*"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node scripts/build-runtime-assets.mjs && vite build && vite build --config vite.browser.config.ts && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@tiny/api": "workspace:*",
+    "@tiny/host-web": "workspace:*",
+    "@tiny/manifest": "workspace:*",
+    "@tiny/runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "@tiny/host-core-wasm": "workspace:*",
+    "@types/node": "^22.0.0",
+    "glass-easel": "1.1.0",
+    "typescript": "^6.0.3",
+    "vite": "^5.4.21",
+    "vitest": "^1.6.1"
+  },
+  "peerDependencies": {
+    "glass-easel": "1.1.0"
+  }
+}

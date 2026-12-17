@@ -29,18 +29,15 @@ importers:
       '@tiny/devtool-simulator':
         specifier: workspace:*
         version: link:../devtool-simulator
-      '@tiny/host-core-wasm':
-        specifier: workspace:*
-        version: link:../../native/host-core-wasm
-      '@tiny/host-web':
-        specifier: workspace:*
-        version: link:../../hosts/web
       '@tiny/manifest':
         specifier: workspace:*
         version: link:../../packages/manifest
       '@tiny/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
+      '@tiny/web-sdk':
+        specifier: workspace:*
+        version: link:../../sdks/web
       glass-easel:
         specifier: 1.1.0
         version: 1.1.0
@@ -78,6 +75,19 @@ importers:
       vitest:
         specifier: ^1.6.1
         version: 1.6.1(@types/node@25.6.2)(@vitest/ui@1.6.1)(less@3.13.1)
+
+  examples/web-embed:
+    dependencies:
+      '@tiny/web-sdk':
+        specifier: workspace:^
+        version: link:../../sdks/web
+    devDependencies:
+      '@tiny/cli':
+        specifier: workspace:^
+        version: link:../../tools/cli
+      vite:
+        specifier: ^5.4.21
+        version: 5.4.21(@types/node@25.6.2)(less@3.13.1)
 
   hosts/ios:
     dependencies:
@@ -334,6 +344,40 @@ importers:
         specifier: ^1.6.1
         version: 1.6.1(@types/node@22.20.1)(@vitest/ui@1.6.1)(less@3.13.1)
 
+  sdks/web:
+    dependencies:
+      '@tiny/api':
+        specifier: workspace:*
+        version: link:../../packages/api
+      '@tiny/host-web':
+        specifier: workspace:*
+        version: link:../../hosts/web
+      '@tiny/manifest':
+        specifier: workspace:*
+        version: link:../../packages/manifest
+      '@tiny/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      '@tiny/host-core-wasm':
+        specifier: workspace:*
+        version: link:../../native/host-core-wasm
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.1
+      glass-easel:
+        specifier: 1.1.0
+        version: 1.1.0
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vite:
+        specifier: ^5.4.21
+        version: 5.4.21(@types/node@22.20.1)(less@3.13.1)
+      vitest:
+        specifier: ^1.6.1
+        version: 1.6.1(@types/node@22.20.1)(@vitest/ui@1.6.1)(less@3.13.1)
+
   tools/cli:
     dependencies:
       '@tiny/manifest':
@@ -345,6 +389,9 @@ importers:
       '@tiny/template-compiler':
         specifier: workspace:*
         version: link:../../packages/template-compiler
+      '@tiny/web-sdk':
+        specifier: workspace:*
+        version: link:../../sdks/web
       esbuild:
         specifier: ^0.21.5
         version: 0.21.5

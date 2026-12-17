@@ -1,0 +1,56 @@
+page {
+  background: #f7fafc;
+  color: #17212b;
+  font-family: system-ui, sans-serif;
+}
+
+.page {
+  padding: 64rpx 40rpx;
+}
+
+.eyebrow {
+  color: #0d8a5b;
+  font-size: 22rpx;
+  letter-spacing: 2rpx;
+}
+
+.title {
+  margin: 16rpx 0;
+  font-size: 48rpx;
+  font-weight: 600;
+}
+
+.description {
+  color: #5b6b79;
+  font-size: 28rpx;
+  line-height: 1.7;
+}
+
+.count {
+  margin-top: 44rpx;
+  font-size: 60rpx;
+  font-weight: 700;
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  margin-top: 40rpx;
+}
+
+.action,
+.secondary {
+  margin-bottom: 20rpx;
+  border-radius: 12rpx;
+  font-size: 30rpx;
+}
+
+.action {
+  background: #0d8a5b;
+  color: #ffffff;
+}
+
+.secondary {
+  background: #e8eef3;
+  color: #24313d;
+}

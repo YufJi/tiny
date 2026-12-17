@@ -2,7 +2,6 @@ import React, { PureComponent } from 'react';
 import { connect } from 'react-redux';
 import { DevtoolRuntimeClient } from './runtimeClient';
 import { launchExitState, mergeSavedPageStack } from './pageStackState';
-import { createWasmHostCoreFactory } from './wasmHostCore';
 import './runtimePanel.css';
 import {
   APPS_REGISTRY_URL,
@@ -106,6 +105,10 @@ function readDeviceId(search) {
   return DEFAULT_PREVIEW_DEVICE_ID
 }
 
+function readSingleApp(search) {
+  return new URLSearchParams(search).get('single') === '1';
+}
+
 function writeDeviceId(deviceId) {
   try {
     window.localStorage.setItem(DEVICE_KEY, deviceId)
@@ -159,6 +162,7 @@ class RuntimePanel extends PureComponent {
     this.activeAppId = '';
     this.opening = false;
     this.switchingDevice = false;
+    this.singleApp = readSingleApp(window.location.search);
     this.maxPageStack = MAX_PAGE_STACK;
     this.maxLiveApps = MAX_LIVE_APPS;
     this.orientation = readOrientation(window.location.search);
@@ -211,7 +215,8 @@ class RuntimePanel extends PureComponent {
       this.exposeManager();
       window.__tinyDevtool = null;
 
-      const requestedAppId = params.get('app');
+      const requestedAppId = params.get('app')
+        || (this.singleApp && apps[0] ? apps[0].id : '');
       if (requestedAppId) {
         const requestedApp = apps.find((app) => app.id === requestedAppId);
         if (!requestedApp) {
@@ -277,6 +282,8 @@ class RuntimePanel extends PureComponent {
       openApp: (appId, options) => this.openApp(appId, options),
       background: () => this.backgroundToLauncher(),
       closeApp: (appId) => this.closeApp(appId),
+      reloadActiveApp: () => this.reloadActiveApp(),
+      refreshCurrentApp: () => this.refreshCurrentApp(),
     };
   }
 
@@ -303,7 +310,7 @@ class RuntimePanel extends PureComponent {
   };
 
   run(action) {
-    Promise.resolve()
+    return Promise.resolve()
       .then(action)
       .catch((error) => console.error('[devtool-runtime]', error));
   }
@@ -457,21 +464,10 @@ class RuntimePanel extends PureComponent {
         ? requestedPath
         : firstPage;
       const contentHeight = this.initialContentHeight(app, manifest, initialPath);
-      const threadUrl = (page) => new URL(
-        `./${page}?app=${encodeURIComponent(app.id)}`
-          + `&device=${encodeURIComponent(this.deviceProfile.id)}`
-          + `&orientation=${encodeURIComponent(this.orientation)}`,
-        window.location.href,
-      ).href;
       const surface = this.createSurface(app.id);
-      const wasmCoreFactory = await createWasmHostCoreFactory();
       const client = new DevtoolRuntimeClient({
         appId: app.id,
-        manifest,
-        wasmCoreFactory,
-        serviceUrl: threadUrl('service.html'),
         generatedBase: generatedBaseFor(app.id),
-        renderUrl: threadUrl('render.html'),
         initialPath,
         container: surface,
         systemInfo: previewSystemInfo(contentHeight, this.deviceProfile),
@@ -654,6 +650,37 @@ class RuntimePanel extends PureComponent {
     if (session) await this.closeSession(session);
   }
 
+  async refreshCurrentApp() {
+    while (this.opening) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    try {
+      const apps = normalizeApps(await fetchJson(APPS_REGISTRY_URL));
+      if (apps.length > 0) {
+        this.appRegistry = apps;
+        this.setState({ apps });
+      }
+    } catch (error) {
+      console.error('[devtool] failed to refresh the app registry', error);
+    }
+    const activeSession = this.activeSession;
+    const app = activeSession
+      ? this.appRegistry.find((candidate) => candidate.id === activeSession.appId)
+      : this.appRegistry[0];
+    if (!app) return;
+    this.manifestPromises.delete(app.id);
+    if (activeSession) {
+      const manifest = await this.loadManifest(app);
+      if (Array.isArray(manifest.pages) && manifest.pages.length > 0) {
+        activeSession.manifest = manifest;
+        activeSession.app = app;
+      }
+      await this.reloadActiveApp();
+      return;
+    }
+    await this.openApp(app.id);
+  }
+
   async closeActiveApp() {
     const session = this.activeSession;
     if (session) await this.closeSession(session);
@@ -719,8 +746,8 @@ class RuntimePanel extends PureComponent {
 
   reloadActiveApp() {
     const session = this.activeSession;
-    if (!session) return;
-    this.run(async () => {
+    if (!session) return Promise.resolve();
+    return this.run(async () => {
       const snapshot = await session.client.snapshotPageState();
       if (snapshot.length > 0) writeSavedStack(session.appId, snapshot);
       const initialPath = snapshot[0]?.path ?? session.initialPath;
@@ -922,6 +949,10 @@ class RuntimePanel extends PureComponent {
     const session = this.activeSession;
     const selectedApp = session?.app ?? null;
     const launcher = !activeAppId;
+    const singleApp = this.singleApp;
+    const showLauncherAction = singleApp
+      ? undefined
+      : () => this.run(() => this.backgroundToLauncher());
     const navigation = session
       ? applyNavigationOverride(
           resolveNavigationConfig(
@@ -948,6 +979,7 @@ class RuntimePanel extends PureComponent {
         <PreviewStage
           surfaceHostRef={this.surfaceHostRef}
           launcher={launcher}
+          singleApp={singleApp}
           apps={apps}
           sessions={sessions}
           launchingAppId={launchingAppId}
@@ -965,9 +997,9 @@ class RuntimePanel extends PureComponent {
           tabBarAssetBase={activeAppId ? generatedBaseFor(activeAppId) : ''}
           canGoBack={pageStack.length > 1}
           onBack={() => this.backActive()}
-          onHome={() => this.run(() => this.backgroundToLauncher())}
+          onHome={showLauncherAction}
           onTabBarTap={(index) => this.tapTab(index)}
-          onBackground={() => this.run(() => this.backgroundToLauncher())}
+          onBackground={showLauncherAction}
           onReload={() => this.reloadActiveApp()}
           onShare={this.openShareSheet}
           shareEnabled={shareMenuVisible !== false}
@@ -983,6 +1015,7 @@ class RuntimePanel extends PureComponent {
         <aside className="td-side">
           <DevtoolToolbar
             selectedApp={selectedApp}
+            singleApp={singleApp}
             sessionCount={sessions.length}
             maxLiveApps={maxLiveApps}
             maxPageStack={maxPageStack}
@@ -996,13 +1029,13 @@ class RuntimePanel extends PureComponent {
             running={running}
             ready={ready}
             navPath={navPath}
-            onOpenApps={() => this.run(() => this.backgroundToLauncher())}
+            onOpenApps={showLauncherAction}
             onNavPathChange={(nextPath) => this.setState({ navPath: nextPath, actionError: '' })}
             onNavigate={() => this.navigateActive(navPath)}
             onReload={() => this.reloadActiveApp()}
             onInspect={() => this.inspectActive()}
             onBack={() => this.backActive()}
-            onCloseApp={() => this.run(() => this.closeActiveApp())}
+            onCloseApp={singleApp ? undefined : () => this.run(() => this.closeActiveApp())}
             devices={PREVIEW_DEVICES}
             deviceId={deviceId}
             onDeviceChange={(nextDeviceId) => this.run(() => this.selectDevice(nextDeviceId))}

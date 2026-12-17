@@ -12,8 +12,9 @@ TINY_DEVTOOL_PORT=8090 pnpm dev:devtool
 # http://localhost:8090/（8080 被占用时）
 ```
 
-`dev:devtool` 会扫描 `tests/apps/*` 与 `tests/e2e/*`（要求目录内存在 `app.json`），为每个测试应用启动
-一个 watcher，把产物写到 `apps/devtool/static/runtime/apps/<app>/generated`，再启动
+`dev:devtool` 会先构建 `@tiny/web-sdk`，再扫描 `tests/apps/*` 与 `tests/e2e/*`
+（要求目录内存在 `app.json`），为每个测试应用启动一个 watcher，把产物写到
+`apps/devtool/static/runtime/apps/<app>/generated`，再启动
 Vite dev server。首次打开显示测试小程序列表；点击某个应用启动，列表会自动展示已保活/后台
 运行的应用。编译完成后进入应用点 `Reload` 重新加载产物。新增或删除任一 fixture 后需要
 重启 `dev:devtool`。
@@ -42,7 +43,12 @@ pnpm compile:devtool:all
 - `http://localhost:8080/?app=echarts`：历史 ECharts 示例
 - `?app=<app>&path=pages/...`：直接从指定页面启动
 
-应用清单由 `scripts/devtool-apps.mjs` 扫描 `tests/apps` 生成到
+调试器还支持供 `tiny dev` 使用的单项目开发模式：
+
+- `?single=1`：自动打开应用列表中的第一个项目，并隐藏 App list、Close app 和返回应用列表的入口。
+- `?dev=1`：连接 `/__tiny_dev/events`；编译成功时刷新当前应用的调试会话，编译失败时在页面底部显示构建错误浮层。
+
+应用清单由 `scripts/lib/devtool-apps.mjs` 扫描 `tests/apps` 与 `tests/e2e` 生成到
 `static/runtime/apps.json`；目录名就是 `app` 参数。每个应用的首个页面来自其 `app.json`
 的 `pages[0]`。
 
@@ -79,7 +85,7 @@ pnpm compile:devtool:all
 
 devtool 采用**一页一 iframe** 的 render 方式，而不是所有页面共用一个 render 帧：
 
-- 首个页面启动时创建一个 `render.html?pageId=page-1` iframe，service 线程仍只有一个 iframe
+- 线程由 `@tiny/web-sdk` 启动：service 只有一个 iframe，每个页面各自创建一个 blob render iframe
 - `navigateTo` 为新页面创建独立 iframe，页面拥有自己的 glass-easel 组件树、DOM 和滚动容器
 - 每个页面 iframe 只注册全局 app 样式（如 `app.wxss`）、当前页面样式和递归组件样式，不加载 manifest 中其他页面的样式
 - 旧页面 iframe 不销毁，只隐藏（`data-state="hidden"`）；返回时直接恢复该 iframe，
@@ -135,26 +141,26 @@ src/
 │   └── ElementTree.jsx      # 可展开组件树（页面 / 用户组件 / 内置组件）
 ├── componentTree.ts         # Elements 组件级投影：折叠宿主 DOM 包装节点
 ├── runtimeClient.ts         # DevtoolRuntimeClient：会话、导航、状态投影
-├── runtimeService.js        # service 线程入口（单例）
-├── runtimeRender.js         # render 线程入口（每个页面一个 iframe）
+├── host-api.ts              # 调试器专属 navigation/page 宿主 API 覆盖
 └── store/
     ├── index.js             # rematch store
     └── models/runtime.js    # 运行时状态投影
 ```
 
 - 每个应用一个 `DevtoolRuntimeClient`；`RuntimePanel` 管理 LRU 会话池和 DOM surface
-- 宿主编排、多 render 帧连接由 `@tiny/host-web` 的 `WasmBrowserHost` 负责；
-  生命周期控制、导航和状态投影在 app 内的 `runtimeClient.ts`
+- 每个应用通过 `@tiny/web-sdk` 的 `mountTinyProgram` 启动，SDK 负责线程文档、默认宿主 API、
+  页面栈和多 render 帧；调试器只提供导航/页面类 API 覆盖
+- 生命周期控制、导航、状态投影和页面状态快照仍在 app 内的 `runtimeClient.ts`
 - 面板只通过 client 订阅状态和发送控制命令
 - 面板先从 `./runtime/apps.json` 读取应用清单，再从
   `./runtime/apps/<app>/generated` 读取 manifest、templates、styles
-- 线程页通过 `?app=<app>` 定位同一个产物目录；render 线程额外带 `?pageId=<page-id>`，
-  iframe 同时写入 `data-page-id` / `data-state` 供调试和验收使用
+- SDK 把设备安全区、胶囊几何和产物目录写进线程配置；render iframe 仍写入
+  `data-page-id` / `data-state` 供调试和验收使用
 - `static/runtime/apps/*/generated` 和 `static/runtime/apps.json` 是编译产物，已 gitignore
 
 ## 部署到子路径
 
-面板、线程页和生成产物之间的 URL 都相对当前文档解析，因此同一份构建可以挂在
+面板和生成产物之间的 URL 都相对当前文档解析，因此同一份构建可以挂在
 `http://localhost:8080/`、`/tiny/devtool/` 或任意静态子目录。生产构建使用
 Vite 的 `base: './'`，输出的脚本与 CSS URL 都相对当前文档。
 
@@ -166,7 +172,7 @@ TINY_DEVTOOL_OUT_DIR=/path/to/dist \
 pnpm --filter devtool build
 ```
 
-website 的接入由 `pnpm site:devtool` 完成：它编译 `tests/apps` 下全部 fixture
+website 的接入由 `pnpm site:devtool` 完成：它编译 `tests/apps` 与 `tests/e2e` 下全部 fixture
 （可用 `TINY_SITE_DEVTOOL_APPS=demo,mini` 取子集）、生成 `apps.json`、调用上面的
 生产构建，并把结果复制到 Vite 的 public 目录
 `website/.cache/site-public/devtool`。Vite 构建后位于 `website/dist/devtool/`，
@@ -188,5 +194,5 @@ Vitest 覆盖 Elements 的组件级投影：页面根节点保留、宿主 DOM �
 
 调试器流程已包含在 `pnpm accept:glass-easel`：默认列表页、点击启动、状态投影、首屏 render 帧、
 Lifecycle 时间线、导航后旧页面 iframe 仍保留 DOM、返回后只留下首页 iframe、mini tabBar 的
-图标/选中态与 `switchTab` 缓存、依次预览每个 `tests/apps` 测试应用、最近 3 个保活与 LRU 淘汰、
+图标/选中态与 `switchTab` 缓存、依次预览每个测试应用（`tests/apps` 与 `tests/e2e`）、最近 3 个保活与 LRU 淘汰、
 圆圈回列表、深链启动、`maxPageStack` 限制、Reload/关闭应用、控制台零报错。

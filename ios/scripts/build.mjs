@@ -4,15 +4,15 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { compileMiniProgram } from '../../tools/cli/dist/index.js'
-import { discoverTestApps } from '../../scripts/devtool-apps.mjs'
+import { discoverTestApps } from '../../scripts/lib/devtool-apps.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const iosDir = path.resolve(scriptDir, '..')
 const rootDir = path.resolve(iosDir, '..')
 const generatedDir = path.join(iosDir, 'Generated')
 const buildDir = path.join(iosDir, '.build')
-const wwwDir = path.join(generatedDir, 'www')
 const appsDir = path.join(generatedDir, 'apps')
+const runtimeResourcesDir = path.join(iosDir, 'TinyKit/Sources/TinyKit/Resources/Runtime')
 const packageDist = path.join(rootDir, 'hosts/ios/dist')
 const webDist = path.join(packageDist, 'web')
 const serviceDist = path.join(packageDist, 'service')
@@ -79,7 +79,7 @@ function run(command, args) {
 }
 
 async function buildHostCoreFfi() {
-  console.log('Building UniFFI HostCore for the iOS simulator...')
+  console.log('Building UniFFI HostCore and XCFramework...')
   run('node', [path.join(iosDir, 'scripts/build-host-core-ffi.mjs')])
 }
 
@@ -212,15 +212,17 @@ if (!skipPackages) {
 }
 
 await fsp.rm(generatedDir, { recursive: true, force: true })
-await fsp.mkdir(wwwDir, { recursive: true })
 await fsp.mkdir(appsDir, { recursive: true })
+await fsp.mkdir(runtimeResourcesDir, { recursive: true })
 
-await fsp.cp(webDist, wwwDir, { recursive: true })
+await fsp.rm(path.join(runtimeResourcesDir, 'www'), { recursive: true, force: true })
+await fsp.rm(path.join(runtimeResourcesDir, 'service-engine.js'), { force: true })
+await fsp.cp(webDist, path.join(runtimeResourcesDir, 'www'), { recursive: true })
 await fsp.copyFile(
   path.join(serviceDist, 'service-engine.js'),
-  path.join(generatedDir, 'service-engine.js'),
+  path.join(runtimeResourcesDir, 'service-engine.js'),
 )
-console.log('  web dist + service engine copied')
+console.log('  web dist + service engine copied to TinyKit resources')
 
 const registry = []
 for (const appDef of apps) {
@@ -233,5 +235,6 @@ await fsp.writeFile(
 )
 
 console.log(`\nWrote ${path.relative(rootDir, generatedDir)}`)
+console.log(`Wrote ${path.relative(rootDir, runtimeResourcesDir)}`)
 console.log(`  apps: ${registry.map((app) => app.id).join(', ')}`)
 console.log('Done. Open ios/TinyHost.xcodeproj or run "pnpm ios:sim".')
