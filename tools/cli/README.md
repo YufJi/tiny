@@ -69,6 +69,8 @@ separate step.
 Source layout:
 
 - `src/index.ts` — public barrel (`compileMiniProgram`, types, path helpers)
+- `src/cli.ts` — CLI command parsing and output
+- `src/dev.ts` — watch server, runtime artifact routes, devtool shell serving and rebuild/error SSE
 - `src/compile.ts` — orchestration only: runs the stages below in order
 - `src/compiler/context.ts` — shared per-run state: options, extensions, diagnostics, artifact maps
 - `src/compiler/project.ts` — `project.config.json` root, `app.json` pages, `usingComponents` graph

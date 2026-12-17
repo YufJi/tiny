@@ -3,7 +3,7 @@ title: '不用安装，'
 highlight: '在浏览器里调试真实运行时'
 eyebrow: '在线调试器'
 lede: >-
-  这是 apps/devtool 的生产构建，会随网站一起发布。它通过 `@tiny/web-sdk`（内嵌 `@tiny/host-web`）启动 service 逻辑树和每页 render 树，加载 tests/apps 里的真实编译产物，并提供应用列表、设备框、宿主导航、页面导航、生命周期控制、Console 和 Elements。
+  这是 apps/devtool 的生产构建，会随网站一起发布。它通过 `@tiny/web-sdk`（内嵌 `@tiny/host-web`）启动 service 逻辑树和每页 render 树，加载 `tests/apps` 与 `tests/e2e` 里的真实编译产物，并提供应用列表、设备框、宿主导航、页面导航、生命周期控制、Console 和 Elements。
 stats:
   - ['7', '测试应用']
   - ['1', 'service iframe']
@@ -24,6 +24,8 @@ order: 7
 
 面板会列出 `tests/apps` 与 `tests/e2e` 下的全部测试应用。第一次打开时进入应用列表，点击应用后启动运行时，默认从它的首页开始。
 
+本地开发项目时，`tiny dev <project>` 也会启动同一套调试器，但使用单项目模式：自动打开当前项目、隐藏应用列表，并在保存后重建并刷新当前调试会话。该界面随 `@tiny/cli` 分发，不要求本仓库的 Vite dev server。
+
 :::embed{src="./devtool/index.html" title="Tiny 在线调试器" label="Tiny Runtime Debugger" badge="12 个测试应用" open="在新标签页打开 ↗"}
 :::
 
@@ -38,7 +40,7 @@ iframe 里的面板通过 devtool 应用自己的 `DevtoolRuntimeClient`（`apps
 :::flow
 | step | title | detail | accent |
 | --- | --- | --- | --- |
-| 01 · 测试应用 | tests/apps/* + tests/e2e/* | demo · api-probe · mini · todo · wechat-demo · echarts · vant · weui | yes |
+| 01 · 测试应用 | tests/apps/* + tests/e2e/* | 全部 12 个测试应用 | yes |
 | 02 · 编译 | compileMiniProgram | manifest · templates · styles · service | |
 | 03 · 打包 | vite build | nextHost | |
 | 04 · 发布 | Vite publicDir | .cache/site-public/devtool → dist/devtool | |
@@ -48,7 +50,7 @@ iframe 里的面板通过 devtool 应用自己的 `DevtoolRuntimeClient`（`apps
 :::::split
 ::::stack
 :::card{tag="脚本" title="scripts/build/build-site-devtool.mjs"}
-扫描测试应用、编译全部应用、写入 `apps.json`、调用 Vite 生产构建，最后把产物复制到 Vite 的 public 目录。默认发布 `tests/apps` 下的全部应用；需要更小的产物时，可以用 `TINY_SITE_DEVTOOL_APPS` 只取一部分。
+扫描测试应用、编译全部应用、写入 `apps.json`、调用 Vite 生产构建，最后把产物复制到 Vite 的 public 目录。默认发布仓库里的全部测试应用（`tests/apps` 与 `tests/e2e`）；需要更小的产物时，可以用 `TINY_SITE_DEVTOOL_APPS` 只取一部分。
 :::
 
 :::card{tag="Vite" title="publicDir 指向 .cache"}
@@ -57,7 +59,7 @@ iframe 里的面板通过 devtool 应用自己的 `DevtoolRuntimeClient`（`apps
 ::::
 
 ```bash
-# 只重建内嵌调试器（默认全部 tests/apps）
+# 只重建内嵌调试器（默认全部测试应用）
 pnpm site:devtool
 
 # 本地预览：先打包调试器，再启动 Vite

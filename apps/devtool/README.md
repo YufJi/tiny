@@ -48,7 +48,7 @@ pnpm compile:devtool:all
 - `?single=1`：自动打开应用列表中的第一个项目，并隐藏 App list、Close app 和返回应用列表的入口。
 - `?dev=1`：连接 `/__tiny_dev/events`；编译成功时刷新当前应用的调试会话，编译失败时在页面底部显示构建错误浮层。
 
-应用清单由 `scripts/lib/devtool-apps.mjs` 扫描 `tests/apps` 生成到
+应用清单由 `scripts/lib/devtool-apps.mjs` 扫描 `tests/apps` 与 `tests/e2e` 生成到
 `static/runtime/apps.json`；目录名就是 `app` 参数。每个应用的首个页面来自其 `app.json`
 的 `pages[0]`。
 
@@ -172,7 +172,7 @@ TINY_DEVTOOL_OUT_DIR=/path/to/dist \
 pnpm --filter devtool build
 ```
 
-website 的接入由 `pnpm site:devtool` 完成：它编译 `tests/apps` 下全部 fixture
+website 的接入由 `pnpm site:devtool` 完成：它编译 `tests/apps` 与 `tests/e2e` 下全部 fixture
 （可用 `TINY_SITE_DEVTOOL_APPS=demo,mini` 取子集）、生成 `apps.json`、调用上面的
 生产构建，并把结果复制到 Vite 的 public 目录
 `website/.cache/site-public/devtool`。Vite 构建后位于 `website/dist/devtool/`，
@@ -194,5 +194,5 @@ Vitest 覆盖 Elements 的组件级投影：页面根节点保留、宿主 DOM �
 
 调试器流程已包含在 `pnpm accept:glass-easel`：默认列表页、点击启动、状态投影、首屏 render 帧、
 Lifecycle 时间线、导航后旧页面 iframe 仍保留 DOM、返回后只留下首页 iframe、mini tabBar 的
-图标/选中态与 `switchTab` 缓存、依次预览每个 `tests/apps` 测试应用、最近 3 个保活与 LRU 淘汰、
+图标/选中态与 `switchTab` 缓存、依次预览每个测试应用（`tests/apps` 与 `tests/e2e`）、最近 3 个保活与 LRU 淘汰、
 圆圈回列表、深链启动、`maxPageStack` 限制、Reload/关闭应用、控制台零报错。

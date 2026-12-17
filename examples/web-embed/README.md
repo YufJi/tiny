@@ -3,6 +3,9 @@
 一个最小但完整的接入：`miniprogram/` 是源小程序，`@tiny/cli` 负责编译，
 `src/main.ts` 用 `@tiny/web-sdk` 把它挂进一个 375×667 的容器。
 
+这个示例演示的是**运行时嵌入**，不是开发调试器。本地开发项目请用 `tiny dev <project>`，
+它会启动随 CLI 分发的完整 devtool；SDK 接入方式仍以这里的公开 API 为准。
+
 ## 在仓库里运行
 
 ```bash
@@ -46,6 +49,8 @@ const program = await mountTinyProgram({
 - 产物目录里的 `.js` 和 `.css` 要按原始静态文件返回，不能经过会改写模块的开发服务器；
 - SDK 的 service 线程通过同源同步通道读取系统信息和存储，因此线程文档需要同源；
   当前默认线程文档是 blob HTML，运行环境需要允许内联脚本和 WebAssembly。
+- 需要严格 CSP 时，可把 `@tiny/web-sdk/dist/threads` 下的静态同源线程文档部署到站点，
+  并在挂载时传入 `threads: { baseUrl }`；细节见 [SDK README](../../sdks/web/README.md)。
 
 这个示例在工作区中通过 pnpm 链接到本仓库的 `@tiny/web-sdk`，代码使用的就是包对外的公开
 API；把包分发到外部项目后，依赖声明仍是 `@tiny/web-sdk` 和 `@tiny/cli`，不需要本仓库的

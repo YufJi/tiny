@@ -105,7 +105,7 @@ Bridge 测试会真的建立两条内存连接并完成握手；runtime 测试�
 iOS 宿主不进入 `pnpm accept:glass-easel`，因为它依赖已安装的 iOS Simulator runtime；构建、模拟器和真机链路有独立命令：
 
 ```bash
-pnpm ios:assets       # 构建 @tiny/host-ios + 编译 tests/apps 全部 fixture
+pnpm ios:assets       # 构建 @tiny/host-ios + 编译全部 fixture
 pnpm ios:tinykit:test # 运行 TinyKit SwiftPM 资源/FFI/模型测试
 pnpm ios:sim          # 构建 TinyHost.app，逐个 fixture 在模拟器里 smoke
 pnpm ios:device       # 构建/签名/安装到已连接的物理 iPhone
@@ -142,7 +142,7 @@ SwiftPM 测试验证资源打包、HostCore 二进制加载和注册表模型解
 :::card{tag="apps/devtool" tone="violet" title="带界面的多应用调试器"}
 - React 面板和 rematch/Redux 状态投影
 - 每页独立 render root 和生命周期时间线
-- 扫描 tests/apps/*，全部测试应用都可以切换
+- 扫描 `tests/apps/*` 与 `tests/e2e/*`，全部测试应用都可以切换
 - 页面栈、诊断、元素树和生命周期时间线
 - Navigate / Back / SwitchTab / Reload / Close app
 - 通过 `DevtoolRuntimeClient` 控制
@@ -243,7 +243,8 @@ pnpm check:fixture-platform
 
 # 本地宿主和调试器
 pnpm dev:glass-easel      # :5173
-pnpm dev:devtool          # :8080，预览全部 tests/apps
+pnpm dev:devtool          # :8080，预览全部测试应用
+node tools/cli/bin/tiny.js dev <project>  # :5189，完整调试器的单项目模式（随 CLI 分发）
 
 # 网站（包含内嵌调试器）和产物检查
 pnpm site:build

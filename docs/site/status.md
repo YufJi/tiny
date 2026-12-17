@@ -114,7 +114,7 @@ HostCore 的 `close` 会销毁页面 surface 并关闭 Bridge，但不会补发�
 :::
 
 :::card{tag="更新" tone="warn" title="没有热更新"}
-产物变化后必须重启或 reload，协议里没有 artifact reload。devtool 的 Reload 会重建整个 SDK 会话。
+产物变化后仍需重组会话，没有 HMR，协议里也没有 artifact reload。devtool 的 Reload 会重建整个 SDK 会话；`tiny dev` 在重建成功后通过 SSE 自动触发这次会话刷新。
 :::
 
 :::card{tag="加载" tone="warn" title="没有子包预下载策略"}

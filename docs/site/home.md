@@ -115,7 +115,7 @@ Bridge 定义消息信封、帧、调用与回复、事件批处理、超时和 
 
 ## 在浏览器里试用调试器 {kicker="在线调试器"}
 
-不用克隆仓库。页面里嵌的是 devtool 的生产构建，加载 tests/apps 下真实编译产物，Console 和 Elements 都来自当前会话。
+不用克隆仓库。页面里嵌的是 devtool 的生产构建，加载 `tests/apps` 与 `tests/e2e` 下真实编译产物，Console 和 Elements 都来自当前会话。
 
 ::::split
 :::card{tag="在线" title="Tiny Runtime Debugger"}
@@ -125,7 +125,7 @@ Bridge 定义消息信封、帧、调用与回复、事件批处理、超时和 
 :::
 
 :::card{tag="构建时生成" title="跟站点一起发布"}
-构建站点时会先编译 tests/apps 下的全部 fixture，再打包 devtool。Vite 把产物复制到 `dist/devtool/`，页面通过同源 iframe 嵌入。
+构建站点时会先编译 `tests/apps` 与 `tests/e2e` 下的全部 fixture，再打包 devtool。Vite 把产物复制到 `dist/devtool/`，页面通过同源 iframe 嵌入。
 
 [查看接入方式 →](#/debugger)
 :::
@@ -236,7 +236,7 @@ pnpm accept:glass-easel
 # 测试宿主（demo -> tests/host/generated/apps/demo）
 pnpm dev:glass-easel
 
-# 调试器（自动预览全部 tests/apps）
+# 调试器（自动预览全部测试应用）
 pnpm dev:devtool
 
 # 站点（先打包内嵌 devtool，再构建网站）

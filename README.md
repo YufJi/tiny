@@ -125,10 +125,14 @@ pnpm accept:glass-easel      # 构建 + 单测 + 六段并行浏览器验收
 ```bash
 pnpm dev:glass-easel         # 编译 tests/e2e/demo 并启动测试宿主：http://localhost:5173
 pnpm dev:devtool             # 调试器：http://localhost:8080（可切换两个根目录的全部 fixture）
+node tools/cli/bin/tiny.js dev tests/e2e/demo  # 完整 devtool 单项目模式：http://localhost:5189
 ```
 
-调试器会扫描 `tests/apps/*` 与 `tests/e2e/*`（`demo` 除外）并为每个应用生成产物与 watcher；顶部下拉框可预览全部测试应用，
-也支持 `http://localhost:8080/?app=wechat-demo` 这样的深链。
+`tiny dev <project>` 编译项目并启动随 `@tiny/cli` 分发的完整 Tiny devtool，自动打开当前
+项目的单项目调试会话；保存后自动重建并刷新当前调试会话。
+
+调试器会扫描 `tests/apps/*` 与 `tests/e2e/*` 的全部测试应用并为每个应用生成产物与 watcher；
+可以通过 App list 打开应用，也支持 `http://localhost:8080/?app=wechat-demo` 这样的深链。
 
 ### 嵌入 Web 页面（SDK）
 
@@ -151,10 +155,8 @@ await program.navigateTo('/pages/detail/detail?id=1')
 
 `source` 指向 `tiny build` 的产物目录。默认提供 storage/network/文件系统/媒体/toast/modal 等 Web 宿主 API，`api.handlers` 可按 handler key 覆盖，`program.capabilities.apis` 可查询当前宿主实际支持的能力。SDK 自带 service/render 线程文档与 wasm，宿主页不需要另写 `service.html` / `render.html`；严格 CSP 页面可传 `threads: { baseUrl }` 改用 SDK 构建输出的静态同源线程文档。细节见 [sdks/web/README.md](sdks/web/README.md)。
 
-完整示例在 [examples/web-embed](examples/web-embed)：仓库内运行 `pnpm example:web`（`:5188`）。
+最小运行时嵌入示例在 [examples/web-embed](examples/web-embed)：仓库内运行 `pnpm example:web`（`:5188`）。
 公共包的本地 tarball 打包与分发范围见 [docs/packaging.md](docs/packaging.md)；仓库不发布公共 npm。
-本地开发可以直接用 `tiny dev <project>`：它编译项目、在 `:5189` 启动完整的 Tiny
-devtool，并自动打开当前项目的单项目调试会话；保存后自动重建并刷新当前调试会话。
 
 ### 嵌入 iOS App（TinyKit）
 

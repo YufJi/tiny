@@ -21,7 +21,8 @@ const aliases = [
 }))
 
 /**
- * Standalone browser build used by `tiny dev` (and usable from a static host).
+ * Standalone browser build for static hosts without a bundler, plus the
+ * strict-CSP browser smoke.
  *
  * Unlike the package build, this bundle includes every runtime dependency and
  * is referenced with a plain <script type="module">, so the embedding page

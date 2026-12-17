@@ -7,7 +7,8 @@ HostCore wasm、组装宿主 API、加载 manifest 与资源；接入方只提�
 分发见仓库的 `docs/packaging.md`。
 
 包还提供一个把全部依赖打包进单文件的 ESM 入口 `@tiny/web-sdk/browser`，
-用于 `tiny dev` 生成的预览页或直接以 `<script type="module">` 引用的静态页面。
+供直接以 `<script type="module">` 引用的静态页面或无需再打包 SDK 的宿主使用。
+本地开发请使用 `tiny dev`，它启动的是随 CLI 分发的完整 devtool。
 
 ## 使用
 
@@ -54,8 +55,8 @@ await mountTinyProgram({
 静态文档通过 URL fragment（`#tiny-thread-config=<base64url>`）接收线程配置，不再需要
 内联配置脚本。宿主 CSP 可保持 `script-src 'self'`（WebAssembly 仍需
 `'wasm-unsafe-eval'`）、`frame-src 'self'`；线程内的动态样式仍需要
-`style-src 'unsafe-inline'`。线程文档必须和宿主页同源。`tiny dev` 预览默认使用
-这种静态线程模式。
+`style-src 'unsafe-inline'`。线程文档必须和宿主页同源。静态线程模式由
+`pnpm sdk:web:check` 在严格 CSP 下验证。
 
 ## API
 
@@ -181,7 +182,7 @@ const program = await mountTinyProgram({
 
 ```bash
 pnpm sdk:web:check    # 严格 CSP 下的 browser.js + 静态线程浏览器 smoke
-pnpm tiny:dev:check   # tiny dev 预览、修改 WXML 后重建和 reload 的浏览器 smoke
+pnpm tiny:dev:check   # tiny dev 完整调试器、构建错误和会话刷新的浏览器 smoke
 ```
 
 `sdk:web:check` 支持 `--browser chromium|firefox|webkit`；CI 在 Linux 上运行这三个

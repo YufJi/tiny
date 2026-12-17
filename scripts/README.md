@@ -26,11 +26,12 @@
 | 浏览器 smoke | `pnpm sdk:web:check`、`pnpm tiny:dev:check` |
 | 静态检查 | `pnpm check:fixture-platform`、`pnpm check:gallery`、`pnpm check:runtime-purity`、`pnpm check:runtime-layers`、`pnpm api:coverage` |
 | 微信对拍与探针 | `pnpm parity:probe`、`pnpm parity:wechat:trace`、`pnpm parity:wechat:oracle`、`pnpm parity:wechat:compare`、`pnpm parity:wechat:button` |
-| 开发预览 | `pnpm dev:glass-easel`、`pnpm dev:devtool`、`pnpm dev:wechat-demo`、`pnpm example:web` |
+| 开发调试 | `pnpm dev:glass-easel`、`pnpm dev:devtool`、`pnpm dev:wechat-demo` |
 | CLI 调试器 | `node tools/cli/bin/tiny.js dev <project>` |
+| SDK 嵌入示例 | `pnpm example:web` |
 | 页面编译 | `pnpm compile:glass-easel`、`pnpm compile:devtool`、`pnpm compile:wechat-demo`、`pnpm compile:wechat-parity` |
 | 站点 | `pnpm site:dev`、`pnpm site:devtool`、`pnpm site:build`、`pnpm site:check`、`pnpm site:preview` |
-| 构建辅助 | `pnpm build:devtool-ui`（把 devtool 单文件界面嵌入 CLI 包） |
+| 构建辅助 | `pnpm build:devtool-ui`（把完整 devtool 界面嵌入 CLI 包） |
 | iOS | `pnpm ios:assets`、`pnpm ios:sim`、`pnpm ios:device`、`pnpm ios:tinykit:test` 等 |
 | 发布 | `pnpm release:pack`、`pnpm release:tinykit` |
 

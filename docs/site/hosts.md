@@ -355,7 +355,7 @@ React/Redux 不直接发送协议消息，只调用 devtool 应用自己的 `Dev
 :::
 
 :::card{title="多应用和生命周期" tone="violet"}
-脚本会扫描 `tests/apps/*`，把产物放到 `./runtime/apps/<app>/generated`，并生成 `apps.json`。应用列表页按需启动应用，最多保活最近 3 个；每个应用有自己的 client、页面栈和 render 帧。
+脚本会扫描 `tests/apps/*` 与 `tests/e2e/*`，把产物放到 `./runtime/apps/<app>/generated`，并生成 `apps.json`。应用列表页按需启动应用，最多保活最近 3 个；每个应用有自己的 client、页面栈和 render 帧。
 
 在线版本是同一份构建：[#/debugger](#/debugger) 通过同源 iframe 嵌入。
 :::
