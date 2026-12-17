@@ -2816,22 +2816,31 @@ export async function runDevtoolAcceptance({ baseUrl, browser }) {
       await waitForStatus('running')
     }
     const surfaceSelector = (appId) => `.td-app-surface[data-app-id="${appId}"]`
-    const activeRenderFrame = (appId, pageId) => page.frames().find(
-      (frame) => frame.url().includes('render.html')
-        && frame.url().includes(`app=${appId}`)
-        && frame.url().includes(`pageId=${pageId}`),
-    )
+    const activeRenderFrame = async (appId, pageId) => {
+      const iframe = await page.$(
+        `${surfaceSelector(appId)} iframe[data-page-id="${pageId}"][data-state="active"]`,
+      )
+      if (!iframe) return undefined
+      return await iframe.contentFrame().catch(() => null) ?? undefined
+    }
     const waitForActiveRenderFrame = async (appId, pageId) => {
       await page.waitForSelector(
         `.td-app-surface[data-app-id="${appId}"] iframe[data-page-id="${pageId}"][data-state="active"]`,
         { timeout: STEP_TIMEOUT },
       )
       for (let attempt = 0; attempt < 100; attempt += 1) {
-        const frame = activeRenderFrame(appId, pageId)
+        const frame = await activeRenderFrame(appId, pageId)
         if (frame) return frame
         await page.waitForTimeout(50)
       }
       return undefined
+    }
+    const debugServiceFrame = async (appId) => {
+      const iframe = await page.waitForSelector(
+        `${surfaceSelector(appId)} iframe.tiny-runtime-service-frame`,
+        { state: 'attached', timeout: STEP_TIMEOUT },
+      )
+      return iframe.contentFrame()
     }
     const waitForSession = async (appId, present = true) => {
       await page.waitForFunction(
@@ -2974,9 +2983,7 @@ export async function runDevtoolAcceptance({ baseUrl, browser }) {
 
     await step('apply navigation bar runtime mutations', async () => {
       currentStep = 'apply navigation bar runtime mutations'
-      const service = page.frames().find((frame) => (
-        frame.url().includes('service.html') && frame.url().includes(`app=${primary.id}`)
-      ))
+      const service = await debugServiceFrame(primary.id)
       assert.ok(service, 'service frame is missing')
       await service.evaluate(() => {
         wx.setNavigationBarTitle({ title: 'Runtime title' })
@@ -3019,9 +3026,7 @@ export async function runDevtoolAcceptance({ baseUrl, browser }) {
 
     await step('honor showShareMenu and hideShareMenu in the chrome menu', async () => {
       currentStep = 'honor showShareMenu and hideShareMenu in the chrome menu'
-      const service = page.frames().find((frame) => (
-        frame.url().includes('service.html') && frame.url().includes(`app=${primary.id}`)
-      ))
+      const service = await debugServiceFrame(primary.id)
       assert.ok(service, 'service frame is missing')
       await service.evaluate(() => wx.hideShareMenu())
       await page.getByRole('button', { name: 'Host controls' }).click()
@@ -3043,9 +3048,7 @@ export async function runDevtoolAcceptance({ baseUrl, browser }) {
 
     await step('show and hide the pull-down refresh indicator', async () => {
       currentStep = 'show and hide the pull-down refresh indicator'
-      const service = page.frames().find((frame) => (
-        frame.url().includes('service.html') && frame.url().includes(`app=${primary.id}`)
-      ))
+      const service = await debugServiceFrame(primary.id)
       assert.ok(service, 'service frame is missing')
       await service.evaluate(() => wx.startPullDownRefresh())
       await page.waitForSelector('.td-pull-refresh', { state: 'visible', timeout: STEP_TIMEOUT })
@@ -3092,19 +3095,16 @@ export async function runDevtoolAcceptance({ baseUrl, browser }) {
       const large = await page.evaluate(() => {
         const screen = document.querySelector('.td-screen')
         const frame = document.querySelector('.td-device')
-        const iframe = document.querySelector('.td-screen-surface iframe[data-state="active"]')
         return {
           screenWidth: screen?.offsetWidth,
           screenHeight: screen?.offsetHeight,
           cutout: frame?.className,
-          src: iframe?.src ?? '',
           url: window.location.href,
         }
       })
       assert.equal(large.screenWidth, 430)
       assert.equal(large.screenHeight, 932)
       assert.ok(large.cutout?.includes('td-device--island'))
-      assert.ok(large.src.includes('device=iphone-14-pro-max'))
       assert.ok(large.url.includes('device=iphone-14-pro-max'))
       const largeFrame = await waitForActiveRenderFrame(primary.id, (await state()).pageStack.at(-1))
       assert.ok(largeFrame, 'switching device did not recreate the render frame')
@@ -3161,30 +3161,17 @@ export async function runDevtoolAcceptance({ baseUrl, browser }) {
       const landscape = await page.evaluate(() => {
         const screen = document.querySelector('.td-screen')
         const frame = document.querySelector('.td-device')
-        const iframe = document.querySelector('.td-screen-surface iframe[data-state="active"]')
         return {
           screenWidth: screen?.offsetWidth,
           screenHeight: screen?.offsetHeight,
           className: frame?.className,
-          src: iframe?.src ?? '',
         }
       })
       assert.equal(landscape.screenWidth, 812)
       assert.equal(landscape.screenHeight, 375)
       assert.ok(landscape.className?.includes('td-device--landscape'))
-      assert.ok(landscape.src.includes('orientation=landscape'))
       const landscapePageId = (await state()).pageStack.at(-1)
-      let landscapeFrame
-      for (let attempt = 0; attempt < 100; attempt += 1) {
-        landscapeFrame = page.frames().find((frame) => (
-          frame.url().includes('render.html')
-          && frame.url().includes(`app=${primary.id}`)
-          && frame.url().includes(`pageId=${landscapePageId}`)
-          && frame.url().includes('orientation=landscape')
-        ))
-        if (landscapeFrame) break
-        await page.waitForTimeout(50)
-      }
+      const landscapeFrame = await waitForActiveRenderFrame(primary.id, landscapePageId)
       assert.ok(landscapeFrame, 'rotation did not recreate the render frame')
       assert.ok(
         (await landscapeFrame.locator('#app').innerText()).includes(expectedText[primary.id]),
@@ -3257,9 +3244,7 @@ export async function runDevtoolAcceptance({ baseUrl, browser }) {
         currentStep = 'dispatch keyboard height changes without fake keyboard chrome'
         const keyboardFrame = await waitForActiveRenderFrame(primary.id, 'page-2')
         assert.ok(keyboardFrame, 'add-todo render frame is missing')
-        const service = page.frames().find((frame) => (
-          frame.url().includes('service.html') && frame.url().includes(`app=${primary.id}`)
-        ))
+        const service = await debugServiceFrame(primary.id)
         assert.ok(service, 'service frame is missing')
         await service.evaluate(() => {
           globalThis.__tinyKeyboardHeights = []
@@ -3390,7 +3375,7 @@ export async function runDevtoolAcceptance({ baseUrl, browser }) {
         await page.locator(`${primarySurface} iframe[data-page-id="page-1"]`).getAttribute('data-state'),
         'active',
       )
-      const restoredFrame = activeRenderFrame(primary.id, 'page-1')
+      const restoredFrame = await activeRenderFrame(primary.id, 'page-1')
       assert.ok(restoredFrame, 'restored page render frame was not found')
       const checkedLabels = 'tiny-label[class*="--todo-item"][class*="--checked"]'
       assert.equal(await restoredFrame.locator(checkedLabels).count(), 2, 'restored page lost its initial state')
@@ -3444,7 +3429,7 @@ export async function runDevtoolAcceptance({ baseUrl, browser }) {
 
         const surface = surfaceSelector(fixture.id)
         const currentPageId = preview.pageStack.at(-1)
-        const renderFrame = activeRenderFrame(fixture.id, currentPageId)
+        const renderFrame = await activeRenderFrame(fixture.id, currentPageId)
         assert.ok(renderFrame, `${fixture.id} did not create a render thread iframe`)
         assert.ok(
           await page.locator(`${surface} iframe[data-page-id]`).count()
@@ -3556,9 +3541,7 @@ export async function runDevtoolAcceptance({ baseUrl, browser }) {
           assert.ok(barFrame, 'echarts bar page did not create a render frame')
           await barFrame.waitForSelector('canvas', { timeout: STEP_TIMEOUT })
 
-          const serviceFrame = page.frames().find((frame) => (
-            frame.url().includes('service.html') && frame.url().includes(`app=${fixture.id}`)
-          ))
+          const serviceFrame = await debugServiceFrame(fixture.id)
           assert.ok(serviceFrame, 'echarts service frame is missing')
           const legendSelected = () => serviceFrame.evaluate(() => {
             const pages = globalThis.getCurrentPages?.() ?? []

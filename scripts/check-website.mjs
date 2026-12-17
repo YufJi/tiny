@@ -158,7 +158,7 @@ if (fs.existsSync(path.join(rootDir, 'sitemap.xml'))) {
   }
 }
 
-for (const file of ['devtool/index.html', 'devtool/service.html', 'devtool/render.html']) {
+for (const file of ['devtool/index.html']) {
   const html = checkRelativeHtml(file)
   if (html && !/name="robots" content="noindex"/.test(html)) {
     problems.push(`${file} is not marked noindex`)
@@ -186,7 +186,7 @@ if (fs.existsSync(devtoolDistDir)) {
     }
   }
 }
-for (const file of ['devtool/nextHost.js', 'devtool/nextService.js', 'devtool/nextRender.js']) {
+for (const file of ['devtool/nextHost.js']) {
   if (!fs.existsSync(path.join(rootDir, file))) problems.push(`missing ${file}`)
 }
 

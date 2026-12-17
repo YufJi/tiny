@@ -3,7 +3,7 @@ title: '不用安装，'
 highlight: '在浏览器里调试真实运行时'
 eyebrow: '在线调试器'
 lede: >-
-  这是 apps/devtool 的生产构建，会随网站一起发布。它通过 @tiny/host-web 启动 service 逻辑树和每页 render 树，加载 tests/apps 里的真实编译产物，并提供应用列表、设备框、宿主导航、页面导航、生命周期控制、Console 和 Elements。
+  这是 apps/devtool 的生产构建，会随网站一起发布。它通过 `@tiny/web-sdk`（内嵌 `@tiny/host-web`）启动 service 逻辑树和每页 render 树，加载 tests/apps 里的真实编译产物，并提供应用列表、设备框、宿主导航、页面导航、生命周期控制、Console 和 Elements。
 stats:
   - ['7', '测试应用']
   - ['1', 'service iframe']
@@ -28,7 +28,7 @@ order: 7
 :::
 
 :::callout{title="这里跑的是真实运行时"}
-iframe 里的面板通过 devtool 应用自己的 `DevtoolRuntimeClient`（`apps/devtool/src/runtimeClient.ts`）驱动 `@tiny/host-web`，启动 service 和 render 线程，读取 `runtime/apps/<app>/generated` 下的 manifest、templates、styles 和 service.js。Console 里的诊断、Elements 里的元素树、Lifecycle 里的时间线，都来自当前这次会话。
+iframe 里的面板通过 devtool 应用自己的 `DevtoolRuntimeClient`（`apps/devtool/src/runtimeClient.ts`）调用 `@tiny/web-sdk` 的 `mountTinyProgram`。SDK 读取 `runtime/apps/<app>/generated` 下的 manifest、templates、styles 和 service.js，并启动内嵌的 service/render 线程；调试器只提供导航/页面类 API 覆盖和状态投影。Console 里的诊断、Elements 里的元素树、Lifecycle 里的时间线，都来自当前这次会话。
 :::
 
 ## 调试器是网站构建的一部分 {#pipeline kicker="构建流程"}
@@ -40,7 +40,7 @@ iframe 里的面板通过 devtool 应用自己的 `DevtoolRuntimeClient`（`apps
 | --- | --- | --- | --- |
 | 01 · 测试应用 | tests/apps/* + tests/e2e/* | demo · api-probe · mini · todo · wechat-demo · echarts · vant · weui | yes |
 | 02 · 编译 | compileMiniProgram | manifest · templates · styles · service | |
-| 03 · 打包 | vite build | nextHost · nextService · nextRender | |
+| 03 · 打包 | vite build | nextHost | |
 | 04 · 发布 | Vite publicDir | .cache/site-public/devtool → dist/devtool | |
 | 05 · 嵌入 | 网站 iframe | ./devtool/index.html · 同源静态资源 | yes |
 :::
@@ -73,7 +73,7 @@ TINY_SITE_DEVTOOL_APPS=demo,mini pnpm site:build
 
 ## 面板只是 DevtoolRuntimeClient 的界面 {#host kicker="调试器宿主"}
 
-React 不直接发送协议消息。它订阅 `DevtoolRuntimeClient` 投影出来的状态，再把用户操作变成 client 方法；client 自己只调用 `@tiny/host-web` 的宿主能力。
+React 不直接发送协议消息。它订阅 `DevtoolRuntimeClient` 投影出来的状态，再把用户操作变成 client 方法；client 通过 `@tiny/web-sdk` 启动和驱动宿主，不再自己拼接线程入口。
 
 :::::split
 ::::stack
@@ -101,9 +101,8 @@ Console 显示结构化诊断（最多保留 500 条），Elements 显示 `runti
 
 | 层 | 实现 | 职责 |
 | --- | --- | --- |
-| `DevtoolRuntimeClient` | `apps/devtool/src/runtimeClient.ts` | 创建线程、bootstrap、导航/前后台/Reload/Close、页面状态快照/恢复、inspectTree，并维护页面栈和生命周期 |
-| `runtimeService.js` | service 线程入口 | 读取 `?app=`，加载 manifest、templates、styles 和 service.js，创建逻辑树 |
-| `runtimeRender.js` | render 线程入口 | 调用 `bootRenderEntry`，由它安装 canvas responder、内置样式并创建 Web 渲染树和内置组件 |
+| `DevtoolRuntimeClient` | `apps/devtool/src/runtimeClient.ts` | 通过 `mountTinyProgram` 启动/重建会话，处理导航/前后台/Reload/Close、页面状态快照/恢复、inspectTree，并维护页面栈和生命周期 |
+| `@tiny/web-sdk` | `sdks/web` | 内嵌 service/render 线程、产物加载、默认 Web 宿主 API、页面渲染帧和 HostCore 会话 |
 | `RuntimePanel` | React/Redux | 应用列表、会话管理、首屏选择、状态订阅和面板组合 |
 | `PreviewStage` | React | 设备框、宿主导航/tabBar、前后台遮罩、加载和错误状态 |
 
@@ -114,12 +113,11 @@ Console 显示结构化诊断（最多保留 500 条），Elements 显示 `runti
 | 资源 | 解析方式 | 为什么这样处理 |
 | --- | --- | --- |
 | `runtime/apps.json` | 相对面板文档 fetch | GitHub Pages 会在路径前加 /tiny/ |
-| `runtime/apps/<app>/generated` | `new URL(..., location.href)` | 线程 iframe 的文档目录不同，绝对路径会指到站点根 |
-| `service.html` / `render.html` | 相对面板文档拼接 | 同一份构建要同时服务 / 和 /devtool/ |
+| `runtime/apps/<app>/generated` | `new URL(..., location.href)` 后交给 SDK | GitHub Pages 会在路径前加 /tiny/；SDK 线程通过注入的 baseUrl 读取 |
 | `nextHost.js` / CSS | `Vite base: "./"` | 生产产物必须可搬运；dev server 仍使用 "/" |
 
 :::callout{title="iframe 必须同源"}
-网站通过 `<iframe src="./devtool/index.html">` 嵌入调试器。面板和线程页必须同源，才能用 `fetch` 读取生成产物，并用 `postMessage` 转移 MessagePort。因此不要给 iframe 加 sandbox，也不要把调试器拆到独立域名。
+网站通过 `<iframe src="./devtool/index.html">` 嵌入调试器。面板和它创建的 blob 线程文档必须同源，才能用 `fetch` 读取生成产物，并用 `postMessage` 转移 MessagePort。因此不要给面板 iframe 加 sandbox，也不要把调试器拆到独立域名。
 :::
 
 ## 在线版本也有边界 {#limits kicker="限制"}

@@ -3,34 +3,21 @@
  *
  * This is app-level policy: how much history the panel keeps, how a runtime
  * state snapshot becomes the panel's view model, and when a launch counts as
- * inspectable. The platform glue it drives (iframes, message ports, canvas
- * handoff, HostCore commands) lives in `@tiny/host-web`.
+ * inspectable. It drives the platform glue through `@tiny/web-sdk`; the
+ * iframe/message-port/HostCore layer itself lives in `@tiny/host-web`.
  */
 import type { RuntimeDiagnostic, RuntimePageState, RuntimeTabBarState } from '@tiny/runtime'
 import type { InspectNode } from '@tiny/runtime'
-import type { RuntimeManifest } from '@tiny/runtime'
 import type { StorageValues, SystemInfo } from '@tiny/api'
-import { HOST_CORE_API_KEYS, WasmBrowserHost, type WasmHostCoreFactory } from '@tiny/host-web'
+import {
+  mountTinyProgram,
+  type TinyProgram,
+  type TinyWebMenuButtonRect,
+} from '@tiny/web-sdk'
 import { createDevtoolApiHost } from './host-api'
 import { projectComponentTree } from './componentTree'
 import { pollHostPicker, showHostPicker, updateHostPicker } from './hostPicker'
 import { launchExitState } from './pageStackState'
-import type { PreviewRect } from '@tiny/devtool-simulator'
-
-/** Advertise the `api` handler keys this host can honour; the service turns the
- * list into per-host `canIUse` answers. */
-function withApiCapabilities(
-  serviceUrl: string,
-  apiHost: { apiHandlers: Record<string, unknown>; syncApiHandlers: Record<string, unknown> },
-): string {
-  const keys = [
-    ...Object.keys(apiHost.apiHandlers),
-    ...Object.keys(apiHost.syncApiHandlers),
-    ...HOST_CORE_API_KEYS,
-  ]
-  const separator = serviceUrl.includes('?') ? '&' : '?'
-  return `${serviceUrl}${separator}apiCapabilities=${encodeURIComponent(keys.join(','))}`
-}
 
 export type DevtoolRuntimeStatus = 'idle' | 'connecting' | 'running' | 'terminated' | 'error'
 
@@ -95,15 +82,12 @@ export type DevtoolPageStateSnapshot = {
 }
 
 export type DevtoolRuntimeOptions = {
-  manifest: RuntimeManifest
   appId?: string
-  serviceUrl: string
-  /** Generated asset root for worker scripts (falls back to the service URL). */
-  generatedBase?: string
-  renderUrl: string
+  /** Artifact directory URL (the directory containing manifest.json). */
+  generatedBase: string
   initialPath: string
   systemInfo?: Partial<SystemInfo>
-  menuButton?: PreviewRect
+  menuButton?: TinyWebMenuButtonRect
   storage?: StorageValues
   container?: HTMLElement
   diagnosticLimit?: number
@@ -112,8 +96,6 @@ export type DevtoolRuntimeOptions = {
   maxPageStack?: number
   /** Exit state loaded before the launch page's onLoad. */
   initialExitState?: unknown
-  /** Rust HostCore factory; the devtool loads the generated wasm module once. */
-  wasmCoreFactory: WasmHostCoreFactory
   /**
    * App-level host capabilities requested by render built-ins. Returning
    * `undefined` leaves the request to the debugger's own handlers.
@@ -136,7 +118,7 @@ export class DevtoolRuntimeClient {
   private readonly listeners = new Set<DevtoolRuntimeListener>()
   private readonly navigationOverrides = new Map<string, DevtoolNavigationState>()
   private refreshTimer: ReturnType<typeof setTimeout> | undefined
-  private wasmHost: WasmBrowserHost | null = null
+  private program: TinyProgram | null = null
   private container: HTMLElement | null = null
   private ownsContainer = false
   private launchPath: string
@@ -195,48 +177,61 @@ export class DevtoolRuntimeClient {
       this.ownsContainer = true
     }
     this.container = container
-    const storage = this.options.storage ?? {}
-    const getSystemInfo = (): SystemInfo => {
-      const facts = this.options.systemInfo ?? {}
-      const width = this.container?.clientWidth ?? 0
-      const height = this.container?.clientHeight ?? 0
-      return {
-        SDKVersion: '3.17.5',
-        ...facts,
-        pixelRatio: facts.pixelRatio
-          ?? (typeof window === 'undefined' ? 1 : window.devicePixelRatio),
-        windowWidth: width > 0 ? width : Number(facts.windowWidth ?? 0),
-        windowHeight: height > 0 ? height : Number(facts.windowHeight ?? 0),
-      }
+    const facts = (this.options.systemInfo ?? {}) as Partial<SystemInfo> & {
+      version?: string
+      host?: string
+      enableDebug?: boolean
+      theme?: 'light' | 'dark'
     }
+    const systemFacts = { ...facts } as Partial<SystemInfo> & Record<string, unknown>
+    // Keep window geometry live: the SDK reads the container box on every
+    // synchronous host call instead of freezing the launch-time height.
+    delete systemFacts.windowWidth
+    delete systemFacts.windowHeight
+    const safeArea = facts.safeArea
+    const safeAreaInset = safeArea
+      && facts.screenWidth !== undefined
+      && facts.screenHeight !== undefined
+      ? {
+          top: safeArea.top,
+          right: facts.screenWidth - safeArea.right,
+          bottom: facts.screenHeight - safeArea.bottom,
+          left: safeArea.left,
+        }
+      : undefined
+    const appBaseInfo = {
+      version: facts.version ?? '8.0.0',
+      host: facts.host ?? 'WeChat',
+      enableDebug: facts.enableDebug ?? false,
+      theme: facts.theme === 'dark' ? 'dark' as const : 'light' as const,
+    }
+    const apiOverrides = createDevtoolApiHost({
+      onNavigation: (action, params) => this.applyNavigation(action, params),
+      onShareMenu: (visible) => this.update({ shareMenuVisible: visible }),
+    })
     try {
-      let emitGlobalEvent: (name: string, payload?: unknown) => void = () => undefined
-      const apiHost = createDevtoolApiHost({
-        storage,
-        getSystemInfo,
-        getMenuButtonBoundingClientRect: () => this.options.menuButton,
-        onNavigation: (action, params) => this.applyNavigation(action, params),
-        onShareMenu: (visible) => this.update({ shareMenuVisible: visible }),
-        emitGlobalEvent: (name, payload) => emitGlobalEvent(name, payload),
-        resolveWorkerUrl: (workerPath) => {
-          const base = this.options.generatedBase
-            ?? this.options.serviceUrl.replace(/\/[^/]*$/, '')
-          return `${base}/${workerPath.split('/').map(encodeURIComponent).join('/')}`
-        },
-      })
-      this.wasmHost = new WasmBrowserHost({
-        appId: this.options.appId ?? 'devtool',
-        manifest: this.options.manifest,
-        serviceUrl: withApiCapabilities(this.options.serviceUrl, apiHost),
-        renderUrl: this.options.renderUrl,
-        initialPath: this.launchPath,
+      this.program = await mountTinyProgram({
         container,
-        maxPageStack: this.options.maxPageStack,
+        source: this.options.generatedBase,
+        appId: this.options.appId ?? 'devtool',
+        initialPath: this.launchPath,
         ...(this.launchExitState !== undefined
           ? { initialExitState: this.launchExitState }
           : {}),
-        apiHandlers: apiHost.apiHandlers,
-        syncApiHandlers: apiHost.syncApiHandlers,
+        ...(this.options.maxPageStack !== undefined
+          ? { maxPageStack: this.options.maxPageStack }
+          : {}),
+        storage: this.options.storage ?? {},
+        device: {
+          systemInfo: systemFacts,
+          appBaseInfo,
+          ...(safeAreaInset ? { safeAreaInset } : {}),
+          ...(this.options.menuButton ? { menuButton: this.options.menuButton } : {}),
+        },
+        api: {
+          handlers: apiOverrides.apiHandlers,
+          syncHandlers: apiOverrides.syncApiHandlers,
+        },
         onState: (state) => {
           if (state && typeof state === 'object') this.record(state as RuntimeDiagnostic)
         },
@@ -257,17 +252,15 @@ export class DevtoolRuntimeClient {
           }
           return Promise.reject(new Error(`unsupported host request: ${method}`))
         },
-      }, this.options.wasmCoreFactory)
-      emitGlobalEvent = (name, payload) => this.wasmHost?.emitGlobalEvent(name, payload)
-      await this.wasmHost.launch()
+      })
       // The service sends the post-ready tree snapshot asynchronously.
       await new Promise((resolve) => setTimeout(resolve, 300))
       this.update({ status: 'running' })
       await this.inspectTree()
     } catch (error) {
-      const failedWasmHost = this.wasmHost
-      this.wasmHost = null
-      failedWasmHost?.dispose()
+      const failedProgram = this.program
+      this.program = null
+      if (failedProgram) await failedProgram.destroy().catch(() => undefined)
       const message = error instanceof Error ? error.message : String(error)
       this.update({ status: 'error', error: message })
       throw error
@@ -275,12 +268,9 @@ export class DevtoolRuntimeClient {
   }
 
   async terminate(): Promise<void> {
-    const wasmHost = this.wasmHost
-    this.wasmHost = null
-    if (wasmHost) {
-      await wasmHost.command({ type: 'close' }).catch(() => undefined)
-      wasmHost.dispose()
-    }
+    const program = this.program
+    this.program = null
+    if (program) await program.destroy().catch(() => undefined)
     if (this.container && this.ownsContainer) {
       this.container.remove()
       this.container = null
@@ -305,61 +295,46 @@ export class DevtoolRuntimeClient {
   }
 
   async navigate(url: string): Promise<string | undefined> {
-    const result = await this.requireWasmHost().command({
-      type: 'navigateTo',
-      url,
-    }) as { pageId?: string } | undefined
-    await this.inspectTree(result?.pageId)
-    return result?.pageId
+    const pageId = await this.requireProgram().navigateTo(url)
+    await this.inspectTree(pageId)
+    return pageId
   }
 
   /** Capture page data and saved exit state before a debugger reload. */
   async snapshotPageState(): Promise<DevtoolPageStateSnapshot[]> {
-    const result = await this.requireWasmHost().command({
-      type: 'snapshotPageState',
-    })
-    return Array.isArray(result) ? result as DevtoolPageStateSnapshot[] : []
+    const snapshots = await this.requireProgram().snapshotPageState()
+    return snapshots as DevtoolPageStateSnapshot[]
   }
 
   /** Apply a page snapshot after its page has been recreated. */
   async restorePageState(snapshot: DevtoolPageStateSnapshot): Promise<void> {
-    await this.requireWasmHost().command({
-      type: 'restorePageState',
-      pageId: snapshot.pageId,
-      data: snapshot.data ?? {},
-      savedExitState: snapshot.savedExitState ?? null,
+    await this.requireProgram().restorePageState({
+      ...snapshot,
       exitState: launchExitState(snapshot) ?? null,
     })
   }
 
   async back(delta = 1): Promise<void> {
-    const result = await this.requireWasmHost().command({
-      type: 'navigateBack',
-      delta,
-    }) as { pageId?: string } | undefined
-    await this.inspectTree(result?.pageId)
+    const pageId = await this.requireProgram().navigateBack(delta)
+    await this.inspectTree(pageId)
   }
 
   /** Tap a native tab bar item; cached tab pages are shown without remounting. */
   async tapTab(index: number): Promise<void> {
     const item = this.state.tabBar?.items[index]
     if (!item) throw new Error(`tabBar item ${index} is not available`)
-    const result = await this.requireWasmHost().command({
-      type: 'switchTab',
-      url: item.pagePath,
-      index,
-    }) as { pageId?: string } | undefined
-    await this.inspectTree(result?.pageId)
+    const pageId = await this.requireProgram().switchTab(item.pagePath, index)
+    await this.inspectTree(pageId)
   }
 
-  async inspectTree(pageId: string | undefined = this.activePageId ?? this.wasmHost?.activePage): Promise<InspectNode | null> {
+  async inspectTree(pageId: string | undefined = this.activePageId ?? this.program?.activePage): Promise<InspectNode | null> {
     // Host inspection is page-scoped: no active page means there is nothing to
     // inspect yet (e.g. before the first page is ready).
     if (!pageId) {
       this.update({ tree: null })
       return null
     }
-    const tree = await this.requireWasmHost().inspectTree(pageId) as InspectNode | null
+    const tree = await this.requireProgram().inspectTree(pageId) as InspectNode | null
     // The host reports the live render DOM; the panel only wants the
     // mini-program component levels (see `componentTree.ts`).
     const componentTree = projectComponentTree(tree)
@@ -368,46 +343,42 @@ export class DevtoolRuntimeClient {
   }
 
   async foreground(): Promise<void> {
-    await this.requireWasmHost().command({ type: 'setPageVisible', visible: true })
+    await this.requireProgram().setPageVisible(true)
   }
 
   async background(): Promise<void> {
-    await this.requireWasmHost().command({ type: 'setPageVisible', visible: false })
+    await this.requireProgram().setPageVisible(false)
   }
 
   /** Invoke the active page's `onShareAppMessage` / timeline / favorites hook. */
   async share(type: 'appMessage' | 'timeline' | 'favorites' = 'appMessage'): Promise<unknown> {
-    return this.requireWasmHost().command({
-      type: 'share',
-      shareType: type,
-      from: 'menu',
-    })
+    return this.requireProgram().share(type)
   }
 
   /** Deliver a simulator host capability event to the active page. */
   sendHostEvent(name: string, payload?: unknown, pageId?: string): boolean {
-    return this.wasmHost?.sendHostEvent(name, payload, pageId ?? this.activePageId) ?? false
+    return this.program?.sendHostEvent(name, payload, pageId ?? this.activePageId) ?? false
   }
 
   /** Deliver a global `wx.onXXX` event into the service thread. */
   emitGlobalEvent(name: string, payload?: unknown): void {
-    this.wasmHost?.emitGlobalEvent(name, payload)
+    this.program?.emitGlobalEvent(name, payload)
   }
 
   /** Keep the configured system-info API and `onResize` in sync with host chrome. */
   async resize(width: number, height: number): Promise<void> {
-    await this.requireWasmHost().command({ type: 'resize', width, height })
+    await this.requireProgram().resize(width, height)
   }
 
   private get activePageId(): string | undefined {
     return this.state.pageStack.at(-1)
   }
 
-  private requireWasmHost(): WasmBrowserHost {
-    if (!this.wasmHost || this.state.status !== 'running') {
+  private requireProgram(): TinyProgram {
+    if (!this.program || this.state.status !== 'running') {
       throw new Error('runtime is not running')
     }
-    return this.wasmHost
+    return this.program
   }
 
   /**

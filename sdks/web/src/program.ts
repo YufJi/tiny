@@ -7,7 +7,7 @@ import type { TinyProgramCapabilities } from './capabilities'
 import { createTinyWebDevice } from './device'
 import { TinyWebSdkError, describeError } from './errors'
 import { createTinyWebHandlers } from './handlers'
-import type { TinyProgramOptions } from './types'
+import type { TinyPageStateSnapshot, TinyProgramOptions } from './types'
 import { createDefaultHostCoreFactory } from './wasm'
 import {
   THREAD_CONFIG_GLOBAL,
@@ -185,12 +185,53 @@ export class TinyProgram {
     return this.pageCommand({ type: 'reLaunch', url })
   }
 
-  async switchTab(url: string): Promise<string | undefined> {
-    return this.pageCommand({ type: 'switchTab', url })
+  async switchTab(url: string, index?: number): Promise<string | undefined> {
+    return this.pageCommand({
+      type: 'switchTab',
+      url,
+      ...(index === undefined ? {} : { index }),
+    })
   }
 
   async navigateBack(delta = 1): Promise<string | undefined> {
     return this.pageCommand({ type: 'navigateBack', delta })
+  }
+
+  /** Capture page data and saved exit state before a runtime reload. */
+  async snapshotPageState(): Promise<TinyPageStateSnapshot[]> {
+    const result = await this.command({ type: 'snapshotPageState' })
+    return Array.isArray(result) ? result as TinyPageStateSnapshot[] : []
+  }
+
+  /** Apply a page snapshot after its page has been recreated. */
+  async restorePageState(snapshot: TinyPageStateSnapshot): Promise<void> {
+    await this.command({
+      type: 'restorePageState',
+      pageId: snapshot.pageId,
+      data: snapshot.data ?? {},
+      savedExitState: snapshot.savedExitState ?? null,
+      exitState: snapshot.exitState ?? null,
+    })
+  }
+
+  /** Show or hide the current page surface for host chrome and background state. */
+  async setPageVisible(visible: boolean): Promise<void> {
+    await this.command({ type: 'setPageVisible', visible })
+  }
+
+  /** Invoke the active page's `onShareAppMessage` / timeline / favorites hook. */
+  async share(type: 'appMessage' | 'timeline' | 'favorites' = 'appMessage'): Promise<unknown> {
+    return this.command({
+      type: 'share',
+      shareType: type,
+      from: 'menu',
+    })
+  }
+
+  /** Deliver a host capability event to a render page. */
+  sendHostEvent(name: string, payload?: unknown, pageId?: string): boolean {
+    if (this.destroyed) return false
+    return this.host.sendHostEvent(name, payload, pageId)
   }
 
   /** Inspect the live render tree; defaults to the active page. */
@@ -333,6 +374,12 @@ export async function mountTinyProgram(options: TinyProgramOptions): Promise<Tin
     programId,
     apiCapabilities: capabilities.apis,
     appBaseInfo: device.getAppBaseInfo(),
+    ...(options.device?.safeAreaInset
+      ? { safeAreaInset: { ...options.device.safeAreaInset } }
+      : {}),
+    ...(options.device?.menuButton
+      ? { menuButton: { ...options.device.menuButton } }
+      : {}),
   }
   const configJson = serializeThreadConfig(threadConfig)
   const serviceUrl = createThreadUrl(serviceThreadSource, configJson)
@@ -371,6 +418,7 @@ export async function mountTinyProgram(options: TinyProgramOptions): Promise<Tin
       onDiagnostic: (diagnostic) => {
         for (const listener of diagnosticListeners) listener(diagnostic)
       },
+      ...(options.onHostRequest ? { onHostRequest: options.onHostRequest } : {}),
     }, options.hostCoreFactory ?? createDefaultHostCoreFactory())
 
     // Wire host callbacks before launch: the first page can already emit global

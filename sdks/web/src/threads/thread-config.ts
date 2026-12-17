@@ -8,6 +8,22 @@ export type TinyThreadAppBaseInfo = {
   theme: 'light' | 'dark'
 }
 
+export type TinyThreadSafeAreaInset = {
+  top: number
+  right: number
+  bottom: number
+  left: number
+}
+
+export type TinyThreadMenuButtonRect = {
+  width: number
+  height: number
+  top: number
+  right: number
+  bottom: number
+  left: number
+}
+
 export type TinyThreadConfig = {
   /** Absolute directory URL of the compiled artifacts. */
   baseUrl: string
@@ -16,6 +32,13 @@ export type TinyThreadConfig = {
   programId: string
   apiCapabilities: readonly string[]
   appBaseInfo: TinyThreadAppBaseInfo
+  /**
+   * Simulate `env(safe-area-inset-*)` and the built-in component fallback
+   * variables for hosts that render inside a simulated device frame.
+   */
+  safeAreaInset?: TinyThreadSafeAreaInset
+  /** Explicit capsule geometry; otherwise it is derived from the window size. */
+  menuButton?: TinyThreadMenuButtonRect
 }
 
 export function readThreadConfig(): TinyThreadConfig {

@@ -21,6 +21,19 @@ export type TinyArtifactLoader = {
 
 const MANIFEST_SCHEMA_VERSION = 2
 const BUILD_HINT = 'Run `tiny build` for this mini-program and point `source` at its output directory.'
+// Path characters that `encodeURIComponent` escapes but that do not change URL
+// structure. Dev servers that decode with `decodeURI` leave these encoded, so
+// scoped npm components (`@vant/...`) would otherwise 404.
+const PATH_SAFE_ESCAPES: Record<string, string> = {
+  '%3A': ':',
+  '%40': '@',
+  '%26': '&',
+  '%3D': '=',
+  '%2B': '+',
+  '%24': '$',
+  '%2C': ',',
+  '%3B': ';',
+}
 
 function resolveBaseUrl(source: TinyProgramSource): string {
   const raw = typeof source === 'string' ? source : source?.baseUrl
@@ -110,7 +123,10 @@ export function createTinyArtifactLoader(source: TinyProgramSource): TinyArtifac
     const encoded = artifactPath
       .replace(/^\/+/, '')
       .split('/')
-      .map(encodeURIComponent)
+      .map((segment) => encodeURIComponent(segment).replace(
+        /%(?:3A|40|26|3D|2B|24|2C|3B)/gi,
+        (escape) => PATH_SAFE_ESCAPES[escape.toUpperCase()] ?? escape,
+      ))
       .join('/')
     return new URL(encoded, baseUrl).href
   }

@@ -2,7 +2,6 @@ import React, { PureComponent } from 'react';
 import { connect } from 'react-redux';
 import { DevtoolRuntimeClient } from './runtimeClient';
 import { launchExitState, mergeSavedPageStack } from './pageStackState';
-import { createWasmHostCoreFactory } from './wasmHostCore';
 import './runtimePanel.css';
 import {
   APPS_REGISTRY_URL,
@@ -457,21 +456,10 @@ class RuntimePanel extends PureComponent {
         ? requestedPath
         : firstPage;
       const contentHeight = this.initialContentHeight(app, manifest, initialPath);
-      const threadUrl = (page) => new URL(
-        `./${page}?app=${encodeURIComponent(app.id)}`
-          + `&device=${encodeURIComponent(this.deviceProfile.id)}`
-          + `&orientation=${encodeURIComponent(this.orientation)}`,
-        window.location.href,
-      ).href;
       const surface = this.createSurface(app.id);
-      const wasmCoreFactory = await createWasmHostCoreFactory();
       const client = new DevtoolRuntimeClient({
         appId: app.id,
-        manifest,
-        wasmCoreFactory,
-        serviceUrl: threadUrl('service.html'),
         generatedBase: generatedBaseFor(app.id),
-        renderUrl: threadUrl('render.html'),
         initialPath,
         container: surface,
         systemInfo: previewSystemInfo(contentHeight, this.deviceProfile),

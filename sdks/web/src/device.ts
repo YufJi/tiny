@@ -1,10 +1,18 @@
 import type { SystemInfo } from '@tiny/api'
-import type { TinyThreadAppBaseInfo } from './threads/thread-config'
+import type {
+  TinyThreadAppBaseInfo,
+  TinyThreadMenuButtonRect,
+  TinyThreadSafeAreaInset,
+} from './threads/thread-config'
 
 export type TinyWebDeviceOptions = {
   /** Overrides browser-derived facts; geometry of the container is used by default. */
   systemInfo?: Partial<SystemInfo>
   appBaseInfo?: Partial<TinyThreadAppBaseInfo>
+  /** Emulate CSS safe-area insets inside a non-WebView preview surface. */
+  safeAreaInset?: TinyThreadSafeAreaInset
+  /** Explicit `wx.getMenuButtonBoundingClientRect()` geometry. */
+  menuButton?: TinyThreadMenuButtonRect
 }
 
 export type TinyWebDeviceFacts = {
@@ -30,9 +38,11 @@ export function createTinyWebDevice(
     ?? (typeof window === 'undefined' ? undefined : window)
 
   const getSystemInfo = (): SystemInfo => {
-    const rect = container.getBoundingClientRect()
-    const width = Math.round(rect.width) || view?.innerWidth || 375
-    const height = Math.round(rect.height) || view?.innerHeight || 667
+    // Use layout dimensions rather than the transformed box: a simulated
+    // device frame may be CSS-scaled while the mini-program still sees its
+    // logical screen size.
+    const width = Math.round(container.clientWidth) || view?.innerWidth || 375
+    const height = Math.round(container.clientHeight) || view?.innerHeight || 667
     const baseStatusBarHeight = 20
     const base: SystemInfo = {
       SDKVersion: DEFAULT_SDK_VERSION,

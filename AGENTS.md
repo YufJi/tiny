@@ -56,7 +56,7 @@ must not depend on tools, apps, hosts, or tests.
 | Path | Scope |
 | --- | --- |
 | `tools/cli` | Active compiler and manifest producer |
-| `apps/devtool` | Browser debugger UI and thread entries |
+| `apps/devtool` | Browser debugger UI and debugger session client |
 
 ### Tests
 
@@ -239,10 +239,11 @@ Reuse a running host with
   receives a `ServiceThreadOptions.onPageRelease` hook for per-page cleanup
   (canvas nodes, …) and never owns canvas semantics. Do not hardcode
   them in `packages/runtime`.
-- The browser test host consumes `@tiny/web-sdk`; the SDK and devtool both use
-  `@tiny/host-web`’s `WasmBrowserHost` over `@tiny/host-core-wasm`;
-  devtool adds its own `DevtoolRuntimeClient` (`apps/devtool/src/runtimeClient.ts`)
-  for lifecycle control, state projection, and element-tree inspection. Host
+- The browser test host and devtool both consume `@tiny/web-sdk`, which uses
+  `@tiny/host-web`’s `WasmBrowserHost` over `@tiny/host-core-wasm`; devtool's
+  `DevtoolRuntimeClient` (`apps/devtool/src/runtimeClient.ts`) adds multi-app
+  session/LRU policy, preview device facts and navigation/page API overrides,
+  plus lifecycle control, state projection, and element-tree inspection. Host
   packages stay platform glue: debugger session policy belongs to the app that
   owns the panel, and the host reports state/diagnostics through `onState` /
   `onDiagnostic` instead of retaining collections. Test-only history lives in

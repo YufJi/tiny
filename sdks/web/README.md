@@ -48,7 +48,14 @@ type TinyProgramOptions = {
   initialPath?: string
   initialExitState?: unknown
   maxPageStack?: number
-  device?: { systemInfo?: Partial<SystemInfo>; appBaseInfo?: Partial<TinyWebAppBaseInfo> }
+  device?: {
+    systemInfo?: Partial<SystemInfo>
+    appBaseInfo?: Partial<TinyWebAppBaseInfo>
+    /** 模拟 env(safe-area-inset-*)；用于非 WebView 的设备预览。 */
+    safeAreaInset?: TinyWebSafeAreaInset
+    /** 显式指定胶囊矩形，默认由窗口尺寸推算。 */
+    menuButton?: TinyWebMenuButtonRect
+  }
   storage?: StorageValues
   onStorageChange?: () => void
   api?: {
@@ -59,6 +66,11 @@ type TinyProgramOptions = {
   }
   onState?: (state: unknown) => void
   onDiagnostic?: (diagnostic: RuntimeDiagnostic) => void
+  onHostRequest?: (
+    method: string,
+    payload: unknown,
+    context: { pageId?: string },
+  ) => Promise<unknown>
   hostCoreFactory?: WasmHostCoreFactory
 }
 
@@ -69,17 +81,28 @@ program.storage
 await program.navigateTo(url)
 await program.redirectTo(url)
 await program.reLaunch(url)
-await program.switchTab(url)
+await program.switchTab(url, index?)
 await program.navigateBack(delta)
+await program.snapshotPageState()
+await program.restorePageState(snapshot)
+await program.setPageVisible(visible)
+await program.share(type?)
 await program.inspectTree(pageId?)
 await program.resize(width, height)
 program.emitGlobalEvent(name, payload)
+program.sendHostEvent(name, payload?, pageId?)
 const off = program.onDiagnostic(listener)
 await program.destroy()
 ```
 
 `source` 是一个目录 URL；相对路径按当前页面解析。窗口尺寸、pixelRatio 等系统事实
 默认取 `container` 的实时几何，不会跟随整页浏览器视口变化。
+
+`device.safeAreaInset` 会替换编译产物 WXSS 里的 `env(safe-area-inset-*)` /
+`constant(...)`，并在 render 文档设置内置组件的安全区变量；`device.menuButton`
+决定 `wx.getMenuButtonBoundingClientRect()` 的返回值。`onHostRequest` 承接
+render 内置组件发出的宿主请求（例如模拟器 picker）。快照、页面可见性和分享接口
+主要供调试器一类需要重建会话或驱动页面生命周期的宿主使用。
 
 ## 默认宿主能力
 

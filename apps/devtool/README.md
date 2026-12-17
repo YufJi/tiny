@@ -12,8 +12,9 @@ TINY_DEVTOOL_PORT=8090 pnpm dev:devtool
 # http://localhost:8090/（8080 被占用时）
 ```
 
-`dev:devtool` 会扫描 `tests/apps/*` 与 `tests/e2e/*`（要求目录内存在 `app.json`），为每个测试应用启动
-一个 watcher，把产物写到 `apps/devtool/static/runtime/apps/<app>/generated`，再启动
+`dev:devtool` 会先构建 `@tiny/web-sdk`，再扫描 `tests/apps/*` 与 `tests/e2e/*`
+（要求目录内存在 `app.json`），为每个测试应用启动一个 watcher，把产物写到
+`apps/devtool/static/runtime/apps/<app>/generated`，再启动
 Vite dev server。首次打开显示测试小程序列表；点击某个应用启动，列表会自动展示已保活/后台
 运行的应用。编译完成后进入应用点 `Reload` 重新加载产物。新增或删除任一 fixture 后需要
 重启 `dev:devtool`。
@@ -79,7 +80,7 @@ pnpm compile:devtool:all
 
 devtool 采用**一页一 iframe** 的 render 方式，而不是所有页面共用一个 render 帧：
 
-- 首个页面启动时创建一个 `render.html?pageId=page-1` iframe，service 线程仍只有一个 iframe
+- 线程由 `@tiny/web-sdk` 启动：service 只有一个 iframe，每个页面各自创建一个 blob render iframe
 - `navigateTo` 为新页面创建独立 iframe，页面拥有自己的 glass-easel 组件树、DOM 和滚动容器
 - 每个页面 iframe 只注册全局 app 样式（如 `app.wxss`）、当前页面样式和递归组件样式，不加载 manifest 中其他页面的样式
 - 旧页面 iframe 不销毁，只隐藏（`data-state="hidden"`）；返回时直接恢复该 iframe，
@@ -135,26 +136,26 @@ src/
 │   └── ElementTree.jsx      # 可展开组件树（页面 / 用户组件 / 内置组件）
 ├── componentTree.ts         # Elements 组件级投影：折叠宿主 DOM 包装节点
 ├── runtimeClient.ts         # DevtoolRuntimeClient：会话、导航、状态投影
-├── runtimeService.js        # service 线程入口（单例）
-├── runtimeRender.js         # render 线程入口（每个页面一个 iframe）
+├── host-api.ts              # 调试器专属 navigation/page 宿主 API 覆盖
 └── store/
     ├── index.js             # rematch store
     └── models/runtime.js    # 运行时状态投影
 ```
 
 - 每个应用一个 `DevtoolRuntimeClient`；`RuntimePanel` 管理 LRU 会话池和 DOM surface
-- 宿主编排、多 render 帧连接由 `@tiny/host-web` 的 `WasmBrowserHost` 负责；
-  生命周期控制、导航和状态投影在 app 内的 `runtimeClient.ts`
+- 每个应用通过 `@tiny/web-sdk` 的 `mountTinyProgram` 启动，SDK 负责线程文档、默认宿主 API、
+  页面栈和多 render 帧；调试器只提供导航/页面类 API 覆盖
+- 生命周期控制、导航、状态投影和页面状态快照仍在 app 内的 `runtimeClient.ts`
 - 面板只通过 client 订阅状态和发送控制命令
 - 面板先从 `./runtime/apps.json` 读取应用清单，再从
   `./runtime/apps/<app>/generated` 读取 manifest、templates、styles
-- 线程页通过 `?app=<app>` 定位同一个产物目录；render 线程额外带 `?pageId=<page-id>`，
-  iframe 同时写入 `data-page-id` / `data-state` 供调试和验收使用
+- SDK 把设备安全区、胶囊几何和产物目录写进线程配置；render iframe 仍写入
+  `data-page-id` / `data-state` 供调试和验收使用
 - `static/runtime/apps/*/generated` 和 `static/runtime/apps.json` 是编译产物，已 gitignore
 
 ## 部署到子路径
 
-面板、线程页和生成产物之间的 URL 都相对当前文档解析，因此同一份构建可以挂在
+面板和生成产物之间的 URL 都相对当前文档解析，因此同一份构建可以挂在
 `http://localhost:8080/`、`/tiny/devtool/` 或任意静态子目录。生产构建使用
 Vite 的 `base: './'`，输出的脚本与 CSS URL 都相对当前文档。
 

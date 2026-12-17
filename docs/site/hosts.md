@@ -31,8 +31,8 @@ order: 6
 | Web 宿主适配 | `@tiny/host-web` | window、iframe/WebView、MessageChannel、document | iframe/WebView 线程入口、端口、DOM 渲染树、DOM canvas、资源 URL、页面生命周期 |
 | 公开 Web SDK | `@tiny/web-sdk` | 浏览器 / DOM | `mountTinyProgram`：程序生命周期、默认宿主 API、产物加载、能力清单、内嵌 service/render 线程文档 |
 | 内置组件 | `@tiny/host-web-components` | DOM 和 CSS | 39 个 tiny-* 定义、共享 behaviors、模板和基础 CSS；不负责线程启动 |
-| 宿主 API | `@tiny/web-sdk` 默认实现 · `apps/devtool` · iOS native | 应用/平台自己的环境 | network、clipboard、toast、modal、storage 等 handler 由 SDK/应用/平台显式提供；未实现的 handler 必须返回 `<method>:fail not implemented`（iOS host-core 的默认分支），`runApi` 会把 resolved 的 `:fail` 结果路由到 `fail`/`complete`，不得伪造 `ok` |
-| 应用宿主 | `tests/host`（经 SDK） · `apps/devtool` | 静态资源服务器 / Vite | 选择应用、加载 manifest、提供界面或自动化钩子、调用 bootstrap |
+| 宿主 API | `@tiny/web-sdk` 默认实现 + `apps/devtool` 导航/页面覆盖 · iOS native | 应用/平台自己的环境 | network、clipboard、toast、modal、storage 等 handler 由 SDK/应用/平台显式提供；未实现的 handler 必须返回 `<method>:fail not implemented`（iOS host-core 的默认分支），`runApi` 会把 resolved 的 `:fail` 结果路由到 `fail`/`complete`，不得伪造 `ok` |
+| 应用宿主 | `tests/host` · `apps/devtool`（都经 SDK） | 静态资源服务器 / Vite | 选择应用、加载 manifest、提供界面或自动化钩子、调用 bootstrap |
 
 ```text
 应用外壳（host.ts / devtool React）
@@ -88,7 +88,7 @@ devicePixelRatio · process · Buffer · require
 :::
 
 :::card{tag="宿主" tone="violet" title="@tiny/host-web"}
-负责 iframe/WebView 线程入口、MessageChannel、DOM 渲染树、OffscreenCanvas handoff、资源 URL 规则和页面生命周期桥；`@tiny/web-sdk`、devtool 和 iOS render 入口都从这里导入。它不是宿主 API 的实现者，调试器自己的会话与视图模型也不在这个包里。
+负责 iframe/WebView 线程入口、MessageChannel、DOM 渲染树、OffscreenCanvas handoff、资源 URL 规则和页面生命周期桥；`@tiny/web-sdk` 和 iOS render 入口都从这里导入。它不是宿主 API 的实现者，调试器自己的会话与视图模型也不在这个包里。
 :::
 
 :::card{tag="组件" tone="violet" title="@tiny/host-web-components"}
@@ -229,7 +229,7 @@ HostCore 把 `api.*` 调用交给平台适配器；浏览器实现集中在 `cre
 - `getPerformance`（now/mark/measure/observer）
 - 其他依赖设备或宿主壳的同步 API
 
-`@tiny/web-sdk` 的 service 线程通过 `apiHost` 把宿主事实合并到标准表之上（测试宿主直接用 SDK 的默认实现）；devtool 仍保留一份自己的 `apiExtensions`；iOS 在 `startTinyService` 里直接组装。
+`@tiny/web-sdk` 的 service 线程通过 `apiHost` 把宿主事实合并到标准表之上（测试宿主和 devtool 都用 SDK 的默认实现，devtool 只覆盖导航/页面类 API）；iOS 在 `startTinyService` 里直接组装。
 :::
 ::::
 
@@ -314,12 +314,12 @@ mountTinyProgram({
 
 ## devtool 在宿主之上加了控制界面 {#devtool kicker="调试器宿主"}
 
-React/Redux 不直接发送协议消息，只调用 devtool 应用自己的 `DevtoolRuntimeClient`（`apps/devtool/src/runtimeClient.ts`），并订阅它投影出来的状态；它驱动的是 `@tiny/host-web` 提供的宿主。
+React/Redux 不直接发送协议消息，只调用 devtool 应用自己的 `DevtoolRuntimeClient`（`apps/devtool/src/runtimeClient.ts`），并订阅它投影出来的状态；client 通过 `@tiny/web-sdk` 启动和驱动宿主。
 
 | DevtoolRuntimeClient 方法 | 底层动作 | 状态变化 |
 | --- | --- | --- |
-| `launch()` | 创建容器（如果没提供）→ `WasmBrowserHost.launch()` → 等首屏 flow → inspectTree | connecting → running / error |
-| `terminate()` | 发送 HostCore `close` 命令 → `dispose()` → 移除自有容器 | terminated |
+| `launch()` | 创建容器（如果没提供）→ `mountTinyProgram` 启动 SDK 会话 → 等首屏 flow → inspectTree | connecting → running / error |
+| `terminate()` | `TinyProgram.destroy()` → 移除自有容器 | terminated |
 | `reload()` | terminate → idle → launch | running |
 | `navigate(url)` | 发送 HostCore `navigateTo` 命令，再 inspectTree | pageStack 由 RUNTIME_STATE 更新 |
 | `tapTab(index)` | 发送 HostCore `switchTab` 命令 | tabBar 和当前页面更新 |
@@ -343,8 +343,8 @@ React/Redux 不直接发送协议消息，只调用 devtool 应用自己的 `Dev
 :::
 ::::
 
-:::callout{title="为什么用 new Function import"}
-devtool 的 service/render 入口用 `new Function('url', 'return import(url)')` 加载生成产物，避免打包器把动态 import 改写成自己的模块系统。这只是打包器适配，不是协议要求。
+:::callout{title="产物通过 ESM 动态 import 加载"}
+SDK 的产物加载器用带打包器忽略提示的 `import(url)` 加载 templates/service；宿主页和 service 线程共享同一个 loader，因此 devtool 不再需要自己维护线程入口和产物加载逻辑。
 :::
 
 ## 几种宿主形态 {#matrix kicker="宿主对比"}
@@ -354,7 +354,7 @@ devtool 的 service/render 入口用 `new Function('url', 'return import(url)')`
 | 宿主 | 线程容器 | 渲染后端 | canvas / 资源 | 控制方式 |
 | --- | --- | --- | --- | --- |
 | tests/host | 1 个 service + 每页 1 个 render iframe（Vite） | `createGlassRenderTree` | OffscreenCanvas handoff + /generated 资源 | `@tiny/web-sdk` + window.__tinyRuntime |
-| apps/devtool | 1 个 service + 每页一个 render iframe（Vite） | `createGlassRenderTree` | OffscreenCanvas handoff + 相对 URL | DevtoolRuntimeClient + React/Redux |
+| apps/devtool | SDK 内嵌 service + 每页一个 blob render iframe | `createGlassRenderTree` | OffscreenCanvas handoff + 相对 URL | DevtoolRuntimeClient（经 `@tiny/web-sdk`）+ React/Redux |
 | runtime 单测 | 同进程 | headless TreeRenderer | 无 canvas，manifest 内联 | 直接持有 BridgeConnection |
 | iOS 宿主（ios + hosts/ios） | JavaScriptCore service + 每页一个 WKWebView（`render.html`，无 iframe） | `createGlassRenderTree`（native surface） | UserDefaults 存储；Canvas 2D 走 service 录制 + native render 回放，WebGL 未接 | SwiftUI Launcher / 最多 3 个小程序会话 LRU 保活 / 原生导航栏 + 固定胶囊 + tabBar / UniFFI HostCore |
 
@@ -429,7 +429,7 @@ service iframe 只是视觉上隐藏，没有 sandbox 属性，仍然可以访�
 :::
 
 :::card{tag="reload" tone="warn" title="没有热更新"}
-产物变化后必须重新 reload 或 launch，没有 HMR，也没有协议级的 artifact reload。devtool 的 Reload 会重建整个 iframe 运行时。
+产物变化后必须重新 reload 或 launch，没有 HMR，也没有协议级的 artifact reload。devtool 的 Reload 会重建整个 SDK 会话。
 :::
 
 :::card{tag="subpackage" tone="warn" title="没有子包按需加载"}

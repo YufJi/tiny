@@ -41,6 +41,8 @@ describe('createTinyArtifactLoader', () => {
     expect(loader.baseUrl).toBe(baseUrl)
     expect(loader.resolveAssetUrl('/images/logo.png?v=1', 'pages/index/index.wxss'))
       .toBe(`${baseUrl}images/logo.png?v=1`)
+    expect(loader.resolveAssetUrl('/miniprogram_npm/@vant/weapp/cell/index.wxss.css', ''))
+      .toBe(`${baseUrl}miniprogram_npm/@vant/weapp/cell/index.wxss.css`)
     expect(loader.resolveAssetUrl('https://cdn.example/logo.png', '')).toBeUndefined()
 
     const loaded = await loader.loadManifest()

@@ -202,7 +202,7 @@ Vant 的 dashboard、button、calendar、cascader 等页面和 WeUI 的表单/�
 :::
 
 :::card{title="可替换宿主"}
-内核边界检查；host-web 注入 service 连接、每页 render root、DOM 渲染树、OffscreenCanvas 和资源 URL；host-web-components 提供内置组件定义和默认样式；宿主 API handler 默认由 `@tiny/web-sdk` 提供，devtool 保留自己的实现。
+内核边界检查；host-web 注入 service 连接、每页 render root、DOM 渲染树、OffscreenCanvas 和资源 URL；host-web-components 提供内置组件定义和默认样式；宿主 API handler 默认由 `@tiny/web-sdk` 提供，devtool 只保留导航/页面类覆盖。
 :::
 
 :::card{title="Canvas handoff"}

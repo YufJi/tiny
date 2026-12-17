@@ -7,6 +7,11 @@ export type { TinyWebDeviceOptions } from './device'
 export type {
   TinyProgramApiOptions,
   TinyProgramOptions,
+  TinyPageStateSnapshot,
   TinyWebIdentity,
 } from './types'
-export type { TinyThreadAppBaseInfo as TinyWebAppBaseInfo } from './threads/thread-config'
+export type {
+  TinyThreadAppBaseInfo as TinyWebAppBaseInfo,
+  TinyThreadMenuButtonRect as TinyWebMenuButtonRect,
+  TinyThreadSafeAreaInset as TinyWebSafeAreaInset,
+} from './threads/thread-config'

@@ -4,6 +4,15 @@ import type { RuntimeDiagnostic } from '@tiny/runtime'
 import type { TinyProgramSource } from './artifacts'
 import type { TinyWebDeviceOptions } from './device'
 
+export type TinyPageStateSnapshot = {
+  pageId: string
+  path?: string
+  query?: Record<string, string>
+  data?: Record<string, unknown>
+  savedExitState?: unknown
+  exitState?: unknown
+}
+
 export type TinyWebIdentity = {
   /** Login code returned by `wx.login`; defaults to a random per-call code. */
   code?: string
@@ -55,6 +64,16 @@ export type TinyProgramOptions = {
   api?: TinyProgramApiOptions
   onState?: (state: unknown) => void
   onDiagnostic?: (diagnostic: RuntimeDiagnostic) => void
+  /**
+   * Host-side render requests (for example a native picker popover). Reject
+   * methods the host does not implement; the render page receives the
+   * rejection as an API failure.
+   */
+  onHostRequest?: (
+    method: string,
+    payload: unknown,
+    context: { pageId?: string },
+  ) => Promise<unknown>
   /** Advanced: initialize HostCore yourself (tests or a shared wasm instance). */
   hostCoreFactory?: WasmHostCoreFactory
 }

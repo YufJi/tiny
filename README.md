@@ -105,7 +105,7 @@ Canvas 和系统 API。
 | `tests/apps/vant` | Vant Weapp 组件库示例（`miniprogram_npm` 预构建包） |
 | `tests/apps/weui` | WeUI 官方样式库示例（54 个页面，无自定义组件） |
 
-`tests/host` 与 `apps/devtool` 都基于 `@tiny/host-web` 的 `WasmBrowserHost`（Rust HostCore + wasm），浏览器宿主固定为每页一个 render iframe。前者是无 UI 的测试宿主，通过 `@tiny/web-sdk` 挂载产物（按 fixture 存放在 `tests/host/generated/apps/<id>`，用 `?app=<id>` 切换）；后者通过 `DevtoolRuntimeClient` 提供测试应用列表、最近 3 个应用保活/LRU、面板、诊断、生命周期时间线、元素树和内置 tabBar。每个应用页面栈默认最多 10 层，宿主可通过 `maxPageStack` 配置。`tests/host` 的 network/clipboard/toast/modal 等宿主 API handler 来自 SDK 的默认实现，devtool 仍保留自己的宿主 API 层；两者都不在 `host-web` 内实现。
+`tests/host` 与 `apps/devtool` 都通过 `@tiny/web-sdk` 使用 `@tiny/host-web` 的 `WasmBrowserHost`（Rust HostCore + wasm），浏览器宿主固定为每页一个 render iframe。前者是无 UI 的测试宿主，通过 SDK 挂载产物（按 fixture 存放在 `tests/host/generated/apps/<id>`，用 `?app=<id>` 切换）；后者通过 `DevtoolRuntimeClient` 提供测试应用列表、最近 3 个应用保活/LRU、面板、诊断、生命周期时间线、元素树和内置 tabBar。每个应用页面栈默认最多 10 层，宿主可通过 `maxPageStack` 配置。network/clipboard/toast/modal 等宿主 API handler 默认来自 SDK，devtool 只覆盖导航/页面类 API；两者都不在 `host-web` 内实现。
 
 ## 快速开始
 

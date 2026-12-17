@@ -29,18 +29,15 @@ importers:
       '@tiny/devtool-simulator':
         specifier: workspace:*
         version: link:../devtool-simulator
-      '@tiny/host-core-wasm':
-        specifier: workspace:*
-        version: link:../../native/host-core-wasm
-      '@tiny/host-web':
-        specifier: workspace:*
-        version: link:../../hosts/web
       '@tiny/manifest':
         specifier: workspace:*
         version: link:../../packages/manifest
       '@tiny/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
+      '@tiny/web-sdk':
+        specifier: workspace:*
+        version: link:../../sdks/web
       glass-easel:
         specifier: 1.1.0
         version: 1.1.0

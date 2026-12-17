@@ -2,6 +2,7 @@ import { createApiHost } from '@tiny/api'
 import type { ApiContext, ApiHost, SystemInfo } from '@tiny/api'
 import { bootServiceEntry } from '@tiny/host-web'
 import { createTinyArtifactLoader } from '../artifacts'
+import { resolveSafeAreaCss } from './safe-area'
 import {
   readThreadConfig,
   reportThreadError,
@@ -53,6 +54,7 @@ function createHostExtensions(context: ApiContext, config: TinyThreadConfig): Ap
       }
     },
     getMenuButtonBoundingClientRect: () => {
+      if (config.menuButton) return { ...config.menuButton }
       const info = readSystemInfo(context)
       const windowWidth = info.windowWidth ?? 375
       const width = 87
@@ -92,7 +94,14 @@ async function main(): Promise<void> {
   const manifest = await loader.loadManifest()
   // Templates rely on the WXS runtime that bootServiceThread installs, so they
   // stay lazy; styles are plain text and can fail fast here.
-  const styles = await loader.loadStyles(manifest)
+  const loadedStyles = await loader.loadStyles(manifest)
+  const safeAreaInset = config.safeAreaInset
+  const styles = safeAreaInset
+    ? Object.fromEntries(Object.entries(loadedStyles).map(([stylePath, css]) => [
+        stylePath,
+        resolveSafeAreaCss(css, safeAreaInset),
+      ]))
+    : loadedStyles
   bootServiceEntry({
     manifest,
     initialPath: manifest.pages[0]?.path ?? '',

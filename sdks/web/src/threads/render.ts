@@ -1,6 +1,7 @@
 import type { PageBehaviorConfig } from '@tiny/manifest'
 import { bootRenderEntry } from '@tiny/host-web'
 import { createTinyArtifactLoader } from '../artifacts'
+import { installSafeAreaCssVariables } from './safe-area'
 import {
   readThreadConfig,
   reportThreadError,
@@ -48,6 +49,7 @@ function readRenderPageConfig(): RenderPageConfig {
 
 async function main(): Promise<void> {
   const config = readThreadConfig()
+  if (config.safeAreaInset) installSafeAreaCssVariables(config.safeAreaInset)
   const loader = createTinyArtifactLoader(config.baseUrl)
   bootRenderEntry({
     ...readRenderPageConfig(),

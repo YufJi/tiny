@@ -206,8 +206,6 @@ run(pnpm, ['--filter', 'devtool', 'exec', 'vite', 'build'], {
 
 const requiredOutputs = [
   'index.html',
-  'service.html',
-  'render.html',
   'nextHost.js',
   'runtime/apps.json',
   ...selectedApps.map((app) => `runtime/apps/${app.id}/generated/manifest.json`),

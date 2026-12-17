@@ -13,7 +13,7 @@
     "compile:devtool:all": "pnpm compile:devtool",
     "dev:glass-easel": "pnpm --filter @tiny/web-sdk build && pnpm compile:glass-easel && pnpm --filter @tiny/cli exec vite --config ../../tests/host/vite.config.ts",
     "example:web": "pnpm build:glass-easel && pnpm --filter tiny-example-web-embed dev",
-    "dev:devtool": "node scripts/dev-devtool.mjs",
+    "dev:devtool": "pnpm --filter @tiny/web-sdk build && node scripts/dev-devtool.mjs",
     "accept:glass-easel": "node scripts/accept-glass-easel.mjs",
     "build:glass-easel": "turbo run build --filter=@tiny/css-units --filter=@tiny/manifest --filter=@tiny/wxs-runtime --filter=@tiny/stylesheet-compiler --filter=@tiny/template-compiler --filter=@tiny/bridge --filter=@tiny/cli --filter=@tiny/runtime --filter=@tiny/api --filter=@tiny/devtool-simulator --filter=@tiny/host-web-components --filter=@tiny/host-core-wasm --filter=@tiny/host-web --filter=@tiny/web-sdk",
     "test": "vitest run",

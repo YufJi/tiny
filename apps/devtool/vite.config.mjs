@@ -116,6 +116,7 @@ export default defineConfig(({ command, isPreview }) => {
         '@tiny/host-web': path.join(workspaceRoot, 'hosts/web/src/index.ts'),
         '@tiny/host-web-components': path.join(workspaceRoot, 'hosts/web-components/src/index.ts'),
         '@tiny/manifest': path.join(workspaceRoot, 'packages/manifest/src/index.ts'),
+        '@tiny/web-sdk': path.join(workspaceRoot, 'sdks/web/dist/index.js'),
       },
       dedupe: ['glass-easel'],
     },
@@ -154,12 +155,9 @@ export default defineConfig(({ command, isPreview }) => {
       sourcemap: false,
       rollupOptions: {
         input: {
-          // The entry names become the emitted `nextHost.js` / `nextService.js`
-          // / `nextRender.js` that the site build and the service+render
-          // iframes expect.
+          // The runtime threads are embedded in @tiny/web-sdk, so only the
+          // debugger shell is an HTML entry.
           nextHost: path.join(root, 'index.html'),
-          nextService: path.join(root, 'service.html'),
-          nextRender: path.join(root, 'render.html'),
         },
         output: {
           entryFileNames: '[name].js',
