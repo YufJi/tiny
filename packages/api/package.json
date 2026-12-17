@@ -2,6 +2,8 @@
   "name": "@tiny/api",
   "version": "1.0.0",
   "description": "WeChat-compatible mini-program API table for @tiny/runtime service threads",
+  "files": ["dist"],
+  "publishConfig": { "access": "public" },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {

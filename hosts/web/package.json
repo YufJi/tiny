@@ -2,7 +2,8 @@
   "name": "@tiny/host-web",
   "version": "1.0.0",
   "description": "Web host adapters for Tiny (browser iframes, WebView entries, canvas, DOM renderer)",
-  "private": true,
+  "files": ["dist"],
+  "publishConfig": { "access": "public" },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {

@@ -147,6 +147,9 @@ await program.navigateTo('/pages/detail/detail?id=1')
 
 `source` 指向 `tiny build` 的产物目录。默认提供 storage/network/文件系统/媒体/toast/modal 等 Web 宿主 API，`api.handlers` 可按 handler key 覆盖，`program.capabilities.apis` 可查询当前宿主实际支持的能力。SDK 自带 service/render 线程文档与 wasm，宿主页不需要另写 `service.html` / `render.html`。细节见 [sdks/web/README.md](sdks/web/README.md)。
 
+完整示例在 [examples/web-embed](examples/web-embed)：仓库内运行 `pnpm example:web`（`:5188`）。
+公共包的打包、npm dist-tag 和 GitHub 发布流水线见 [docs/release.md](docs/release.md)。
+
 ## 兼容输入与内部命名
 
 接入侧的小程序格式通过 `tiny.config.json` 的 `compatibility` 配置；未填写字段按微信规则解析。Tiny 编译产物和运行时内部名称始终使用固定的 `tiny-*` 命名，不受接入侧配置影响。

@@ -9,6 +9,7 @@ tests/apps/**/project.private.config.json
 tests/e2e/**/project.private.config.json
 hosts/web-components/src/generated/
 sdks/*/src/generated/
+examples/*/public/miniprogram/
 .agents/
 skills-lock.json
 .scratch/

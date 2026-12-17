@@ -2,6 +2,7 @@
   "name": "@tiny/cli",
   "version": "0.1.0",
   "description": "Glass-easel mini-program compiler and runtime manifest producer",
+  "publishConfig": { "access": "public" },
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",

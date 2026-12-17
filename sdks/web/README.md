@@ -3,7 +3,8 @@
 把小程序的编译产物嵌进 Web 页面。SDK 负责创建 service/render 线程、初始化
 HostCore wasm、组装宿主 API、加载 manifest 与资源；接入方只提供容器和产物目录。
 
-当前该包在 monorepo 内通过 workspace 消费，尚未发布到 npm。
+当前该包在 monorepo 内通过 workspace 消费，尚未发布到 npm；发布范围、打包和
+GitHub 流水线见仓库的 `docs/release.md`。
 
 ## 使用
 

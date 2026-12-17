@@ -35,6 +35,7 @@ must not depend on tools, apps, hosts, or tests.
 | iOS | `ios` | Native SwiftUI/WKWebView/JavaScriptCore app, Xcode project, build/sim scripts |
 | Hosts | `hosts/*` | Browser/environment adapters (not core); `hosts/ios` is a standard Vite package |
 | SDKs | `sdks/*` | Public embedding SDKs; depend on hosts and are consumed by apps/tests |
+| Examples | `examples/*` | Runnable consumer examples that use the public SDK packages |
 | Native | `native/*` | Shared Rust core (ADR-0009); platform adapters own WebView/JS engine/UI |
 | Tests | `tests/*` | Browser host + mini-program fixtures (not workspace packages) |
 | Website | `website` | React + Vite architecture site (workspace app) |
@@ -90,6 +91,8 @@ must not depend on tools, apps, hosts, or tests.
 pnpm install                 # install workspace dependencies
 pnpm build                   # build all workspace packages
 pnpm accept:glass-easel      # full gate: build, unit tests, 6 browser stages
+pnpm example:web             # run examples/web-embed on :5188 with the local packages
+pnpm release:pack            # build + pack the public package closure into .cache/release-packages
 pnpm dev:glass-easel         # compile tests/e2e/demo + host on :5173
 pnpm dev:devtool             # debugger on :8080 (watches every fixture in both roots)
 pnpm test                    # every package's vitest suite in one process
@@ -168,6 +171,7 @@ Reuse a running host with
 - `sdks/web/src/generated/` is build output too: embedded thread bundles and wasm
   are produced from `sdks/web/src/threads/**` by
   `sdks/web/scripts/build-runtime-assets.mjs`.
+- `examples/web-embed/public/miniprogram/` is compiled example output and gitignored.
 - `tests/apps/*` and `tests/e2e/*` are complete mini-program fixtures; `tests/apps/todo`
   is the Taro 3 compatibility target and `tests/apps/echarts` is historical reference
   only. Fixtures that only serve local e2e live under `tests/e2e/`.

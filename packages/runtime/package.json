@@ -2,6 +2,8 @@
   "name": "@tiny/runtime",
   "version": "1.0.0",
   "description": "",
+  "files": ["dist"],
+  "publishConfig": { "access": "public" },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {

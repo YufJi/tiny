@@ -2,6 +2,8 @@
   "name": "@tiny/bridge",
   "version": "1.0.0",
   "description": "A bridge package for the project",
+  "files": ["dist"],
+  "publishConfig": { "access": "public" },
   "main": "dist/index.cjs",
   "module": "dist/index.js",
   "types": "dist/types/index.d.ts",

@@ -4,5 +4,6 @@ packages:
   - 'tools/*'
   - 'hosts/*'
   - 'sdks/*'
+  - 'examples/*'
   - 'website'
   - 'native/host-core-wasm'

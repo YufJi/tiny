@@ -1,0 +1,140 @@
+:root {
+  color: #17212b;
+  background: #eef3f7;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+}
+
+.layout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 64px;
+  min-height: 100vh;
+  padding: 40px 24px;
+}
+
+.intro {
+  max-width: 420px;
+}
+
+.eyebrow {
+  margin: 0 0 12px;
+  color: #0d8a5b;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.intro h1 {
+  margin: 0 0 16px;
+  font-size: 30px;
+  line-height: 1.2;
+}
+
+.intro p {
+  margin: 0 0 16px;
+  color: #4f5f6f;
+  line-height: 1.7;
+}
+
+.intro code {
+  border-radius: 4px;
+  background: #e1e9ef;
+  padding: 2px 5px;
+  color: #24313d;
+  font-size: 0.9em;
+}
+
+.actions {
+  display: flex;
+  gap: 12px;
+  margin: 20px 0;
+}
+
+button {
+  border: 0;
+  border-radius: 8px;
+  background: #0d8a5b;
+  color: #fff;
+  cursor: pointer;
+  font-size: 14px;
+  padding: 10px 16px;
+}
+
+button:hover {
+  background: #0a744c;
+}
+
+.status {
+  font-size: 13px;
+}
+
+.snippet {
+  overflow-x: auto;
+  margin: 0;
+  border-radius: 10px;
+  background: #17212b;
+  color: #d9e5ee;
+  font-size: 12px;
+  line-height: 1.6;
+  padding: 16px;
+}
+
+.phone {
+  overflow: hidden;
+  width: 399px;
+  border: 1px solid #d5e0e8;
+  border-radius: 28px;
+  background: #fff;
+  box-shadow: 0 24px 60px rgba(25, 46, 62, 0.16);
+}
+
+.phone-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  border-bottom: 1px solid #edf2f6;
+  padding: 0 16px;
+  color: #5e6f7e;
+  font-size: 12px;
+}
+
+.phone-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #0d8a5b;
+}
+
+.phone-page {
+  margin-left: auto;
+  color: #8999a7;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.miniprogram {
+  position: relative;
+  width: 375px;
+  height: 667px;
+  margin: 12px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #fff;
+}
+
+@media (max-width: 900px) {
+  .layout {
+    flex-direction: column;
+    gap: 32px;
+  }
+}

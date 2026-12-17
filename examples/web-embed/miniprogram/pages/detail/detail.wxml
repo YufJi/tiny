@@ -1,0 +1,8 @@
+<view class="page">
+  <view class="eyebrow">DETAIL</view>
+  <view class="title">Detail page</view>
+  <view class="description">from: {{from}}</view>
+  <view class="row">
+    <button class="secondary" bindtap="back">返回</button>
+  </view>
+</view>

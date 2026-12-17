@@ -1,11 +1,11 @@
-import init, { WasmHostCore } from '@tiny/host-core-wasm'
+import { WasmHostCore, initSync } from '@tiny/host-core-wasm'
 import type { WasmHostCoreFactory } from '@tiny/host-web'
 import { TinyWebSdkError, describeError } from './errors'
 import { hostCoreWasmBase64 } from './generated/host-core-wasm'
 
 let wasmReady: Promise<void> | undefined
 
-function decodeBase64(base64: string): Uint8Array {
+function decodeBase64(base64: string): Uint8Array<ArrayBuffer> {
   const binary = atob(base64)
   const bytes = new Uint8Array(binary.length)
   for (let index = 0; index < binary.length; index += 1) {
@@ -17,7 +17,11 @@ function decodeBase64(base64: string): Uint8Array {
 async function ensureWasm(): Promise<void> {
   if (!wasmReady) {
     wasmReady = (async () => {
-      await init({ module_or_path: decodeBase64(hostCoreWasmBase64) })
+      // Compile asynchronously, then install the module without importing the
+      // bindings' default init path; that path contains a wasm asset URL the SDK
+      // does not use (the bytes are already embedded above).
+      const module = await WebAssembly.compile(decodeBase64(hostCoreWasmBase64))
+      initSync({ module })
     })()
     wasmReady.catch(() => {
       // Allow a retry after a transient instantiation failure.

@@ -2,6 +2,8 @@
   "name": "@tiny/stylesheet-compiler",
   "description": "The stylesheet compiler for the glass-easel project (pure TypeScript/Node.js implementation)",
   "version": "0.19.0",
+  "files": ["dist"],
+  "publishConfig": { "access": "public" },
   "repository": {
     "type": "git",
     "url": "https://github.com/wechat-miniprogram/glass-easel.git"
