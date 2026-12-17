@@ -29,6 +29,7 @@ export type DevServerHandle = {
 const DEFAULT_HOST = '127.0.0.1'
 const DEFAULT_PORT = 5189
 const SOURCE_MOUNT = '/miniprogram/'
+const THREADS_ROUTE = '/tiny-threads/'
 const SDK_ROUTE = '/tiny-web-sdk.js'
 const EVENT_ROUTE = '/__tiny_dev/events'
 
@@ -183,6 +184,7 @@ function renderDevPage(title: string, status: DevStatus): string {
             container: app,
             source: '/miniprogram',
             appId: 'tiny-dev',
+            threads: { baseUrl: '${THREADS_ROUTE}' },
           })
           window.__tinyDevProgram = program
         } catch (error) {
@@ -333,7 +335,9 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
   }
 
   try {
-    const browserBundle = await fsPromises.readFile(resolveSdkBrowserBundle())
+    const sdkBrowserBundlePath = resolveSdkBrowserBundle()
+    const sdkThreadsDir = path.join(path.dirname(sdkBrowserBundlePath), 'threads')
+    const browserBundle = await fsPromises.readFile(sdkBrowserBundlePath)
     const startedAt = Date.now()
     const initial = await compileOnce(sourceDir, outputDir, options.typecheck)
     latestStatus = { ok: initial.ok, diagnostics: initial.errors }
@@ -374,6 +378,22 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
         response.setHeader('Content-Type', 'text/javascript; charset=utf-8')
         response.setHeader('Cache-Control', 'no-store')
         response.end(request.method === 'HEAD' ? undefined : browserBundle)
+        return
+      }
+      if (url.pathname.startsWith(THREADS_ROUTE)) {
+        let relative: string
+        try {
+          relative = decodeURIComponent(url.pathname.slice(THREADS_ROUTE.length))
+        } catch {
+          sendText(response, 400, 'Bad request')
+          return
+        }
+        const target = path.resolve(sdkThreadsDir, relative)
+        if (target !== sdkThreadsDir && !target.startsWith(`${sdkThreadsDir}${path.sep}`)) {
+          sendText(response, 403, 'Forbidden')
+          return
+        }
+        await serveFile(response, target, request.method === 'HEAD')
         return
       }
       if (url.pathname === EVENT_ROUTE) {

@@ -6,6 +6,7 @@
   "scripts": {
     "build": "turbo run build",
     "release:pack": "pnpm build:glass-easel && node scripts/release-packages.mjs pack",
+    "release:tinykit": "node ios/scripts/package-tinykit.mjs",
     "dev": "turbo run dev",
     "watch": "turbo run watch",
     "compile:glass-easel": "node scripts/compile-apps.mjs demo",
@@ -38,12 +39,15 @@
     "check:gallery": "node scripts/check-gallery-coverage.mjs",
     "check:runtime-purity": "node scripts/check-runtime-purity.mjs",
     "check:runtime-layers": "node scripts/check-runtime-layers.mjs",
+    "sdk:web:check": "node scripts/sdk-web-smoke.mjs",
+    "tiny:dev:check": "node scripts/tiny-dev-smoke.mjs",
     "host-core:test": "cargo test --manifest-path native/Cargo.toml --workspace",
     "host-core:wasm": "cargo build --manifest-path native/host-core-wasm/Cargo.toml --target wasm32-unknown-unknown",
     "host-core:wasm:build": "pnpm --filter @tiny/host-core-wasm build",
     "host-core:wasm:dev": "pnpm --filter @tiny/host-core-wasm dev",
     "ios:assets": "node ios/scripts/build.mjs",
     "ios:host-core": "node ios/scripts/build-host-core-ffi.mjs",
+    "ios:tinykit:test": "node ios/scripts/test-tinykit.mjs",
     "ios:smoke:jsc": "node ios/scripts/smoke-service.mjs demo",
     "ios:device": "node ios/scripts/device.mjs",
     "ios:sim": "node ios/scripts/sim.mjs"

@@ -84,7 +84,7 @@ must not depend on tools, apps, hosts, or tests.
 | Path | Scope |
 | --- | --- |
 | `sdks/web` | `@tiny/web-sdk`: the public Web embedding facade. Owns program lifecycle, default Web host API handlers, artifact loading, capabilities and the embedded service/render thread documents. Built on `@tiny/host-web`; it must not implement runtime semantics itself. |
-| `ios/TinyKit` | `TinyKit`: the embeddable iOS Swift Package. Owns `TinyProgram` / `TinyProgramView`, the HostCore runtime, JSCore service, per-page WKWebView render surfaces and default native host APIs. Runtime JS assets are package resources; the generated Rust FFI static library is linked by the host target. |
+| `ios/TinyKit` | `TinyKit`: the embeddable iOS Swift Package. Owns `TinyProgram` / `TinyProgramView`, the HostCore runtime, JSCore service, per-page WKWebView render surfaces and default native host APIs. Runtime JS assets are package resources; Rust HostCore is a generated XCFramework binary target. |
 
 ## Commands
 
@@ -107,8 +107,12 @@ pnpm check:runtime-purity    # assert the core runtime has no host globals
 pnpm check:runtime-layers    # assert the service/render/tree layer boundaries
 pnpm check:fixture-platform  # assert every test fixture is WebView + glass-easel on 3.17.5
 pnpm ios:assets              # build @tiny/host-ios + fixtures + TinyKit runtime/FFI artifacts
+pnpm ios:tinykit:test        # run TinyKit SwiftPM tests on the iOS Simulator
 pnpm ios:sim                 # build and smoke-test TinyHost on an iOS Simulator
 pnpm ios:device              # build, sign, install and launch on a connected iPhone
+pnpm release:tinykit         # package a self-contained TinyKit Swift Package archive
+pnpm sdk:web:check           # strict-CSP browser smoke for @tiny/web-sdk/browser + threads
+pnpm tiny:dev:check          # browser smoke for tiny dev preview, rebuild and reload
 pnpm host-core:test          # Rust HostCore protocol/state tests
 pnpm ios:smoke:jsc           # boot the demo engine + app-data in macOS jsc
 pnpm lint                    # Biome (bridge only is configured today)
@@ -138,6 +142,12 @@ every package config in one process (`pnpm test`); use
 
 The iOS host has its own simulator gate, `pnpm ios:sim`; it requires an installed
 iOS Simulator runtime and is not part of `pnpm accept:glass-easel`.
+
+TinyKit also has a standalone distribution gate: `pnpm release:tinykit` builds a
+self-contained archive, and `node ios/scripts/test-tinykit.mjs --package <dir>`
+runs its SwiftPM tests. CI runs that package test in a macOS job. The Web SDK browser
+smokes (`pnpm sdk:web:check`, `pnpm tiny:dev:check`) run in the browser CI job,
+including Firefox and WebKit.
 
 The end-to-end gate is `pnpm accept:glass-easel`:
 
@@ -173,7 +183,8 @@ Reuse a running host with
 - `ios/TinyKit/Sources/TinyKit/HostCoreGenerated/`,
   `ios/TinyKit/Sources/tiny_host_core_ffiFFI/include/*.h`, and
   `ios/TinyKit/Sources/TinyKit/Resources/Runtime/` are generated TinyKit build output
-  as well; run `pnpm ios:assets` before building the package.
+  as well; run `pnpm ios:assets` before building the package. The generated
+  `ios/TinyKit/Vendor/TinyHostCoreFFI.xcframework` is the package's Rust binary target.
 - `sdks/web/src/generated/` is build output too: embedded thread bundles and wasm
   are produced from `sdks/web/src/threads/**` by
   `sdks/web/scripts/build-runtime-assets.mjs`.

@@ -10,11 +10,12 @@ const rootDir = path.resolve(iosDir, '..')
 const nativeDir = path.join(rootDir, 'native')
 const requestedTargets = process.env.TINY_IOS_RUST_TARGETS
   ?? process.env.TINY_IOS_RUST_TARGET
-  ?? 'aarch64-apple-ios-sim'
+  ?? 'aarch64-apple-ios-sim,aarch64-apple-ios'
 const targets = requestedTargets.split(',').map((value) => value.trim()).filter(Boolean)
 const vendorDir = path.join(iosDir, 'Vendor')
 const bindingsDir = path.join(iosDir, 'TinyKit/Sources/TinyKit/HostCoreGenerated')
 const headerDir = path.join(iosDir, 'TinyKit/Sources/tiny_host_core_ffiFFI/include')
+const xcframeworkPath = path.join(iosDir, 'TinyKit/Vendor/TinyHostCoreFFI.xcframework')
 const libraries = targets.map((target) => path.join(nativeDir, 'target', target, 'release', 'libtiny_host_core_ffi.a'))
 const vendorLibraries = targets.map((target) => path.join(
   vendorDir,
@@ -42,6 +43,15 @@ for (const [index, vendorLibrary] of vendorLibraries.entries()) {
   await fsp.copyFile(libraries[index], vendorLibrary)
   console.log(`  ${targets[index]} -> ${path.relative(rootDir, vendorLibrary)}`)
 }
+await fsp.rm(xcframeworkPath, { recursive: true, force: true })
+await fsp.mkdir(path.dirname(xcframeworkPath), { recursive: true })
+const xcframeworkArgs = ['-create-xcframework']
+for (const vendorLibrary of vendorLibraries) {
+  xcframeworkArgs.push('-library', vendorLibrary)
+}
+xcframeworkArgs.push('-output', xcframeworkPath)
+run('xcodebuild', xcframeworkArgs, rootDir)
+console.log(`  xcframework -> ${path.relative(rootDir, xcframeworkPath)}`)
 await fsp.mkdir(bindingsDir, { recursive: true })
 await fsp.mkdir(headerDir, { recursive: true })
 run(

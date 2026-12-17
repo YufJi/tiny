@@ -144,6 +144,21 @@ const program = await mountTinyProgram({
 })
 ```
 
+默认线程是带内联配置的 blob 文档；若宿主页面禁止 `blob:` 或内联脚本，可改用 SDK 生成的
+静态同源线程文档：
+
+```ts
+await mountTinyProgram({
+  container: document.getElementById('app'),
+  source: '/generated/apps/demo/generated',
+  threads: { baseUrl: '/tiny-threads' },
+})
+```
+
+`@tiny/web-sdk` 构建会在 `dist/threads/` 输出 `service.html` / `render.html` 及对应 JS；
+配置通过 URL fragment 传递，因此宿主 CSP 可使用 `script-src 'self'`（WebAssembly 仍需
+`'wasm-unsafe-eval'`）和 `frame-src 'self'`，线程内样式注入仍需要 `style-src 'unsafe-inline'`。
+
 需要自建宿主时，再按上面的分层直接使用 `bootServiceEntry` / `bootRenderEntry`。SDK 内部也使用同样的两个入口，只是把线程入口、wasm 和默认 handler 一起交付。
 :::
 :::::
@@ -291,7 +306,9 @@ API 表由宿主入口组装后以值的形式传给 `ServiceThreadOptions.apiHo
 :::card{tag="tests/host" title="无界面多应用宿主"}
 Vite 只提供 `index.html` 宿主。宿主读取 `generated/apps.json`，用 `?app=<id>` 选择 fixture（缺省取清单第一项），通过 `mountTinyProgram` 挂到 `#app`，再暴露少量 `window.__tinyRuntime` 表面给 Playwright。
 
-service/render 线程文档由 SDK 在构建时打进 bundle，运行时生成逐页唯一的 blob URL；宿主页不需要再写 `service.html` / `render.html`。
+默认 service/render 线程文档由 SDK 在构建时打进 bundle，运行时生成逐页唯一的 blob URL；
+宿主页不需要再写 `service.html` / `render.html`。`threads.baseUrl` 模式改用 SDK 输出到
+`dist/threads/` 的静态同源文档。
 :::
 
 :::card{tag="静态资源" title="产物怎么到线程里"}
@@ -405,8 +422,9 @@ SDK 的产物加载器用带打包器忽略提示的 `import(url)` 加载 templa
 这些是生产化之前需要知道的事实，不是设计目标。
 
 ::::cards
-:::card{tag="origin" tone="warn" title="postMessage 使用 '*'"}
-宿主转移端口、线程发送 ready 时都使用 `'*'` 作为 targetOrigin；线程侧也没有校验 origin。当前默认是同源静态部署。
+:::card{tag="origin" tone="good" title="窗口消息限定同源"}
+线程 ready、runtime port 和宿主事件只向同源 targetOrigin 发送；线程侧校验父窗口来源与 origin。
+当前线程文档仍必须与宿主页同源；`file:` / opaque origin 是兼容性回退。
 :::
 
 :::card{tag="sandbox" tone="warn" title="iframe 没有 sandbox"}
@@ -431,6 +449,11 @@ service iframe 只是视觉上隐藏，没有 sandbox 属性，仍然可以访�
 
 :::card{tag="reload" tone="warn" title="没有热更新"}
 产物变化后必须重新 reload 或 launch，没有 HMR，也没有协议级的 artifact reload。devtool 的 Reload 会重建整个 SDK 会话。
+:::
+
+:::card{tag="csp" tone="good" title="严格 CSP 可托管线程"}
+`threads.baseUrl` 使用静态同源线程文档和 URL fragment 配置，不需要内联脚本、`blob:` 或
+`unsafe-eval`；静态线程文档仍受与宿主同源的信任边界约束。
 :::
 
 :::card{tag="subpackage" tone="warn" title="没有子包按需加载"}

@@ -33,4 +33,5 @@ ios/TinyKit/Sources/tiny_host_core_ffiFFI/include/*.h
 ios/TinyKit/Sources/TinyKit/Resources/Runtime/*
 !ios/TinyKit/Sources/TinyKit/Resources/Runtime/.gitkeep
 ios/TinyKit/.build/
+ios/TinyKit/Vendor/
 ios/Vendor/

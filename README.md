@@ -147,7 +147,7 @@ const program = await mountTinyProgram({
 await program.navigateTo('/pages/detail/detail?id=1')
 ```
 
-`source` 指向 `tiny build` 的产物目录。默认提供 storage/network/文件系统/媒体/toast/modal 等 Web 宿主 API，`api.handlers` 可按 handler key 覆盖，`program.capabilities.apis` 可查询当前宿主实际支持的能力。SDK 自带 service/render 线程文档与 wasm，宿主页不需要另写 `service.html` / `render.html`。细节见 [sdks/web/README.md](sdks/web/README.md)。
+`source` 指向 `tiny build` 的产物目录。默认提供 storage/network/文件系统/媒体/toast/modal 等 Web 宿主 API，`api.handlers` 可按 handler key 覆盖，`program.capabilities.apis` 可查询当前宿主实际支持的能力。SDK 自带 service/render 线程文档与 wasm，宿主页不需要另写 `service.html` / `render.html`；严格 CSP 页面可传 `threads: { baseUrl }` 改用 SDK 构建输出的静态同源线程文档。细节见 [sdks/web/README.md](sdks/web/README.md)。
 
 完整示例在 [examples/web-embed](examples/web-embed)：仓库内运行 `pnpm example:web`（`:5188`）。
 公共包的本地 tarball 打包与分发范围见 [docs/packaging.md](docs/packaging.md)；仓库不发布公共 npm。
@@ -168,8 +168,9 @@ let view = TinyProgramView(program: program) {
 }
 ```
 
-Rust HostCore 的 Swift/C 绑定生成到 TinyKit，生成的静态库当前由宿主 Xcode target 链接；
-具体路径和后续二进制分发说明见 [ios/TinyKit/README.md](ios/TinyKit/README.md)。
+Rust HostCore 会被打包为 `TinyHostCoreFFI.xcframework` 并由 Swift Package 的 binary target
+链接；`pnpm release:tinykit` 生成不依赖 monorepo 的自包含 Swift Package 归档。
+具体说明见 [ios/TinyKit/README.md](ios/TinyKit/README.md)。
 
 ## 兼容输入与内部命名
 

@@ -79,7 +79,7 @@ function run(command, args) {
 }
 
 async function buildHostCoreFfi() {
-  console.log('Building UniFFI HostCore for the iOS simulator...')
+  console.log('Building UniFFI HostCore and XCFramework...')
   run('node', [path.join(iosDir, 'scripts/build-host-core-ffi.mjs')])
 }
 

@@ -3,14 +3,14 @@ title: '用真实小程序验收，'
 highlight: '不只跑单元测试'
 eyebrow: '测试与验收'
 lede: >-
-  Tiny 的验收会编译真实的 WXML、WXSS 和 JS，启动 service 逻辑树和宿主渲染树，在 Chromium 里点击、输入、导航，失败时保存截图。583 个单元测试覆盖协议、组件语义、tree 同步和编译逻辑，80 个浏览器步骤验证端到端行为；iOS 宿主另有 12 个 fixture 的 WKWebView + JSCore smoke（示例经 `ios/TinyKit` 接入）。
+  Tiny 的验收会编译真实的 WXML、WXSS 和 JS，启动 service 逻辑树和宿主渲染树，在 Chromium 里点击、输入、导航，失败时保存截图。882 个单元测试覆盖协议、组件语义、tree 同步和编译逻辑，97 个浏览器步骤验证端到端行为；iOS 宿主另有 12 个 fixture 的 WKWebView + JSCore smoke（示例经 `ios/TinyKit` 接入）。
 stats:
-  - ['583', '单元测试']
-  - ['80', '浏览器步骤']
-  - ['5', '浏览器流程']
-  - ['9', '测试小程序']
-  - ['9', 'iOS fixture smoke']
-description: '小程序引擎的验收方式：构建、内核检查、583 个单元测试、80 个浏览器步骤、九套测试小程序和 iOS 宿主 smoke。'
+  - ['882', '单元测试']
+  - ['97', '浏览器步骤']
+  - ['6', '浏览器流程']
+  - ['12', '测试小程序']
+  - ['12', 'iOS fixture smoke']
+description: '小程序引擎的验收方式：构建、内核检查、882 个单元测试、97 个浏览器步骤、十二套测试小程序和 iOS 宿主 smoke。'
 name: '测试'
 pageTitle: '测试与验收 · Tiny 小程序引擎'
 order: 8
@@ -31,32 +31,33 @@ pnpm accept:glass-easel 是唯一完整的端到端入口，任何单个包的�
 | 校验 fixture 平台 | 扫描 `tests/apps/*` 与 `tests/e2e/*` 的 `app.json`、页面/组件配置和 `project.config.json`，要求统一为 WebView + glass-easel、基础库 3.17.5，禁止 Skyline 覆盖。 | `pnpm check:fixture-platform` |
 | 构建 12 个目标 | 通过 turbo 构建 css-units、manifest、wxs-runtime、stylesheet-compiler、template-compiler、bridge、cli、runtime、api、host-web-components、host-core-wasm 和 host-web；本地命中 turbo 缓存时约 1 秒。 | `pnpm build:glass-easel` |
 | 检查内核依赖 | 从 packages/runtime/src/index.ts、packages/api/src/index.ts 和 packages/wxs-runtime/src/index.ts 遍历依赖图，禁止浏览器全局，也禁止反向依赖 @tiny/host-* 或 hosts/*；WXS 语言级 require 单独放行。 | `pnpm check:runtime-purity` |
-| 一次跑完单元测试 | 根 `vitest.workspace.ts` 把 12 个包的配置装进同一个 Vitest 进程，各包仍保留自己的 alias、snapshot 和 globals 配置；单包调试仍可 `pnpm --filter <package> test`。 | `pnpm test` |
+| 一次跑完单元测试 | 根 `vitest.workspace.ts` 把 14 个包的配置装进同一个 Vitest 进程，各包仍保留自己的 alias、snapshot 和 globals 配置；单包调试仍可 `pnpm --filter <package> test`。 | `pnpm test` |
 | 一次编译全部 fixture | 12 个测试小程序（`tests/apps` + `tests/e2e`）并发编译到 `tests/host/generated/apps/<id>/generated`，并写入 `apps.json` 清单；比逐段重编译少 3 次覆盖和 1 次恢复。 | `node scripts/compile-apps.mjs --all` |
 | 启动两个宿主 | 测试宿主（默认 5199）与调试器（默认 5180）各启动一次，结束后只关闭一次。 | `node scripts/accept-glass-easel.mjs` |
-| P0 demo 流程 | 29 步：启动、渲染、作用域样式、快照、自定义事件、checkbox/slider/switch、导航、输入、storage、toast、组件语义、样式隔离、按钮矩阵、relations、WXS 本地事件与 change:prop、catchtouchmove 滚动锁、真实滚动触发 `onPageScroll`、canvas 诊断和零 console error。 | `runBrowserAcceptance({ baseUrl, app: 'demo' })` |
-| mini 流程 | 共享同一棵产物树，用 `?app=mini` 选择；10 步：真实 todos、双组件实例、import/include/template、输入、ECharts、子包、warning 和零错误。 | `runMiniProgramAcceptance({ baseUrl, app: 'mini' })` |
-| Taro 3 流程 | 用 `?app=todo` 读取 Taro 3 预构建产物；6 步：Redux todos、Enter 新增、勾选、筛选、清空和零错误。 | `runTaroAcceptance({ baseUrl, app: 'todo' })` |
-| WeChat demo 流程 | 用 `?app=wechat-demo` 读取官方示例子集；12 步：组件索引、button 页、aria、swiper、radio、API 页、navigator、WXS 拖拽、Canvas 2D/WebGL 和零错误。 | `runWechatDemoAcceptance({ baseUrl, app: 'wechat-demo' })` |
+| P0 demo 流程 | 36 步：启动、渲染、作用域样式、快照、自定义事件、checkbox/slider/switch、导航、输入、storage、toast、组件语义、样式隔离、按钮矩阵、relations、WXS 本地事件与 change:prop、catchtouchmove 滚动锁、真实滚动触发 `onPageScroll`、canvas 诊断和零 console error。 | `runBrowserAcceptance({ baseUrl, app: 'demo' })` |
+| mini 流程 | 共享同一棵产物树，用 `?app=mini` 选择；12 步：真实 todos、双组件实例、import/include/template、输入、ECharts、子包、warning 和零错误。 | `runMiniProgramAcceptance({ baseUrl, app: 'mini' })` |
+| Taro 3 流程 | 用 `?app=todo` 读取 Taro 3 预构建产物；7 步：Redux todos、Enter 新增、勾选、筛选、清空和零错误。 | `runTaroAcceptance({ baseUrl, app: 'todo' })` |
+| WeChat demo 流程 | 用 `?app=wechat-demo` 读取官方示例子集；13 步：组件索引、button 页、aria、swiper、radio、API 页、navigator、WXS 拖拽、Canvas 2D/WebGL 和零错误。 | `runWechatDemoAcceptance({ baseUrl, app: 'wechat-demo' })` |
 | API probe 流程 | 用 `?app=api-probe` 跑新增 API；10 步：确定性探针（storage/batch/fs/offscreen/worker）、request/download、chooseImage/chooseMedia/chooseVideo、innerAudio、scanCode 诚实失败、map context、零 page error / 零 error 诊断。 | `runApiProbeAcceptance({ baseUrl, app: 'api-probe' })` |
-| 调试器流程 | `TINY_DEVTOOL_RUNTIME_ROOT` 指向同一棵产物树，不再重编译 12 个 fixture；9 步：默认应用列表、点击启动、状态投影、渲染、导航/返回、逐应用预览与 3 个应用 LRU 保活、回到列表/深链/页面栈上限/Reload/Close app、零错误；渲染树由 `bootRenderEntry` 创建。 | `runDevtoolAcceptance({ baseUrl: devtoolUrl })` |
+| 调试器流程 | `TINY_DEVTOOL_RUNTIME_ROOT` 指向同一棵产物树，不再重编译 12 个 fixture；19 步：默认应用列表、点击启动、状态投影、渲染、导航/返回、逐应用预览与 3 个应用 LRU 保活、回到列表/深链/页面栈上限/Reload/Close app、零错误；渲染树由 `bootRenderEntry` 创建。 | `runDevtoolAcceptance({ baseUrl: devtoolUrl })` |
 :::
 
 :::callout{title="六段流程共享产物树，并行执行"}
 全部 fixture 只编译一次到 `tests/host/generated/apps/<id>`，测试宿主用 `?app=` 选择，调试器把同一个目录挂到 `/runtime`。因为不再有阶段重写别人的产物，六段浏览器验收共用一个 Chromium（每段独立 page/context）并行执行；单步日志带 `[P0]`、`[mini]` 等前缀，失败仍按阶段输出 `currentStep` 并保存截图。
 :::
 
-## 76 个步骤怎么分配 {#flows kicker="浏览器流程"}
+## 97 个浏览器步骤怎么分配 {#flows kicker="浏览器流程"}
 
 每一步都在真实 Chromium 中执行，会检查页面状态、DOM、像素或 console。
 
 | 流程 | 测试小程序 | 步数 | 验证内容 |
 | --- | --- | --- | --- |
-| P0 demo | `tests/e2e/demo` | 29 | 双线程启动、内置组件、按钮矩阵、样式作用域、事件、导航、storage、WXS 事件、滚动锁、页面滚动 `onPageScroll`、canvas 诊断、组件语义、零 console error |
-| 现有示例 | `tests/apps/mini` | 10 | 真实 todos、双 add-button 实例、import/include/template、输入、ECharts 柱状图、子包、warning |
-| Taro 3 | `tests/apps/todo` | 6 | Redux todos、输入 + Enter、勾选、筛选、清空、零错误 |
-| WeChat demo | `tests/apps/wechat-demo` | 12 | 组件索引、button 页、aria、text、swiper autoplay、radio、storage API 页、navigator、WXS 拖拽、Canvas 2D/WebGL、零错误 |
-| 调试器 | `apps/devtool` | 9 | 默认列表和启动、状态投影、元素树、导航/返回、逐个预览测试应用、3 应用 LRU 保活、页面栈上限、Reload/Close app、零错误 |
+| P0 demo | `tests/e2e/demo` | 36 | 双线程启动、内置组件、按钮矩阵、样式作用域、事件、导航、storage、WXS 事件、滚动锁、页面滚动 `onPageScroll`、canvas 诊断、组件语义、零 console error |
+| 现有示例 | `tests/apps/mini` | 12 | 真实 todos、双 add-button 实例、import/include/template、输入、ECharts 柱状图、子包、warning |
+| Taro 3 | `tests/apps/todo` | 7 | Redux todos、输入 + Enter、勾选、筛选、清空、零错误 |
+| WeChat demo | `tests/apps/wechat-demo` | 13 | 组件索引、button 页、aria、text、swiper autoplay、radio、storage API 页、navigator、WXS 拖拽、Canvas 2D/WebGL、零错误 |
+| API probe | `tests/e2e/api-probe` | 10 | 确定性 API、请求/下载、图片选择、音频、诚实失败、map context、零错误 |
+| 调试器 | `apps/devtool` | 19 | 默认列表和启动、状态投影、元素树、导航/返回、逐个预览测试应用、3 应用 LRU 保活、页面栈上限、Reload/Close app、零错误 |
 
 ::::split
 :::card{title="检查哪些内容"}
@@ -74,24 +75,26 @@ Playwright 失败时会保存截图，并输出页面错误和 console 错误。
 :::
 ::::
 
-## 583 个单元测试，一次运行 {#units kicker="单元测试"}
+## 882 个单元测试，一次运行 {#units kicker="单元测试"}
 
-12 个包各有自己的 `vitest.config.ts`，根 `vitest.workspace.ts` 把它们装进同一个 Vitest 进程：一次启动、并行执行各包测试，但 alias、snapshot 格式和 globals 仍按包隔离。需要单独排查时仍可运行 `pnpm --filter <package> test`。
+14 个包各有自己的 `vitest.config.ts`，根 `vitest.workspace.ts` 把它们装进同一个 Vitest 进程：一次启动、并行执行各包测试，但 alias、snapshot 格式和 globals 仍按包隔离。需要单独排查时仍可运行 `pnpm --filter <package> test`。
 
 | Package | 数量 | 重点 |
 | --- | --- | --- |
 | `@tiny/manifest` | 2 | 固定引擎命名、builtin tags、WXS 保留名 |
-| `@tiny/css-units` | 2 | rpx 750、vw 舍入、无 rpx 文本保持 |
+| `@tiny/css-units` | 4 | rpx 750、vw 舍入、无 rpx 文本保持 |
 | `@tiny/bridge` | 14 | 信封校验、版本和路由错误、payload 校验、握手、调用关联、超时、关闭、批处理顺序、诊断插队、`callSync` 请求/reply 与跨 realm 结果 |
 | `@tiny/wxs-runtime` | 16 | 模块加载、循环依赖、相对 require、constructor、globals、origin / resolve、模块表、页级 runtime 状态隔离、释放与指定页调用 |
 | `@tiny/template-compiler` | 49 | 脚本依赖、WXS transform、模块表、动态事件元数据、change:prop、mut-bind 参数、import/include、模板别名、ProcGen 签名、绑定表复用、事件简写、data-* 绑定、stringify 往返、每次模板求值重新选择页级 WXS |
 | `@tiny/stylesheet-compiler` | 36 | class/tag 前缀、rpx/calc、@import 编码和包装、@layer、:host 低优先级、hostAttribute、keyframes、page 根节点 |
-| `@tiny/cli` | 30 | manifest 全产物、兼容输入配置、WXS 双注册、配置合并、service/templates 入口、TS/source map、样式 role、tag marker、npm 构建与项目配置校验 |
-| `@tiny/host-web-components` | 24 | 内置组件 batches、共享 behaviors 和默认样式断言；`canIUse` 用的组件属性清单与真实定义保持一致；组件行为细节由 host-web 的 render-tree 测试覆盖 |
-| `@tiny/host-web` | 109 | DOM render tree、built-in composition、事件、WXS dispatch、event compositor、内置组件与渲染树集成 |
-| `@tiny/runtime` | 198 | 全局安装和命名、双线程 bootstrap、逻辑树、tree protocol、pageframe 组件身份、微信 `ready` 顺序、locator 寻址与组件 shadow target、pageframe 数据投影、组件 schema 与页级可见性、behaviors/observers/relations/definitionFilter/externalClasses/styleIsolation/selectComponent、trait behaviors、generics/pureDataPattern、组件型页面、资源、5 个导航 API、页面/应用生命周期、页面栈快照与 exitState、API 注入缝、诊断、WXS 宽松求值、页面/组件模板页级状态、`this.animate`、事件冒泡/几何 |
-| `@tiny/api` | 38 | 微信兼容 API 表：storage 同步/异步、request 回调、导航与 EventChannel、base64/ArrayBuffer 转换、`canIUse` schema 解析（API/对象/组件三类）、全局 `wx.onXXX` 事件 hub、动画与 canvas stub |
-| `devtool` | 14 | 元素树投影、页面栈保存值合并、导航 chrome、`launchExitState` 选择 |
+| `@tiny/cli` | 37 | manifest 全产物、兼容输入配置、WXS 双注册、配置合并、service/templates 入口、TS/source map、样式 role、tag marker、npm 构建与项目配置校验 |
+| `@tiny/host-web-components` | 38 | 内置组件 batches、共享 behaviors 和默认样式断言；`canIUse` 用的组件属性清单与真实定义保持一致；组件行为细节由 host-web 的 render-tree 测试覆盖 |
+| `@tiny/host-web` | 231 | DOM render tree、built-in composition、事件、WXS dispatch、event compositor、内置组件与渲染树集成 |
+| `@tiny/web-sdk` | 11 | 产物加载、默认宿主能力推导、安全区处理和线程配置序列化/URL fragment 传递 |
+| `@tiny/runtime` | 225 | 全局安装和命名、双线程 bootstrap、逻辑树、tree protocol、pageframe 组件身份、微信 `ready` 顺序、locator 寻址与组件 shadow target、pageframe 数据投影、组件 schema 与页级可见性、behaviors/observers/relations/definitionFilter/externalClasses/styleIsolation/selectComponent、trait behaviors、generics/pureDataPattern、组件型页面、资源、5 个导航 API、页面/应用生命周期、页面栈快照与 exitState、API 注入缝、诊断、WXS 宽松求值、页面/组件模板页级状态、`this.animate`、事件冒泡/几何 |
+| `@tiny/api` | 190 | 微信兼容 API 表：storage 同步/异步、request 回调、导航与 EventChannel、base64/ArrayBuffer 转换、`canIUse` schema 解析（API/对象/组件三类）、全局 `wx.onXXX` 事件 hub、动画与 canvas stub |
+| `devtool` | 18 | 元素树投影、页面栈保存值合并、导航 chrome、`launchExitState` 选择 |
+| `@tiny/devtool-simulator` | 11 | 模拟器视图与样式 |
 
 :::callout{title="单测也会跑真实连接"}
 Bridge 测试会真的建立两条内存连接并完成握手；runtime 测试会启动 service 逻辑树和 headless pageframe、注册 Page、执行 bootstrap 和导航，并验证 tree flow、数据与组件身份投影。这里没有把整个引擎 mock 掉的做法。
@@ -103,12 +106,18 @@ iOS 宿主不进入 `pnpm accept:glass-easel`，因为它依赖已安装的 iOS 
 
 ```bash
 pnpm ios:assets       # 构建 @tiny/host-ios + 编译 tests/apps 全部 fixture
+pnpm ios:tinykit:test # 运行 TinyKit SwiftPM 资源/FFI/模型测试
 pnpm ios:sim          # 构建 TinyHost.app，逐个 fixture 在模拟器里 smoke
 pnpm ios:device       # 构建/签名/安装到已连接的物理 iPhone
+pnpm release:tinykit  # 打包自包含的 TinyKit Swift Package
 pnpm ios:smoke:jsc    # 在 macOS jsc 里启动 demo 的 service engine + app-data
 ```
 
-`pnpm ios:sim` 默认跑 `Generated/apps.json` 里的全部 7 个 fixture：demo、mini、todo、wechat-demo、echarts、vant、weui。每个 fixture 都验证 native HostCore 启动、首屏、页面导航/tab 切换和 Launcher 截图；ECharts 截图确认 Canvas display-list 已到达 render WKWebView。产物在 `ios/.artifacts/`，不提交。
+`pnpm ios:sim` 默认跑 `Generated/apps.json` 里的全部 12 个 fixture：demo、mini、todo、wechat-demo、echarts、api-probe、custom-tab、vant、weapp-vite、weapp-vite-native、wechat-parity、weui。每个 fixture 都验证 native HostCore 启动、首屏、页面导航/tab 切换和 Launcher 截图；ECharts 截图确认 Canvas display-list 已到达 render WKWebView。产物在 `ios/.artifacts/`，不提交。
+
+TinyKit 的 Rust HostCore 以 XCFramework binary target 交付；`pnpm release:tinykit` 会生成包含
+FFI 绑定、运行时 JS 资源、XCFramework 和测试的自包含 Swift Package 归档。`TinyKit` 的
+SwiftPM 测试验证资源打包、HostCore 二进制加载和注册表模型解码。
 
 真机安装使用 `pnpm ios:device`（Xcode 自动签名 + `devicectl`）；首次启动前仍需在设备上信任开发者证书。真机 smoke 不替代性能、安全或长时运行测试。
 
@@ -145,7 +154,7 @@ pnpm ios:smoke:jsc    # 在 macOS jsc 里启动 demo 的 service engine + app-da
 测试宿主只调用 `host.launch()`，然后用 Playwright 操作页面并读取 `host.diagnostics` / `host.apiRegistry.storage`；devtool 通过 client 做导航、前后台、重载和元素树检查。两者都不直接读取 iframe 全局变量。更多差异见 [宿主适配](#/hosts)。
 :::
 
-## 九个测试小程序，覆盖不同产物 {#fixtures kicker="测试小程序"}
+## 12 个测试小程序，覆盖不同产物 {#fixtures kicker="测试小程序"}
 
 fixture 不是单元测试里的假数据，而是完整的小程序源码或预构建产物。
 
@@ -165,6 +174,9 @@ fixture 不是单元测试里的假数据，而是完整的小程序源码或预
 | `echarts` | 22 个页面的历史示例 | 早期 ECharts 集成参考资料 | 否 |
 | `vant` | 13 个页面 | Vant Weapp 的 dashboard、button、calendar、cascader 等页面，调试器逐个预览 | 是（调试器） |
 | `weui` | 54 个页面 | WeUI 的表单、按钮和示例页，调试器逐个预览 | 是（调试器） |
+| `api-probe` | 14 个页面 + worker | 200+ 个 API 画廊用例：存储、网络、媒体、Canvas、扫描、蓝牙、beacon、sockets、传感器、worker 和生命周期 | 是（浏览器 + iOS） |
+| `weapp-vite` | 2 个页面 | weapp-vite + Wevu（Vue SFC）构建产物：Wevu runtime、`setup()`、setData.pick、binding manifest、页面布局 | 是（编译 + iOS smoke） |
+| `weapp-vite-native` | 2 个页面 | weapp-vite 原生模板构建产物：rolldown CommonJS chunk、共享模块和布局 | 是（编译 + iOS smoke） |
 
 `wechat-parity` 先用 `pnpm compile:wechat-parity` 生成 Tiny 产物，在 5199 启动测试宿主
 （`pnpm --filter @tiny/cli exec vite --config ../../tests/host/vite.config.ts --port 5199 --host 127.0.0.1`，

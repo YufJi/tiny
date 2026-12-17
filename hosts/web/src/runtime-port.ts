@@ -19,6 +19,10 @@ export function listenForRuntimePort(
   options: RuntimePortOptions = {},
 ): () => void {
   const listener = (event: MessageEvent) => {
+    if (window.parent !== window) {
+      if (event.source !== window.parent) return
+      if (window.location && window.location.origin !== 'null' && event.origin !== window.location.origin) return
+    }
     const data = event.data as RuntimePortMessage | undefined
     if (data?.type !== BROWSER_RUNTIME_NAMES.runtimePort || data.channel !== channel) return
     const port = event.ports[0]
@@ -27,10 +31,13 @@ export function listenForRuntimePort(
   }
   window.addEventListener('message', listener)
   if (window.parent !== window) {
+    const targetOrigin = !window.location || window.location.origin === 'null'
+      ? '*'
+      : window.location.origin
     window.parent.postMessage({
       type: BROWSER_RUNTIME_NAMES.runtimePortReady,
       channel,
-    }, '*')
+    }, targetOrigin)
   }
   return () => window.removeEventListener('message', listener)
 }

@@ -6,6 +6,7 @@ export type { TinyProgramSource } from './artifacts'
 export type { TinyWebDeviceOptions } from './device'
 export type {
   TinyProgramApiOptions,
+  TinyProgramThreadOptions,
   TinyProgramOptions,
   TinyPageStateSnapshot,
   TinyWebIdentity,

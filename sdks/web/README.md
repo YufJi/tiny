@@ -38,6 +38,25 @@ await program.destroy()
 service 线程通过同步通道读取宿主事实（系统信息、存储），因此嵌入页需要能执行
 WebAssembly，并允许 SDK 创建的 blob 线程文档运行内联脚本。
 
+### 严格 CSP
+
+默认线程是带内联配置的 blob 文档。页面若禁止 `blob:` 或内联脚本，可把 SDK 生成的
+`dist/threads/{service,render}.{html,js}` 复制到同源静态目录，再使用静态线程模式：
+
+```ts
+await mountTinyProgram({
+  container,
+  source: '/miniprogram',
+  threads: { baseUrl: '/tiny-threads' },
+})
+```
+
+静态文档通过 URL fragment（`#tiny-thread-config=<base64url>`）接收线程配置，不再需要
+内联配置脚本。宿主 CSP 可保持 `script-src 'self'`（WebAssembly 仍需
+`'wasm-unsafe-eval'`）、`frame-src 'self'`；线程内的动态样式仍需要
+`style-src 'unsafe-inline'`。线程文档必须和宿主页同源。`tiny dev` 预览默认使用
+这种静态线程模式。
+
 ## API
 
 ```ts
@@ -56,6 +75,11 @@ type TinyProgramOptions = {
     /** 显式指定胶囊矩形，默认由窗口尺寸推算。 */
     menuButton?: TinyWebMenuButtonRect
   }
+  /**
+   * 使用同源静态线程文档，而不是默认的 blob 文档。baseUrl 指向包含
+   * `service.html` / `render.html` 及对应 JS 的目录。
+   */
+  threads?: { baseUrl: string }
   storage?: StorageValues
   onStorageChange?: () => void
   api?: {
@@ -142,6 +166,8 @@ const program = await mountTinyProgram({
 
 - 默认的 service/render 线程由 SDK 生成 blob 文档，线程脚本在 SDK 构建时打进 bundle；
   接入方不需要复制 `service.html`、`render.html` 或配置线程资源路径。
+- 严格 CSP 页面可以改用 `threads.baseUrl`，由 SDK 生成的静态同源文档承载线程；
+  配置通过 URL fragment 传递。默认模式仍保留，兼容零配置嵌入。
 - HostCore wasm 以 base64 内嵌在 SDK bundle 里，不依赖额外的 `.wasm` 静态资源。
 - 产物加载统一走 `manifest.entries`、`manifest.styles`、`manifest.assets`；SDK 不
   假设 `templates.js` / `service.js` 的文件名。
@@ -150,3 +176,18 @@ const program = await mountTinyProgram({
   在 `mountTinyProgram` 的 rejection 里给出原因，而不是只等 15 秒超时。
 - 线程文档和宿主页同源。产物目录可以放到 CDN（需要 CORS 与模块 MIME），但同步
   通道依赖同源 iframe，因此默认线程文档不能跨源部署。
+
+## 验证
+
+```bash
+pnpm sdk:web:check    # 严格 CSP 下的 browser.js + 静态线程浏览器 smoke
+pnpm tiny:dev:check   # tiny dev 预览、修改 WXML 后重建和 reload 的浏览器 smoke
+```
+
+`sdk:web:check` 支持 `--browser chromium|firefox|webkit`；CI 在 Linux 上运行这三个
+browser，其中 Chromium 使用系统 Chrome，Firefox/WebKit 使用 Playwright browser。
+本地使用 Firefox/WebKit 前先下载对应 browser：
+
+```bash
+node node_modules/playwright-core/cli.js install firefox webkit
+```

@@ -139,9 +139,11 @@ ios/Generated/
 The native adapter now has a UniFFI-bound Rust HostCore slice:
 
 ```bash
-pnpm ios:host-core   # build simulator staticlib + generate TinyKit FFI bindings
+pnpm ios:host-core   # build simulator/device XCFramework + generate TinyKit FFI bindings
+pnpm ios:tinykit:test # TinyKit SwiftPM tests on iOS Simulator
 pnpm ios:sim         # assets + native build + HostCore smoke
 pnpm ios:device      # build simulator/device FFI, sign, install and launch on a connected iPhone
+pnpm release:tinykit # package a self-contained TinyKit Swift Package archive
 ```
 
 `TinyKitDiagnostics.hostCoreSmoke()` creates a `RustHostCore` through the generated Swift
@@ -158,9 +160,10 @@ The native adapter now also has:
 `NativeRenderSurface` pages. The smoke launches the demo through this native path
 `HostCoreRuntime` is the production path; there is no JS-host fallback.
 
-FFI 绑定和 C 头生成到 TinyKit 的源码目录；生成的 Rust 静态库仍由 TinyHost target
-通过 `-ltiny_host_core_ffi` 和 `Vendor/sim` / `Vendor/device` 链接。`ios/Generated/`
-是示例 app 数据的 folder reference，构建前必须存在。
+FFI 绑定和 C 头生成到 TinyKit 的源码目录；模拟器和真机 Rust 静态库会打包为
+`TinyKit/Vendor/TinyHostCoreFFI.xcframework`，由 `Package.swift` 的 binary target
+链接，`TinyHost` target 不再手写 `-ltiny_host_core_ffi` 或静态库搜索路径。
+`ios/Generated/` 是示例 app 数据的 folder reference，构建前必须存在。
 
 一条命令验收（推荐）：
 
@@ -365,7 +368,6 @@ Host orchestration 已抽取到 `ios/TinyKit` Swift Package，`ios/TinyHost` 只
 
 后续：
 
-- 把 Rust HostCore 静态库打成 XCFramework，作为 Swift Package binary target 分发
 - 更强的 native interaction smoke（tap、scroll、Canvas 操作）
 - 真机自动化 smoke（device build/install 已跑通）
 - 子包按需加载和真机分发签名

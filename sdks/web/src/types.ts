@@ -24,6 +24,16 @@ export type TinyWebIdentity = {
   envVersion?: 'develop' | 'trial' | 'release'
 }
 
+export type TinyProgramThreadOptions = {
+  /**
+   * Directory URL serving the SDK's static thread documents (`service.html`,
+   * `render.html`, and their JS). Use this instead of per-program blob
+   * documents when embedding under a strict Content-Security-Policy that
+   * disallows inline scripts and blob frames.
+   */
+  baseUrl: string
+}
+
 export type TinyProgramApiOptions = {
   /** Replace individual default host handlers by API handler key. */
   handlers?: Partial<HostApiHandlers>
@@ -55,6 +65,12 @@ export type TinyProgramOptions = {
   initialExitState?: unknown
   maxPageStack?: number
   device?: TinyWebDeviceOptions
+  /**
+   * Serve the runtime threads from static same-origin documents (the files
+   * emitted in `@tiny/web-sdk/dist/threads`) instead of blob documents with
+   * inline configuration. Defaults to blob documents.
+   */
+  threads?: TinyProgramThreadOptions
   /**
    * In-memory storage values. When omitted the SDK loads and flushes
    * `localStorage` under `tiny.storage.<appId>`.

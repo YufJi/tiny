@@ -44,5 +44,23 @@ pnpm release:pack
 
 iOS 宿主通过 `ios/TinyKit` Swift Package 消费，不进入上面的 tarball 列表。运行时 JS 资源由
 `pnpm ios:assets` 写入 package resources；UniFFI Swift/C 绑定写入包内源码目录。Rust HostCore
-静态库目前由宿主 Xcode target 链接，后续再打包为 XCFramework binary target，步骤见
-[ios/TinyKit/README.md](../ios/TinyKit/README.md)。
+的模拟器和真机静态库会打包为 `TinyHostCoreFFI.xcframework`，并在 `Package.swift` 中作为
+binary target 被 TinyKit 链接；`ios/TinyHost` 不再手写 Rust 链接参数。
+
+`pnpm release:tinykit` 生成自包含归档：
+
+```text
+.cache/release-packages/tinykit-<version>/TinyKit/
+.cache/release-packages/tinykit-<version>.zip
+.cache/release-packages/tinykit-<version>.zip.sha256
+```
+
+归档已包含 FFI 绑定、运行时资源、XCFramework 和 SwiftPM 测试。消费方解压后把 `TinyKit/`
+作为本地 package 添加即可，不需要本仓库的构建脚本。验证方式：
+
+```bash
+node ios/scripts/test-tinykit.mjs \
+  --package .cache/release-packages/tinykit-0.1.0/TinyKit
+```
+
+细节见 [ios/TinyKit/README.md](../ios/TinyKit/README.md)。

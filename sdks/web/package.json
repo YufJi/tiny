@@ -16,6 +16,9 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/browser.js",
       "default": "./dist/browser.js"
+    },
+    "./threads/*": {
+      "default": "./dist/threads/*"
     }
   },
   "files": [

@@ -11,6 +11,10 @@ let package = Package(
     .library(name: "TinyKit", targets: ["TinyKit"]),
   ],
   targets: [
+    .binaryTarget(
+      name: "TinyHostCoreFFI",
+      path: "Vendor/TinyHostCoreFFI.xcframework"
+    ),
     .target(
       name: "tiny_host_core_ffiFFI",
       path: "Sources/tiny_host_core_ffiFFI",
@@ -18,11 +22,16 @@ let package = Package(
     ),
     .target(
       name: "TinyKit",
-      dependencies: ["tiny_host_core_ffiFFI"],
+      dependencies: ["tiny_host_core_ffiFFI", "TinyHostCoreFFI"],
       path: "Sources/TinyKit",
       resources: [
         .copy("Resources/Runtime"),
       ]
+    ),
+    .testTarget(
+      name: "TinyKitTests",
+      dependencies: ["TinyKit"],
+      path: "Tests/TinyKitTests"
     ),
   ]
 )

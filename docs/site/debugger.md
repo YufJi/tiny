@@ -22,9 +22,9 @@ order: 7
 
 ## 直接打开调试器 {#live kicker="在线运行" nav="在线调试器"}
 
-面板会列出 tests/apps 下的全部测试应用。第一次打开时进入应用列表，点击应用后启动运行时，默认从它的首页开始。
+面板会列出 `tests/apps` 与 `tests/e2e` 下的全部测试应用。第一次打开时进入应用列表，点击应用后启动运行时，默认从它的首页开始。
 
-:::embed{src="./devtool/index.html" title="Tiny 在线调试器" label="Tiny Runtime Debugger" badge="7 个测试应用" open="在新标签页打开 ↗"}
+:::embed{src="./devtool/index.html" title="Tiny 在线调试器" label="Tiny Runtime Debugger" badge="12 个测试应用" open="在新标签页打开 ↗"}
 :::
 
 :::callout{title="这里跑的是真实运行时"}
@@ -126,7 +126,7 @@ Console 显示结构化诊断（最多保留 500 条），Elements 显示 `runti
 
 ::::cards{layout="three"}
 :::card{title="全部测试应用"}
-默认发布 `tests/apps` 下全部 7 个应用，和本地 `pnpm dev:devtool` 的选择器一致；产物约 20 MiB，已移除 source map。
+默认发布仓库全部 12 个测试应用（`tests/apps` + `tests/e2e`），和本地 `pnpm dev:devtool` 的选择器一致；产物约 20 MiB，已移除 source map。
 :::
 
 :::card{title="纯静态"}

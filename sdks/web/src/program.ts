@@ -11,7 +11,9 @@ import type { TinyPageStateSnapshot, TinyProgramOptions } from './types'
 import { createDefaultHostCoreFactory } from './wasm'
 import {
   THREAD_CONFIG_GLOBAL,
+  THREAD_CONFIG_HASH_KEY,
   THREAD_ERROR_MESSAGE,
+  encodeThreadConfig,
   serializeThreadConfig,
 } from './threads/thread-config'
 import type { TinyThreadConfig } from './threads/thread-config'
@@ -60,6 +62,29 @@ function createThreadUrl(source: string, configJson: string): string {
   )
 }
 
+function resolveThreadBaseUrl(baseUrl: string, pageHref: string): string {
+  let url: URL
+  try {
+    url = new URL(baseUrl, pageHref)
+  } catch (error) {
+    throw new TinyWebSdkError('INVALID_OPTIONS', `threads.baseUrl "${baseUrl}" is not a valid URL.`, {
+      cause: error,
+      hint: 'Pass a directory URL such as "/tiny-threads" or "https://example.test/tiny-threads".',
+    })
+  }
+  if (!url.pathname.endsWith('/')) url.pathname += '/'
+  if (url.origin !== 'null' && url.origin !== new URL(pageHref).origin) {
+    throw new TinyWebSdkError(
+      'INVALID_OPTIONS',
+      'Tiny SDK thread documents must be served from the same origin as the embedding page.',
+      { hint: 'The synchronous host bridge requires same-origin thread frames.' },
+    )
+  }
+  url.search = ''
+  url.hash = ''
+  return url.href
+}
+
 function createThreadErrorWatcher(view: Window, programId: string): {
   promise: Promise<never>
   dispose: () => void
@@ -79,6 +104,7 @@ function createThreadErrorWatcher(view: Window, programId: string): {
       data?.type !== THREAD_ERROR_MESSAGE
       || data.programId !== programId
     ) return
+    if (view.location.origin !== 'null' && event.origin !== view.location.origin) return
     const channel = data.channel === 'render' ? 'render' : 'service'
     rejectPromise?.(new TinyWebSdkError(
       'THREAD_BOOT_FAILED',
@@ -382,17 +408,30 @@ export async function mountTinyProgram(options: TinyProgramOptions): Promise<Tin
       : {}),
   }
   const configJson = serializeThreadConfig(threadConfig)
-  const serviceUrl = createThreadUrl(serviceThreadSource, configJson)
-  // One Blob shared by every page, but a distinct object URL per page: frame
-  // identity (devtools, Playwright, diagnostics) is addressed by URL.
-  const renderBlob = new Blob([createThreadHtml(renderThreadSource, configJson)], {
-    type: 'text/html',
-  })
-  const threadUrls = [serviceUrl]
-  const createRenderUrl = (): string => {
-    const url = URL.createObjectURL(renderBlob)
-    threadUrls.push(url)
-    return url
+  const threadUrls: string[] = []
+  let serviceUrl: string
+  let renderUrl: () => string
+  let renderUrlQuery = false
+  if (options.threads) {
+    const base = resolveThreadBaseUrl(options.threads.baseUrl, view.location.href)
+    const fragment = `${THREAD_CONFIG_HASH_KEY}=${encodeThreadConfig(threadConfig)}`
+    serviceUrl = `${base}service.html#${fragment}`
+    const renderDocument = `${base}render.html#${fragment}`
+    renderUrl = () => renderDocument
+    renderUrlQuery = true
+  } else {
+    serviceUrl = createThreadUrl(serviceThreadSource, configJson)
+    threadUrls.push(serviceUrl)
+    // One Blob shared by every page, but a distinct object URL per page: frame
+    // identity (devtools, Playwright, diagnostics) is addressed by URL.
+    const renderBlob = new Blob([createThreadHtml(renderThreadSource, configJson)], {
+      type: 'text/html',
+    })
+    renderUrl = () => {
+      const url = URL.createObjectURL(renderBlob)
+      threadUrls.push(url)
+      return url
+    }
   }
   const watcher = createThreadErrorWatcher(view, programId)
 
@@ -402,8 +441,8 @@ export async function mountTinyProgram(options: TinyProgramOptions): Promise<Tin
       appId,
       manifest,
       serviceUrl,
-      renderUrl: () => createRenderUrl(),
-      renderUrlQuery: false,
+      renderUrl,
+      renderUrlQuery,
       initialPath,
       container,
       apiHandlers,

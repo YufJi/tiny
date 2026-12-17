@@ -179,7 +179,7 @@ export class WasmBrowserHost {
     this.installSyncHost(iframe)
     iframe.contentWindow?.postMessage(
       { type: BROWSER_RUNTIME_NAMES.runtimePort, channel: 'service' },
-      '*',
+      threadTargetOrigin(),
       [channel.peerPort as unknown as Transferable],
     )
     this.serviceTransport.onFrame((frame) => {
@@ -326,7 +326,7 @@ export class WasmBrowserHost {
       type: BROWSER_RUNTIME_NAMES.hostEvent,
       name,
       payload,
-    }, '*')
+    }, threadTargetOrigin())
     return true
   }
 
@@ -519,7 +519,7 @@ export class WasmBrowserHost {
     const channel = createHostMessageChannelPair()
     iframe.contentWindow?.postMessage(
       { type: BROWSER_RUNTIME_NAMES.runtimePort, channel: 'render' },
-      '*',
+      threadTargetOrigin(),
       [channel.peerPort as unknown as Transferable],
     )
     const surface = this.pages.get(pageId)
@@ -783,6 +783,11 @@ function createThreadIframe(className: string, src: string): HTMLIFrameElement {
   return iframe
 }
 
+function threadTargetOrigin(): string {
+  if (typeof window === 'undefined' || !window.location) return '*'
+  return window.location.origin === 'null' ? '*' : window.location.origin
+}
+
 function createRenderIframe(
   renderUrl: string,
   pageId: string,
@@ -830,6 +835,7 @@ function waitForThreadReady(
       const data = event.data as { type?: string; channel?: string } | undefined
       if (data?.type !== BROWSER_RUNTIME_NAMES.runtimePortReady || data.channel !== channel) return
       if (event.source !== iframe.contentWindow) return
+      if (window.location && window.location.origin !== 'null' && event.origin !== window.location.origin) return
       cleanup()
       resolve()
     }
