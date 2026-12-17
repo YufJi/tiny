@@ -139,7 +139,7 @@ const browserHandlers = new Set([
   ...readHostHandlers('native/host-core/src/host/core.rs', /"([a-z][a-zA-Z]*\.[a-zA-Z]+)"/g),
 ])
 const iosHandlers = new Set([
-  ...readHostHandlers('ios/TinyHost/HostCoreRuntime.swift', /case "([a-z][a-zA-Z]*\.[a-zA-Z]+)":/g),
+  ...readHostHandlers('ios/TinyKit/Sources/TinyKit/HostCoreRuntime.swift', /case "([a-z][a-zA-Z]*\.[a-zA-Z]+)":/g),
   ...readHostHandlers('native/host-core/src/host/core.rs', /"([a-z][a-zA-Z]*\.[a-zA-Z]+)"/g),
 ])
 const declaredHosts = apiHostKeys()

@@ -42,7 +42,7 @@ function rustHandlerKeys(): Set<string> {
 }
 
 function swiftHandlerKeys(): Set<string> {
-  const source = read('ios/TinyHost/HostCoreRuntime.swift')
+  const source = read('ios/TinyKit/Sources/TinyKit/HostCoreRuntime.swift')
   return new Set(
     [...source.matchAll(/case "([a-zA-Z][a-zA-Z0-9.]*)":/g)].map((match) => match[1]!),
   )
