@@ -29,7 +29,7 @@ pnpm accept:glass-easel 是唯一完整的端到端入口，任何单个包的�
 | title | detail | code |
 | --- | --- | --- |
 | 校验 fixture 平台 | 扫描 `tests/apps/*` 与 `tests/e2e/*` 的 `app.json`、页面/组件配置和 `project.config.json`，要求统一为 WebView + glass-easel、基础库 3.17.5，禁止 Skyline 覆盖。 | `pnpm check:fixture-platform` |
-| 构建 12 个目标 | 通过 turbo 构建 css-units、manifest、wxs-runtime、stylesheet-compiler、template-compiler、bridge、cli、runtime、api、host-web-components、host-core-wasm 和 host-web；本地命中 turbo 缓存时约 1 秒。 | `pnpm build:glass-easel` |
+| 构建 12 个目标 | 通过 turbo 构建 css-units、manifest、wxs-runtime、stylesheet-compiler、template-compiler、bridge、cli、runtime、api、host-web-components、host-core-wasm 和 host-web，并把 devtool 前端组装为 CLI 内置界面；本地命中 turbo 缓存时约 1 秒。 | `pnpm build:glass-easel` |
 | 检查内核依赖 | 从 packages/runtime/src/index.ts、packages/api/src/index.ts 和 packages/wxs-runtime/src/index.ts 遍历依赖图，禁止浏览器全局，也禁止反向依赖 @tiny/host-* 或 hosts/*；WXS 语言级 require 单独放行。 | `pnpm check:runtime-purity` |
 | 一次跑完单元测试 | 根 `vitest.workspace.ts` 把 14 个包的配置装进同一个 Vitest 进程，各包仍保留自己的 alias、snapshot 和 globals 配置；单包调试仍可 `pnpm --filter <package> test`。 | `pnpm test` |
 | 一次编译全部 fixture | 12 个测试小程序（`tests/apps` + `tests/e2e`）并发编译到 `tests/host/generated/apps/<id>/generated`，并写入 `apps.json` 清单；比逐段重编译少 3 次覆盖和 1 次恢复。 | `node scripts/build/compile-apps.mjs --all` |

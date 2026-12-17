@@ -43,6 +43,11 @@ pnpm compile:devtool:all
 - `http://localhost:8080/?app=echarts`：历史 ECharts 示例
 - `?app=<app>&path=pages/...`：直接从指定页面启动
 
+调试器还支持供 `tiny dev` 使用的单项目开发模式：
+
+- `?single=1`：自动打开应用列表中的第一个项目，并隐藏 App list、Close app 和返回应用列表的入口。
+- `?dev=1`：连接 `/__tiny_dev/events`；编译成功时刷新当前应用的调试会话，编译失败时在页面底部显示构建错误浮层。
+
 应用清单由 `scripts/lib/devtool-apps.mjs` 扫描 `tests/apps` 生成到
 `static/runtime/apps.json`；目录名就是 `app` 参数。每个应用的首个页面来自其 `app.json`
 的 `pages[0]`。

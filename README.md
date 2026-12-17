@@ -153,8 +153,8 @@ await program.navigateTo('/pages/detail/detail?id=1')
 
 完整示例在 [examples/web-embed](examples/web-embed)：仓库内运行 `pnpm example:web`（`:5188`）。
 公共包的本地 tarball 打包与分发范围见 [docs/packaging.md](docs/packaging.md)；仓库不发布公共 npm。
-本地开发可以直接用 `tiny dev <project>`：它编译项目、在 `:5189` 提供预览页（页面使用
-`@tiny/web-sdk/browser` 单文件构建），保存后自动刷新。
+本地开发可以直接用 `tiny dev <project>`：它编译项目、在 `:5189` 启动完整的 Tiny
+devtool，并自动打开当前项目的单项目调试会话；保存后自动重建并刷新当前调试会话。
 
 ### 嵌入 iOS App（TinyKit）
 
@@ -243,7 +243,8 @@ Rust HostCore 会被打包为 `TinyHostCoreFFI.xcframework` 并由 Swift Package
 ## 常用命令
 
 ```bash
-pnpm build                   # 构建全部 workspace 包
+pnpm build                   # 构建全部 workspace 包（含 CLI 内置 devtool UI）
+pnpm build:devtool-ui        # 只重建 CLI 的 devtool 界面
 pnpm lint                    # Biome
 pnpm site:dev                # 构建内嵌 devtool 并本地预览：http://localhost:4173
 pnpm site:devtool            # 只重建 website/.cache/site-public/devtool

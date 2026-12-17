@@ -4,7 +4,7 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
 import type { Diagnostic } from '@tiny/manifest'
 import { compileMiniProgram } from './compile'
 import { formatDiagnostic } from './format'
@@ -28,10 +28,10 @@ export type DevServerHandle = {
 
 const DEFAULT_HOST = '127.0.0.1'
 const DEFAULT_PORT = 5189
-const SOURCE_MOUNT = '/miniprogram/'
-const THREADS_ROUTE = '/tiny-threads/'
-const SDK_ROUTE = '/tiny-web-sdk.js'
-const EVENT_ROUTE = '/__tiny_dev/events'
+const RUNTIME_ROUTE = '/runtime/'
+const REGISTRY_ROUTE = '/runtime/apps.json'
+const EVENTS_ROUTE = '/__tiny_dev/events'
+const DEVTOOL_APP_ID = 'local'
 
 const CONTENT_TYPES: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8',
@@ -56,6 +56,8 @@ type BuildOutcome = {
   ok: boolean
   pages: number
   components: number
+  title: string
+  firstPage: string
   diagnostics: Diagnostic[]
   errors: string[]
 }
@@ -65,155 +67,16 @@ type DevStatus = {
   diagnostics: string[]
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-}
-
-function renderDevPage(title: string, status: DevStatus): string {
-  const statusJson = JSON.stringify(status).replace(/</g, '\\u003c')
-  return `<!doctype html>
-<html lang="zh-CN">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="icon" href="data:," />
-    <title>Tiny dev · ${escapeHtml(title)}</title>
-    <style>
-      * { box-sizing: border-box; }
-      html, body { height: 100%; margin: 0; }
-      body {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        background: #eef3f7;
-        color: #17212b;
-        font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
-      }
-      .shell {
-        overflow: hidden;
-        width: 399px;
-        border: 1px solid #d5e0e8;
-        border-radius: 28px;
-        background: #fff;
-        box-shadow: 0 24px 60px rgba(25, 46, 62, 0.16);
-      }
-      .bar {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        height: 40px;
-        padding: 0 16px;
-        border-bottom: 1px solid #edf2f6;
-        color: #5e6f7e;
-        font-size: 12px;
-      }
-      .bar strong { color: #17212b; }
-      .bar span { margin-left: auto; color: #8999a7; }
-      #app {
-        position: relative;
-        width: 375px;
-        height: 667px;
-        margin: 12px;
-        overflow: hidden;
-        border-radius: 14px;
-        background: #fff;
-      }
-      #dev-overlay {
-        position: fixed;
-        right: 0;
-        bottom: 0;
-        left: 0;
-        z-index: 10;
-        max-height: 50vh;
-        overflow: auto;
-        border-top: 1px solid #ff6b6b;
-        background: #2a1515;
-        color: #ffd9d9;
-        font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
-        padding: 16px 20px;
-        white-space: pre-wrap;
-      }
-      #dev-overlay[hidden] { display: none; }
-      @media (max-width: 480px) {
-        body { align-items: flex-start; }
-        .shell { width: 100%; border: 0; border-radius: 0; box-shadow: none; }
-        #app { width: 100%; height: calc(100vh - 64px); margin: 0; border-radius: 0; }
-      }
-    </style>
-  </head>
-  <body>
-    <main class="shell">
-      <div class="bar">
-        <strong>Tiny dev</strong>
-        <span>edit and save to reload</span>
-      </div>
-      <div id="app"></div>
-    </main>
-    <div id="dev-overlay" hidden></div>
-    <script>window.__TINY_DEV_STATUS__ = ${statusJson};</script>
-    <script type="module">
-      import { mountTinyProgram } from '${SDK_ROUTE}'
-
-      const overlay = document.getElementById('dev-overlay')
-      const app = document.getElementById('app')
-      const status = window.__TINY_DEV_STATUS__
-
-      function showDiagnostics(list) {
-        if (!Array.isArray(list) || list.length === 0) {
-          overlay.hidden = true
-          overlay.replaceChildren()
-          return
-        }
-        overlay.hidden = false
-        overlay.replaceChildren(...list.map((line) => {
-          const row = document.createElement('div')
-          row.textContent = String(line)
-          return row
-        }))
-      }
-
-      showDiagnostics(status && status.diagnostics)
-
-      if (!status || status.ok) {
-        try {
-          const program = await mountTinyProgram({
-            container: app,
-            source: '/miniprogram',
-            appId: 'tiny-dev',
-            threads: { baseUrl: '${THREADS_ROUTE}' },
-          })
-          window.__tinyDevProgram = program
-        } catch (error) {
-          showDiagnostics([error instanceof Error ? error.message : String(error)])
-        }
-      }
-
-      const events = new EventSource('${EVENT_ROUTE}')
-      events.onmessage = (event) => {
-        const payload = JSON.parse(event.data)
-        if (payload.type === 'reload') location.reload()
-        if (payload.type === 'errors') showDiagnostics(payload.diagnostics)
-      }
-    </script>
-  </body>
-</html>`
-}
-
-function resolveSdkBrowserBundle(): string {
-  try {
-    const require = createRequire(import.meta.url)
-    return require.resolve('@tiny/web-sdk/browser')
-  } catch (error) {
+function resolveDevtoolUiDir(): string {
+  const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'devtool-ui')
+  if (!fs.existsSync(path.join(dir, 'index.html'))) {
     throw new Error(
-      'Could not resolve the @tiny/web-sdk standalone browser bundle. ' +
-        'Build @tiny/web-sdk first (`pnpm --filter @tiny/web-sdk build`). ' +
-        (error instanceof Error ? error.message : String(error)),
+      'The embedded Tiny devtool UI is missing. ' +
+        'From the repository root run `pnpm build:devtool-ui` (or `pnpm build`). ' +
+        'The packaged @tiny/cli includes it automatically.',
     )
   }
+  return dir
 }
 
 async function compileOnce(
@@ -229,10 +92,23 @@ async function compileOnce(
       ...(typecheck === false ? { typecheck: false } : {}),
     })
     const errors = result.diagnostics.filter((diagnostic) => diagnostic.severity === 'error')
+    const manifest = result.manifest
+    const effective = manifest.app?.configuration?.effective as {
+      window?: { navigationBarTitleText?: unknown }
+    } | undefined
+    const title = typeof effective?.window?.navigationBarTitleText === 'string'
+      ? effective.window.navigationBarTitleText
+      : ''
+    const subPackagePages = (manifest.subPackages ?? []).reduce(
+      (total, subPackage) => total + subPackage.pages.length,
+      0,
+    )
     return {
       ok: errors.length === 0,
-      pages: result.manifest.pages.length,
-      components: result.manifest.components.length,
+      pages: manifest.pages.length + subPackagePages,
+      components: manifest.components.length,
+      title,
+      firstPage: manifest.pages[0]?.path ?? '',
       diagnostics: result.diagnostics,
       errors: errors.map(formatDiagnostic),
     }
@@ -241,6 +117,8 @@ async function compileOnce(
       ok: false,
       pages: 0,
       components: 0,
+      title: '',
+      firstPage: '',
       diagnostics: [],
       errors: [`Build failed: ${error instanceof Error ? error.message : String(error)}`],
     }
@@ -299,9 +177,10 @@ async function serveFile(
 /**
  * Compile, serve and watch a mini-program for local development.
  *
- * The preview page uses the Web SDK's standalone browser bundle, so it needs
- * neither Vite nor a build of the consumer page. Successful rebuilds reload the
- * page; failed builds are reported to the terminal and to the page overlay.
+ * The browser UI is the full Tiny devtool bundle shipped with @tiny/cli, opened
+ * in single-project mode. Successful rebuilds notify the debugger so it can
+ * refresh the active app session; failures are reported to the terminal and to
+ * the debugger's build-error overlay.
  */
 export async function startDevServer(options: DevServerOptions): Promise<DevServerHandle> {
   const sourceDir = path.resolve(options.sourceDir)
@@ -335,12 +214,32 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
   }
 
   try {
-    const sdkBrowserBundlePath = resolveSdkBrowserBundle()
-    const sdkThreadsDir = path.join(path.dirname(sdkBrowserBundlePath), 'threads')
-    const browserBundle = await fsPromises.readFile(sdkBrowserBundlePath)
+    const devtoolUiDir = resolveDevtoolUiDir()
+    const projectLabel = path.basename(sourceDir) || sourceDir
+    let projectMeta = { title: '', pages: 0, firstPage: '' }
+    const rememberProjectMeta = (outcome: BuildOutcome): void => {
+      if (outcome.pages === 0 && !outcome.firstPage && !outcome.title) return
+      projectMeta = {
+        title: outcome.title,
+        pages: outcome.pages,
+        firstPage: outcome.firstPage,
+      }
+    }
+    const registryJson = (): string => JSON.stringify({
+      schemaVersion: 1,
+      apps: [{
+        id: DEVTOOL_APP_ID,
+        label: projectLabel,
+        title: projectMeta.title,
+        pages: projectMeta.pages,
+        firstPage: projectMeta.firstPage,
+      }],
+    }, null, 2)
+
     const startedAt = Date.now()
     const initial = await compileOnce(sourceDir, outputDir, options.typecheck)
     latestStatus = { ok: initial.ok, diagnostics: initial.errors }
+    rememberProjectMeta(initial)
     printDiagnostics(initial, stdout, stderr)
     if (initial.ok) {
       stdout(`Compiled in ${Date.now() - startedAt}ms`)
@@ -364,59 +263,43 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
         return
       }
       if (url.pathname === '/' || url.pathname === '/index.html') {
-        sendText(
+        if (url.searchParams.get('single') !== '1' || url.searchParams.get('dev') !== '1') {
+          const params = new URLSearchParams(url.search)
+          params.set('single', '1')
+          params.set('dev', '1')
+          response.writeHead(302, {
+            Location: `/?${params.toString()}`,
+            'Cache-Control': 'no-store',
+          })
+          response.end()
+          return
+        }
+        await serveFile(
           response,
-          200,
-          renderDevPage(path.basename(sourceDir), latestStatus),
-          'text/html; charset=utf-8',
+          path.join(devtoolUiDir, 'index.html'),
           request.method === 'HEAD',
         )
         return
       }
-      if (url.pathname === SDK_ROUTE) {
-        response.statusCode = 200
-        response.setHeader('Content-Type', 'text/javascript; charset=utf-8')
-        response.setHeader('Cache-Control', 'no-store')
-        response.end(request.method === 'HEAD' ? undefined : browserBundle)
+      if (url.pathname === REGISTRY_ROUTE) {
+        sendText(
+          response,
+          200,
+          registryJson(),
+          'application/json; charset=utf-8',
+          request.method === 'HEAD',
+        )
         return
       }
-      if (url.pathname.startsWith(THREADS_ROUTE)) {
+      if (url.pathname.startsWith(RUNTIME_ROUTE)) {
+        const prefix = `${RUNTIME_ROUTE}apps/${DEVTOOL_APP_ID}/generated/`
+        if (!url.pathname.startsWith(prefix)) {
+          sendText(response, 404, 'Not found')
+          return
+        }
         let relative: string
         try {
-          relative = decodeURIComponent(url.pathname.slice(THREADS_ROUTE.length))
-        } catch {
-          sendText(response, 400, 'Bad request')
-          return
-        }
-        const target = path.resolve(sdkThreadsDir, relative)
-        if (target !== sdkThreadsDir && !target.startsWith(`${sdkThreadsDir}${path.sep}`)) {
-          sendText(response, 403, 'Forbidden')
-          return
-        }
-        await serveFile(response, target, request.method === 'HEAD')
-        return
-      }
-      if (url.pathname === EVENT_ROUTE) {
-        if (request.method !== 'GET') {
-          sendText(response, 405, 'Method not allowed')
-          return
-        }
-        response.writeHead(200, {
-          'Content-Type': 'text/event-stream; charset=utf-8',
-          'Cache-Control': 'no-cache, no-transform',
-          Connection: 'keep-alive',
-        })
-        response.write('retry: 500\n\n')
-        sseClients.add(response)
-        request.on('close', () => {
-          sseClients.delete(response)
-        })
-        return
-      }
-      if (url.pathname.startsWith(SOURCE_MOUNT)) {
-        let relative: string
-        try {
-          relative = decodeURIComponent(url.pathname.slice(SOURCE_MOUNT.length))
+          relative = decodeURIComponent(url.pathname.slice(prefix.length))
         } catch {
           sendText(response, 400, 'Bad request')
           return
@@ -429,7 +312,40 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
         await serveFile(response, target, request.method === 'HEAD')
         return
       }
-      sendText(response, 404, 'Not found')
+      if (url.pathname === EVENTS_ROUTE) {
+        if (request.method !== 'GET') {
+          sendText(response, 405, 'Method not allowed')
+          return
+        }
+        response.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          Connection: 'keep-alive',
+        })
+        response.write('retry: 500\n\n')
+        sseClients.add(response)
+        response.write(`data: ${JSON.stringify({
+          type: 'errors',
+          diagnostics: latestStatus.diagnostics,
+        })}\n\n`)
+        request.on('close', () => {
+          sseClients.delete(response)
+        })
+        return
+      }
+      let relative: string
+      try {
+        relative = decodeURIComponent(url.pathname.replace(/^\/+/, ''))
+      } catch {
+        sendText(response, 400, 'Bad request')
+        return
+      }
+      const target = path.resolve(devtoolUiDir, relative)
+      if (target !== devtoolUiDir && !target.startsWith(`${devtoolUiDir}${path.sep}`)) {
+        sendText(response, 403, 'Forbidden')
+        return
+      }
+      await serveFile(response, target, request.method === 'HEAD')
     }
 
     const server = http.createServer((request, response) => {
@@ -477,6 +393,7 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
         const started = Date.now()
         const outcome = await compileOnce(sourceDir, outputDir, options.typecheck)
         latestStatus = { ok: outcome.ok, diagnostics: outcome.errors }
+        rememberProjectMeta(outcome)
         printDiagnostics(outcome, stdout, stderr)
         if (outcome.ok) {
           stdout(`Rebuilt ${outcome.pages} page(s) in ${Date.now() - started}ms`)

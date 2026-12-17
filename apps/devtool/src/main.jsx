@@ -5,6 +5,7 @@ import store from '@/store/index';
 import MobileNotice from './components/MobileNotice';
 import { shouldShowMobileGate } from './device';
 import RuntimePanel from './runtimePanel';
+import { startDevSession } from './devSession';
 
 const mobileGate = shouldShowMobileGate();
 
@@ -18,3 +19,5 @@ ReactDOM.render(
   ),
   document.getElementById('root'),
 );
+
+startDevSession();

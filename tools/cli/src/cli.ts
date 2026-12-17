@@ -20,7 +20,7 @@ Usage:
 
 Commands:
   build              Compile a mini-program into runtime artifacts
-  dev                Compile, watch and serve a local preview
+  dev                Compile, watch and launch the local debugger
   help               Show this help
   version            Print the CLI version
 
@@ -30,14 +30,15 @@ Build options:
   --no-typecheck     Skip TypeScript semantic checks
 
 Dev options:
-  --port <port>      Preview server port (default: 5189)
+  --port <port>      Dev server port (default: 5189)
   --host <host>      Bind address (default: 127.0.0.1)
   --out <dir>        Output directory (default: a temporary directory)
   --no-typecheck     Skip TypeScript semantic checks
 
 The output directory holds manifest.json and every runtime artifact. Serve it
 over HTTP and pass its URL to mountTinyProgram({ container, source }). tiny dev
-does that for you and reloads the preview when files change.`
+launches the full devtool debugger against the project and refreshes the active
+session when files change.`
 
 async function readCliVersion(): Promise<string> {
   try {

@@ -92,12 +92,13 @@ must not depend on tools, apps, hosts, or tests.
 
 ```bash
 pnpm install                 # install workspace dependencies
-pnpm build                   # build all workspace packages
+pnpm build                   # build all workspace packages + bundled devtool UI
+pnpm build:devtool-ui        # refresh only the devtool shell embedded in @tiny/cli
 pnpm accept:glass-easel      # full gate: build, unit tests, 6 browser stages
 pnpm example:web             # run examples/web-embed on :5188 with the local packages
 pnpm release:pack            # build + pack the public package closure into .cache/release-packages
 pnpm dev:glass-easel         # compile tests/e2e/demo + host on :5173
-node tools/cli/bin/tiny.js dev tests/e2e/demo  # tiny dev preview on :5189, reload on save
+node tools/cli/bin/tiny.js dev tests/e2e/demo  # tiny dev debugger on :5189, reload on save
 pnpm dev:devtool             # debugger on :8080 (watches every fixture in both roots)
 pnpm test                    # every package's vitest suite in one process
 pnpm compile:glass-easel     # compile tests/e2e/demo -> tests/host/generated/apps/demo
@@ -114,7 +115,7 @@ pnpm ios:sim                 # build and smoke-test TinyHost on an iOS Simulator
 pnpm ios:device              # build, sign, install and launch on a connected iPhone
 pnpm release:tinykit         # package a self-contained TinyKit Swift Package archive
 pnpm sdk:web:check           # strict-CSP browser smoke for @tiny/web-sdk/browser + threads
-pnpm tiny:dev:check          # browser smoke for tiny dev preview, rebuild and reload
+pnpm tiny:dev:check          # browser smoke for tiny dev debugger, rebuild and reload
 pnpm host-core:test          # Rust HostCore protocol/state tests
 pnpm ios:smoke:jsc           # boot the demo engine + app-data in macOS jsc
 pnpm lint                    # Biome (bridge only is configured today)
@@ -153,7 +154,7 @@ including Firefox and WebKit.
 
 The end-to-end gate is `pnpm accept:glass-easel`:
 
-1. build of the compiler/runtime/host targets in `build:glass-easel` (turbo, cached)
+1. build of the compiler/runtime/host targets and the bundled devtool shell in `build:glass-easel` (turbo, cached)
 2. core runtime purity and service/render/tree layer boundary checks
 3. unit tests for all packages in one Vitest process
 4. one concurrent compile of every fixture into `tests/host/generated/apps/<id>`

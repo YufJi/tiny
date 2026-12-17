@@ -7,14 +7,16 @@ The package exposes the library API (`compileMiniProgram`) and a `tiny` CLI.
 
 ```bash
 tiny build ./miniprogram --out public/miniprogram
-tiny dev ./miniprogram            # preview on http://127.0.0.1:5189
+tiny dev ./miniprogram            # debugger on http://127.0.0.1:5189
 ```
 
-`tiny dev` compiles into a temporary directory, watches the project, serves a
-preview page that mounts the result with `@tiny/web-sdk`, and reloads the page
-when a build succeeds. Build failures are shown in the terminal and in an
-overlay on the preview page. `--out <dir>` keeps the artifacts at a fixed
-location, and `--port` / `--host` / `--no-typecheck` are supported.
+`tiny dev` starts the full Tiny devtool in single-project mode: Console,
+Lifecycle, Elements, simulator and native chrome, with the current project
+opened automatically. It compiles into a temporary directory, watches the
+project, sends successful rebuilds to the active debugger session, and shows
+build failures in the terminal and in a debugger overlay. `--out <dir>` keeps
+the artifacts at a fixed location, and `--port` / `--host` / `--no-typecheck`
+are supported.
 
 ## Usage
 
@@ -58,6 +60,11 @@ pnpm --filter @tiny/cli build
 pnpm --filter @tiny/cli test
 pnpm --filter @tiny/cli typecheck
 ```
+
+The source repository also needs the devtool shell for `tiny dev`:
+after building the workspace, run `pnpm build` or `pnpm build:devtool-ui` from
+the repository root. Packed CLI tarballs include `dist/devtool-ui` and need no
+separate step.
 
 Source layout:
 

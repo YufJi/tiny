@@ -448,7 +448,7 @@ service iframe 只是视觉上隐藏，没有 sandbox 属性，仍然可以访�
 :::
 
 :::card{tag="reload" tone="warn" title="没有热更新"}
-产物变化后必须重新 reload 或 launch，没有 HMR，也没有协议级的 artifact reload。devtool 的 Reload 会重建整个 SDK 会话。
+产物变化后仍需刷新会话，没有 HMR，也没有协议级的 artifact reload。devtool 的 Reload 会重建整个 SDK 会话；`tiny dev` 在重建成功后会通过 SSE 触发同一会话刷新，编译失败则显示构建错误浮层。
 :::
 
 :::card{tag="csp" tone="good" title="严格 CSP 可托管线程"}

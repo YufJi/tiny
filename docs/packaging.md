@@ -35,6 +35,10 @@ pnpm release:pack
 产物只包含 `files` 中声明的 `dist`（以及 CLI 的 `bin`），源码和测试不进入 tarball。
 当前版本号跟仓库里的 `package.json` 一致，没有自动版本提升。
 
+`build:glass-easel` 也会把完整的 devtool 前端构建到 `tools/cli/dist/devtool-ui`；因此
+`@tiny/cli` tarball 自带该界面，安装后直接运行 `tiny dev <project>` 就能打开完整调试器，
+不依赖 monorepo 里的 `apps/devtool` 或 Vite。
+
 要在不经过 npm registry 的情况下验证安装，可以在一个独立项目里用 `file:` 依赖指向
 这些 tarball，并给 `@tiny/*` 依赖配置 pnpm `overrides`，避免解析到 registry。
 仓库里的 `examples/web-embed` 只演示运行时接入；它在 workspace 内通过 pnpm 链接使用
