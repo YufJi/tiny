@@ -3,7 +3,7 @@ title: '用真实小程序验收，'
 highlight: '不只跑单元测试'
 eyebrow: '测试与验收'
 lede: >-
-  Tiny 的验收会编译真实的 WXML、WXSS 和 JS，启动 service 逻辑树和宿主渲染树，在 Chromium 里点击、输入、导航，失败时保存截图。583 个单元测试覆盖协议、组件语义、tree 同步和编译逻辑，80 个浏览器步骤验证端到端行为；iOS 宿主另有 9 个 fixture 的 WKWebView + JSCore smoke。
+  Tiny 的验收会编译真实的 WXML、WXSS 和 JS，启动 service 逻辑树和宿主渲染树，在 Chromium 里点击、输入、导航，失败时保存截图。583 个单元测试覆盖协议、组件语义、tree 同步和编译逻辑，80 个浏览器步骤验证端到端行为；iOS 宿主另有 12 个 fixture 的 WKWebView + JSCore smoke（示例经 `ios/TinyKit` 接入）。
 stats:
   - ['583', '单元测试']
   - ['80', '浏览器步骤']

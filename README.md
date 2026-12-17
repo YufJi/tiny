@@ -89,6 +89,8 @@ Canvas 和系统 API。
 | `hosts/web` | 通用 Web 宿主：iframe、MessageChannel、DOM 渲染树、Canvas、资源与生命周期桥 |
 | `hosts/web-components` | 内置组件的 Web/DOM 实现（view/text/input/swiper/canvas 等）与默认样式 |
 | `sdks/web` | `@tiny/web-sdk`：Web 嵌入 SDK，封装线程装配、默认宿主 API、产物加载与能力查询 |
+| `ios/TinyKit` | iOS 嵌入 SDK（Swift Package）：JSCore service、每页 WKWebView render、默认原生 chrome 与 `TinyProgram` |
+| `ios/TinyHost` | TinyKit 的示例 App：Launcher、fixture 注册表和原生 smoke |
 
 ### 测试
 
@@ -151,6 +153,23 @@ await program.navigateTo('/pages/detail/detail?id=1')
 公共包的本地 tarball 打包与分发范围见 [docs/packaging.md](docs/packaging.md)；仓库不发布公共 npm。
 本地开发可以直接用 `tiny dev <project>`：它编译项目、在 `:5189` 提供预览页（页面使用
 `@tiny/web-sdk/browser` 单文件构建），保存后自动刷新。
+
+### 嵌入 iOS App（TinyKit）
+
+[TinyKit](ios/TinyKit/README.md) 是可嵌入的 Swift Package。运行时 service/render 资源随包分发，
+宿主提供 app 数据目录；`TinyHost` 示例 App 只负责 Launcher 和 fixture 状态。
+
+```swift
+import TinyKit
+
+let program = TinyProgram(app: app, appRoot: generatedRoot)
+let view = TinyProgramView(program: program) {
+  // 用户关闭当前小程序
+}
+```
+
+Rust HostCore 的 Swift/C 绑定生成到 TinyKit，生成的静态库当前由宿主 Xcode target 链接；
+具体路径和后续二进制分发说明见 [ios/TinyKit/README.md](ios/TinyKit/README.md)。
 
 ## 兼容输入与内部命名
 
@@ -249,6 +268,10 @@ pnpm --filter @tiny/host-web test
 - `tests/host/generated/`
 - `hosts/web-components/src/generated/`
 - `apps/devtool/static/`
+- `ios/Generated/`
+- `ios/TinyKit/Sources/TinyKit/HostCoreGenerated/`
+- `ios/TinyKit/Sources/tiny_host_core_ffiFFI/include/*.h`
+- `ios/TinyKit/Sources/TinyKit/Resources/Runtime/`
 
 ## 文档
 

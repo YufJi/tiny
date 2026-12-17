@@ -70,7 +70,7 @@ canvas 和 `resolveAssetUrl` 只进入 `@tiny/api` 的 context；同步调用由
 | manifest | 定义产物类型、schemaVersion 和解析后的命名配置 | 具体实现 | `packages/manifest` |
 | runtime | App/Page/Component 语义、页面栈、setData、observer、relations、逻辑树、virtual node diff、tree 协议和 canvas 协议 | 真实 DOM、宿主内置组件实现、宿主 API、界面 | `packages/runtime` |
 | bridge | 消息信封和帧、transport、调用与回复、批处理、超时和 JSON 校验 | wx API 语义、渲染指令、页面状态 | `packages/bridge` |
-| host | 线程和 transport、启动流程、宿主 API、渲染树、内置组件、canvas、资源 URL、诊断收集 | 页面栈、业务 data、observer、relations 和事件回调 | `hosts/web` · `hosts/web-components` · `apps/devtool` · `tests/host` · `ios/` native adapter |
+| host | 线程和 transport、启动流程、宿主 API、渲染树、内置组件、canvas、资源 URL、诊断收集 | 页面栈、业务 data、observer、relations 和事件回调 | `hosts/web` · `hosts/web-components` · `apps/devtool` · `tests/host` · `ios/TinyKit` |
 
 :::callout{title="页面状态只在 service"}
 页面栈、页面 data、组件实例、observer 和 relations 都归 service 线程管；render pageframe 持有 WXML 求值结果、渲染树和 DOM，只镜像组件的共享 id，元素用自己的本地 id 和组件作用域 locator 寻址。两棵树没有共享内存，所有同步都经过宿主转发的 tree 协议。
@@ -152,6 +152,7 @@ glass-easel 不是完整的小程序 SDK。它负责组件、模板、数据绑�
 | `@tiny/host-core-ffi` | Rust `host-core` · UniFFI | iOS Swift HostCore 绑定 |
 | `@tiny/host-web-components` | manifest · css-units · runtime · glass-easel；构建期 template-compiler | 39 个内置组件的定义、behaviors、AOT 模板和默认 CSS（不负责 render tree/线程启动） |
 | `@tiny/host-ios` | runtime · bridge · api · host-web | iOS native adapter：JSCore service engine 与每页 WKWebView 的 transport/canvas；render entry 复用 host-web，状态机由 `ios/` 的 UniFFI HostCore 驱动 |
+| `TinyKit` | iOS Swift Package | 可嵌入 iOS SDK：`TinyProgram`/`TinyProgramView`、HostCore 运行时、JSCore service、每页 WKWebView 和默认原生 chrome |
 | `devtool` | host-web · host-core-wasm · glass-easel · React · Redux/rematch | 调试器宿主和控制面板；宿主 API handler 由 app 注入 |
 | `@tiny/website` | React | 架构站点，不进入引擎链路 |
 
@@ -290,7 +291,7 @@ service 只知道页面栈，render 只知道组件树。一次 `navigateTo` 必
 iOS 不是另一套 host 语义，而是同一个 Rust HostCore 的 Swift 适配器：
 
 ```text
-SwiftUI MiniProgramSession
+SwiftUI TinyProgramView / TinyProgram
   -> HostCoreRuntime
       -> RustHostCore (UniFFI)
       -> ServiceEngine (JavaScriptCore)

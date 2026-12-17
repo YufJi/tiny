@@ -3,16 +3,17 @@ import SwiftUI
 import UIKit
 
 @MainActor
-final class MiniProgramSession: ObservableObject {
-  let app: AppInfo
+public final class TinyProgram: ObservableObject {
+  public let app: AppInfo
   let smoke: Bool
-  let systemInfo: HostSystemInfo
-  let generatedRoot: URL
+  public let systemInfo: HostSystemInfo
+  let runtimeRoot: URL
+  let appRoot: URL
 
-  @Published private(set) var uiState: HostUIState?
-  @Published private(set) var loading = true
-  @Published private(set) var errorMessage: String?
-  @Published private(set) var exitRequested = false
+  @Published public private(set) var uiState: HostUIState?
+  @Published public private(set) var loading = true
+  @Published public private(set) var errorMessage: String?
+  @Published public private(set) var exitRequested = false
 
   private var nativeRuntime: HostCoreRuntime?
   private var nativeContainer: UIView?
@@ -21,17 +22,28 @@ final class MiniProgramSession: ObservableObject {
   private var lastVisible = true
   private var viewportSize: CGSize = .zero
 
-  var isClosed: Bool { closed }
+  public var isClosed: Bool { closed }
 
-  init(app: AppInfo, smoke: Bool) {
+  public init(app: AppInfo, runtimeRoot: URL, appRoot: URL, smoke: Bool = false) {
     self.app = app
     self.smoke = smoke
     self.systemInfo = HostSystemInfo.current()
-    let resourceRoot = Bundle.main.resourceURL ?? URL(fileURLWithPath: "/")
-    self.generatedRoot = resourceRoot.appendingPathComponent("Generated", isDirectory: true)
+    self.runtimeRoot = runtimeRoot
+    self.appRoot = appRoot
   }
 
-  func makeNativeView() -> UIView {
+  /// Use the runtime assets bundled with TinyKit and the host-provided app
+  /// directory (`apps/<id>/...`).
+  public convenience init(app: AppInfo, appRoot: URL, smoke: Bool = false) {
+    self.init(
+      app: app,
+      runtimeRoot: TinyRuntimeAssets.runtimeRoot,
+      appRoot: appRoot,
+      smoke: smoke
+    )
+  }
+
+  public func makeNativeView() -> UIView {
     if let nativeContainer {
       if nativeContainer.superview != nil {
         nativeContainer.removeFromSuperview()
@@ -48,13 +60,14 @@ final class MiniProgramSession: ObservableObject {
     return container
   }
 
-  func startIfNeeded() {
+  public func startIfNeeded() {
     guard !started, !closed else { return }
     started = true
     guard let container = nativeContainer else { return }
     let runtime = HostCoreRuntime(
       app: app,
-      generatedRoot: generatedRoot,
+      runtimeRoot: runtimeRoot,
+      appRoot: appRoot,
       container: container,
       smoke: smoke,
       hostInfo: systemInfo,
@@ -67,16 +80,18 @@ final class MiniProgramSession: ObservableObject {
       self?.uiState = state
       self?.loading = false
       let system = self?.nativeRuntime?.systemSnapshot ?? [:]
-      HostDebug.writeResult([
-        "appId": self?.app.id ?? "",
-        "runId": HostDebug.runId,
-        "title": state.title,
-        "path": state.path,
-        "pageId": state.pageId ?? "",
-        "canBack": state.canBack,
-        "tabBar": state.tabBar == nil ? "none" : "visible",
-        "system": system,
-      ], name: "ui-state.json")
+      if self?.smoke == true {
+        HostDebug.writeResult([
+          "appId": self?.app.id ?? "",
+          "runId": HostDebug.runId,
+          "title": state.title,
+          "path": state.path,
+          "pageId": state.pageId ?? "",
+          "canBack": state.canBack,
+          "tabBar": state.tabBar == nil ? "none" : "visible",
+          "system": system,
+        ], name: "ui-state.json")
+      }
     }
     runtime.onReady = { [weak self] _ in
       guard let self else { return }
@@ -92,7 +107,7 @@ final class MiniProgramSession: ObservableObject {
     }
   }
 
-  func back() {
+  public func back() {
     nativeRuntime?.back()
   }
 
@@ -102,29 +117,29 @@ final class MiniProgramSession: ObservableObject {
     nativeRuntime?.updateWindowSize(width: size.width, height: size.height)
   }
 
-  func switchTab(_ index: Int) {
+  public func switchTab(_ index: Int) {
     nativeRuntime?.switchTab(index: index)
   }
 
-  func setVisible(_ visible: Bool) {
+  public func setVisible(_ visible: Bool) {
     guard !closed else { return }
     guard visible != lastVisible else { return }
     lastVisible = visible
     nativeRuntime?.setVisible(visible)
   }
 
-  func loadAssetImage(_ path: String) -> UIImage? {
+  public func loadAssetImage(_ path: String) -> UIImage? {
     var relative = path
     if relative.hasPrefix("/") { relative.removeFirst() }
-    let url = generatedRoot.appendingPathComponent("apps/\(app.id)/assets/\(relative)")
+    let url = appRoot.appendingPathComponent("apps/\(app.id)/assets/\(relative)")
     return UIImage(contentsOfFile: url.path)
   }
 
-  func requestExit() {
+  public func requestExit() {
     exitRequested = true
   }
 
-  func restart() {
+  public func restart() {
     guard !closed else { return }
     nativeRuntime?.close()
     nativeRuntime = nil
@@ -134,7 +149,7 @@ final class MiniProgramSession: ObservableObject {
     _ = makeNativeView()
   }
 
-  func close() {
+  public func close() {
     guard !closed else { return }
     closed = true
     nativeRuntime?.close()
@@ -145,11 +160,13 @@ final class MiniProgramSession: ObservableObject {
 
   private func reportError(_ message: String) {
     HostDebug.log("native host error: \(message)")
-    HostDebug.writeResult([
-      "appId": app.id,
-      "runId": HostDebug.runId,
-      "error": message,
-    ], name: "error.json")
+    if smoke {
+      HostDebug.writeResult([
+        "appId": app.id,
+        "runId": HostDebug.runId,
+        "error": message,
+      ], name: "error.json")
+    }
     errorMessage = message
     loading = false
   }

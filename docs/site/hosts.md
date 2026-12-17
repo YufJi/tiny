@@ -30,6 +30,7 @@ order: 6
 | 线程启动 | `bootServiceEntry` / `bootRenderEntry` | service 需要 JS 全局；render 需要 `TreeRenderer` | service 加载 templates 并创建逻辑树；render 消费 tree flow/patch；canvas 和资源由宿主注入 |
 | Web 宿主适配 | `@tiny/host-web` | window、iframe/WebView、MessageChannel、document | iframe/WebView 线程入口、端口、DOM 渲染树、DOM canvas、资源 URL、页面生命周期 |
 | 公开 Web SDK | `@tiny/web-sdk` | 浏览器 / DOM | `mountTinyProgram`：程序生命周期、默认宿主 API、产物加载、能力清单、内嵌 service/render 线程文档 |
+| 公开 iOS SDK | `ios/TinyKit` | iOS / UIKit | `TinyProgram` / `TinyProgramView`：UniFFI HostCore、JSCore service、每页 WKWebView、默认原生宿主 API；运行时资源随包，app 数据由宿主提供 |
 | 内置组件 | `@tiny/host-web-components` | DOM 和 CSS | 39 个 tiny-* 定义、共享 behaviors、模板和基础 CSS；不负责线程启动 |
 | 宿主 API | `@tiny/web-sdk` 默认实现 + `apps/devtool` 导航/页面覆盖 · iOS native | 应用/平台自己的环境 | network、clipboard、toast、modal、storage 等 handler 由 SDK/应用/平台显式提供；未实现的 handler 必须返回 `<method>:fail not implemented`（iOS host-core 的默认分支），`runApi` 会把 resolved 的 `:fail` 结果路由到 `fail`/`complete`，不得伪造 `ok` |
 | 应用宿主 | `tests/host` · `apps/devtool`（都经 SDK） | 静态资源服务器 / Vite | 选择应用、加载 manifest、提供界面或自动化钩子、调用 bootstrap |
@@ -396,7 +397,7 @@ SDK 的产物加载器用带打包器忽略提示的 `import(url)` 加载 templa
 :::
 
 :::callout{title="iOS 宿主已落地" tone="warn"}
-原生工程在 `ios/`，前端标准包在 `hosts/ios`（`src/service` + `src/web`）；`HostCoreRuntime` 通过 UniFFI 驱动 Rust HostCore，JSCore 跑 service，每页一个独立 render WKWebView，没有 host.html/iframe/JS fallback。render WKWebView 与 browser/devtool 一样走 pageframe WXML；全部 9 个 fixture 已在模拟器 smoke，并覆盖 native 导航/tab 切换。Launcher 最多保活最近 3 个小程序会话，返回列表只隐藏 session，打开第 4 个按 LRU 淘汰，内存警告释放后台会话。Canvas 2D 由 service 侧录制、native render 回放，`measureText` 走原生 CoreText；WebGL 和同步读回仍未接。细节见 `ios/README.md`。
+原生工程在 `ios/`：TinyKit Swift Package 提供 `TinyProgram` / `TinyProgramView`、UniFFI HostCore、JSCore service 和每页独立 render WKWebView，`TinyHost` 是只保留 Launcher/registry/smoke 的示例 App；前端标准包在 `hosts/ios`（`src/service` + `src/web`）。没有 host.html/iframe/JS fallback；render WKWebView 与 browser/devtool 一样走 pageframe WXML；全部 12 个 fixture 已在模拟器 smoke，并覆盖 native 导航/tab 切换。Launcher 最多保活最近 3 个小程序会话，返回列表只隐藏 session，打开第 4 个按 LRU 淘汰，内存警告释放后台会话。Canvas 2D 由 service 侧录制、native render 回放，`measureText` 走原生 CoreText；WebGL 和同步读回仍未接。细节见 `ios/README.md`。
 :::
 
 ## 当前宿主实现的已知问题 {#risks kicker="风险"}

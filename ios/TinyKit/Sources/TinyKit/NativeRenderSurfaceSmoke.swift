@@ -6,14 +6,14 @@ enum NativeRenderSurfaceSmoke {
   private static var surface: NativeRenderSurface?
   private static var hostView: UIView?
 
-  static func run() {
+  static func run(runtimeRoot: URL, appRoot: URL) {
     HostDebug.log("native render smoke requested")
-    guard surface == nil, let resourceRoot = Bundle.main.resourceURL else { return }
-    let generatedRoot = resourceRoot.appendingPathComponent("Generated", isDirectory: true)
+    guard surface == nil else { return }
     let surface = NativeRenderSurface(
       pageId: "native-render-smoke",
       appId: "demo",
-      generatedRoot: generatedRoot
+      runtimeRoot: runtimeRoot,
+      appRoot: appRoot
     )
     self.surface = surface
     if let window = UIApplication.shared.connectedScenes

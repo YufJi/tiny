@@ -1,19 +1,16 @@
 import Foundation
 import WebKit
 
-/// Serves the generated host, render and asset files from the app bundle over
-/// `tinyapp://app/...`. WKWebView cannot use `file://` page documents reliably, and a
-/// custom scheme gives every page frame one stable origin.
+/// Serves TinyKit runtime assets and host-provided app artifacts over
+/// `tinyapp://app/...`. WKWebView cannot use `file://` page documents reliably,
+/// and a custom scheme gives every page frame one stable origin.
 final class TinySchemeHandler: NSObject, WKURLSchemeHandler {
-  private let root: URL
-  private let rootPrefix: String
+  private let runtimeRoot: URL
+  private let appRoot: URL
 
-  init(root: URL) {
-    let standardized = root.standardizedFileURL
-    self.root = standardized
-    self.rootPrefix = standardized.path.hasSuffix("/")
-      ? standardized.path
-      : standardized.path + "/"
+  init(runtimeRoot: URL, appRoot: URL) {
+    self.runtimeRoot = runtimeRoot.standardizedFileURL
+    self.appRoot = appRoot.standardizedFileURL
     super.init()
   }
 
@@ -38,6 +35,9 @@ final class TinySchemeHandler: NSObject, WKURLSchemeHandler {
       relative += "index.html"
     }
 
+    let usesAppRoot = relative == "apps" || relative.hasPrefix("apps/")
+    let root = usesAppRoot ? appRoot : runtimeRoot
+    let rootPrefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
     let fileURL = root.appendingPathComponent(relative).standardizedFileURL
     guard fileURL.path.hasPrefix(rootPrefix) else {
       respond(urlSchemeTask, url: url, status: 403, body: Data("Forbidden".utf8))

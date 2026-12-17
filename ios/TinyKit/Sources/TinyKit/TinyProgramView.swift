@@ -1,26 +1,26 @@
 import SwiftUI
 
-struct MiniProgramView: View {
-  @ObservedObject var session: MiniProgramSession
+public struct TinyProgramView: View {
+  @ObservedObject var program: TinyProgram
   let onClose: () -> Void
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
 
-  init(session: MiniProgramSession, onClose: @escaping () -> Void) {
-    _session = ObservedObject(wrappedValue: session)
+  public init(program: TinyProgram, onClose: @escaping () -> Void) {
+    _program = ObservedObject(wrappedValue: program)
     self.onClose = onClose
   }
 
   private var app: AppInfo {
-    session.app
+    program.app
   }
 
   private var customNavigation: Bool {
-    session.uiState?.nav.custom ?? false
+    program.uiState?.nav.custom ?? false
   }
 
   private var prefersDarkChrome: Bool {
-    session.uiState?.nav.textStyle == "white"
+    program.uiState?.nav.textStyle == "white"
   }
 
   private var ignoredEdges: Edge.Set {
@@ -28,23 +28,23 @@ struct MiniProgramView: View {
     if customNavigation {
       edges.insert(.top)
     }
-    if session.uiState?.tabBar == nil || session.uiState?.tabBar?.position == "top" {
+    if program.uiState?.tabBar == nil || program.uiState?.tabBar?.position == "top" {
       edges.insert(.bottom)
     }
     return edges
   }
 
-  var body: some View {
+  public var body: some View {
     ZStack {
       VStack(spacing: 0) {
         if !customNavigation {
           navigationBar
         }
-        if let tabBar = session.uiState?.tabBar, tabBar.position == "top" {
+        if let tabBar = program.uiState?.tabBar, tabBar.position == "top" {
           tabBarView(tabBar)
         }
-        NativeHostView(session: session)
-        if let tabBar = session.uiState?.tabBar, tabBar.position != "top" {
+        NativeHostView(program: program)
+        if let tabBar = program.uiState?.tabBar, tabBar.position != "top" {
           tabBarView(tabBar)
         }
       }
@@ -53,49 +53,49 @@ struct MiniProgramView: View {
       if customNavigation {
         customNavigationCapsule
       }
-      if session.loading {
+      if program.loading {
         loadingOverlay
       }
-      if let message = session.errorMessage {
+      if let message = program.errorMessage {
         errorOverlay(message)
       }
     }
     .background(Color.white)
     .preferredColorScheme(prefersDarkChrome ? .dark : .light)
     .onAppear {
-      session.startIfNeeded()
+      program.startIfNeeded()
     }
-    .onChange(of: session.exitRequested) { requested in
+    .onChange(of: program.exitRequested) { requested in
       if requested {
         onClose()
         dismiss()
       }
     }
     .onChange(of: scenePhase) { phase in
-      session.setVisible(phase == .active)
+      program.setVisible(phase == .active)
     }
     .onDisappear {
-      session.setVisible(false)
+      program.setVisible(false)
     }
     .interactiveDismissDisabled()
   }
 
   private var navigationBar: some View {
-    let nav = session.uiState?.nav
+    let nav = program.uiState?.nav
     let background = Color(hex: nav?.backgroundColor ?? "#ffffff")
     let foreground: Color = nav?.textStyle == "white" ? .white : .black
 
     return ZStack {
-      Text(session.uiState?.title ?? app.title)
+      Text(program.uiState?.title ?? app.title)
         .font(.system(size: 16, weight: .semibold))
         .foregroundColor(foreground)
         .lineLimit(1)
         .padding(.horizontal, 108)
 
       HStack(spacing: 0) {
-        if session.uiState?.canBack == true {
+        if program.uiState?.canBack == true {
           Button {
-            session.back()
+            program.back()
           } label: {
             Image(systemName: "chevron.left")
               .font(.system(size: 21, weight: .semibold))
@@ -120,8 +120,8 @@ struct MiniProgramView: View {
     }
     .overlay(alignment: .topTrailing) {
       capsuleMenu(dark: nav?.textStyle == "white")
-        .padding(.top, session.systemInfo.menuButtonTopInset)
-        .padding(.trailing, session.systemInfo.menuButtonTrailingInset)
+        .padding(.top, program.systemInfo.menuButtonTopInset)
+        .padding(.trailing, program.systemInfo.menuButtonTrailingInset)
     }
   }
 
@@ -129,10 +129,10 @@ struct MiniProgramView: View {
     VStack {
       HStack {
         Spacer(minLength: 0)
-        capsuleMenu(dark: session.uiState?.nav.textStyle == "white")
+        capsuleMenu(dark: program.uiState?.nav.textStyle == "white")
       }
-      .padding(.top, session.systemInfo.menuButtonTopInset)
-      .padding(.trailing, session.systemInfo.menuButtonTrailingInset)
+      .padding(.top, program.systemInfo.menuButtonTopInset)
+      .padding(.trailing, program.systemInfo.menuButtonTrailingInset)
       Spacer(minLength: 0)
     }
   }
@@ -145,9 +145,9 @@ struct MiniProgramView: View {
     return HStack(spacing: 0) {
       Menu {
         Button("返回上一页") {
-          session.back()
+          program.back()
         }
-        .disabled(session.uiState?.canBack != true)
+        .disabled(program.uiState?.canBack != true)
         Button("关闭当前小程序", role: .destructive) {
           onClose()
         }
@@ -174,8 +174,8 @@ struct MiniProgramView: View {
       .accessibilityLabel("返回小程序列表")
     }
     .frame(
-      width: session.systemInfo.menuButtonWidth,
-      height: session.systemInfo.menuButtonHeight
+      width: program.systemInfo.menuButtonWidth,
+      height: program.systemInfo.menuButtonHeight
     )
     .background(Capsule().fill(fill))
     .overlay(Capsule().stroke(stroke, lineWidth: 0.5))
@@ -185,7 +185,7 @@ struct MiniProgramView: View {
     HStack(spacing: 0) {
       ForEach(state.items) { item in
         Button {
-          session.switchTab(item.index)
+          program.switchTab(item.index)
         } label: {
           VStack(spacing: 2) {
             tabIcon(item, state: state)
@@ -227,7 +227,7 @@ struct MiniProgramView: View {
   private func tabIcon(_ item: TabBarItemState, state: TabBarState) -> some View {
     let selected = item.index == state.selectedIndex
     if let path = selected ? (item.selectedIconPath ?? item.iconPath) : item.iconPath,
-       let image = session.loadAssetImage(path) {
+       let image = program.loadAssetImage(path) {
       Image(uiImage: image)
         .resizable()
         .scaledToFit()

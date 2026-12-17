@@ -21,7 +21,8 @@ import VideoToolbox
 @MainActor
 final class HostCoreRuntime: NSObject, HostCoreActionSink {
   let app: AppInfo
-  let generatedRoot: URL
+  let runtimeRoot: URL
+  let appRoot: URL
   let container: UIView
   let hostInfo: HostSystemInfo
 
@@ -97,14 +98,16 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
 
   init(
     app: AppInfo,
-    generatedRoot: URL,
+    runtimeRoot: URL,
+    appRoot: URL,
     container: UIView,
     smoke: Bool = false,
     hostInfo: HostSystemInfo = .current(),
     viewportSize: CGSize = .zero
   ) {
     self.app = app
-    self.generatedRoot = generatedRoot
+    self.runtimeRoot = runtimeRoot
+    self.appRoot = appRoot
     self.container = container
     self.smoke = smoke
     self.hostInfo = hostInfo
@@ -185,7 +188,7 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
   }
 
   func start() throws {
-    let metaFile = generatedRoot.appendingPathComponent("apps/\(app.id)/meta.json")
+    let metaFile = appRoot.appendingPathComponent("apps/\(app.id)/meta.json")
     let data = try Data(contentsOf: metaFile)
     let meta = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
     guard let manifest = meta["manifest"] as? [String: Any] else {
@@ -195,7 +198,7 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
     self.manifest = manifest
     installBatteryMonitoring()
     installAudioMonitoring()
-    let templatesFile = generatedRoot.appendingPathComponent(
+    let templatesFile = appRoot.appendingPathComponent(
       "apps/\(app.id)/assets/templates.js"
     )
     renderTemplatesSource = try? String(contentsOf: templatesFile, encoding: .utf8)
@@ -230,6 +233,8 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
 
     try service.start(
       appId: app.id,
+      runtimeRoot: runtimeRoot,
+      appRoot: appRoot,
       hostInfo: systemInfo,
       syncHostCall: { [weak self] method, payload in
         self?.handleSyncHostCall(method: method, payload: payload) ?? "null"
@@ -705,7 +710,8 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
     let surface = NativeRenderSurface(
       pageId: pageId,
       appId: app.id,
-      generatedRoot: generatedRoot,
+      runtimeRoot: runtimeRoot,
+      appRoot: appRoot,
       templatesSource: renderTemplatesSource
     )
     surface.view.frame = container.bounds
@@ -3104,12 +3110,9 @@ enum NativeHostCoreSmoke {
   private static var runtime: HostCoreRuntime?
   private static var container: UIView?
 
-  static func run() {
-    guard runtime == nil, let resourceRoot = Bundle.main.resourceURL else { return }
+  static func run(app: AppInfo, runtimeRoot: URL, appRoot: URL) {
+    guard runtime == nil else { return }
     do {
-      let apps = try AppRegistry.load()
-      guard let demo = apps.first(where: { $0.id == "demo" }) else { return }
-      let generatedRoot = resourceRoot.appendingPathComponent("Generated", isDirectory: true)
       let host = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
       host.isHidden = true
       if let window = UIApplication.shared.connectedScenes
@@ -3118,7 +3121,12 @@ enum NativeHostCoreSmoke {
         .first(where: { $0.isKeyWindow }) {
         window.addSubview(host)
       }
-      let runtime = HostCoreRuntime(app: demo, generatedRoot: generatedRoot, container: host)
+      let runtime = HostCoreRuntime(
+        app: app,
+        runtimeRoot: runtimeRoot,
+        appRoot: appRoot,
+        container: host
+      )
       runtime.onError = { message in
         HostDebug.log("native HostCore smoke error: \(message)")
       }

@@ -1,118 +1,88 @@
 import SwiftUI
 import UIKit
 
-struct AppInfo: Identifiable, Decodable, Hashable {
-  let id: String
-  let label: String
-  let title: String
-  let pages: Int
-  let firstPage: String
-}
+public struct AppInfo: Identifiable, Decodable, Hashable {
+  public let id: String
+  public let label: String
+  public let title: String
+  public let pages: Int
+  public let firstPage: String
 
-struct AppRegistryFile: Decodable {
-  let apps: [AppInfo]
-}
-
-enum AppRegistryError: LocalizedError {
-  case missingBundle
-  case missingRegistry
-  case invalidRegistry(String)
-
-  var errorDescription: String? {
-    switch self {
-    case .missingBundle:
-      return "应用资源目录不可用"
-    case .missingRegistry:
-      return "缺少 Generated/apps.json，请先运行 pnpm ios:assets"
-    case .invalidRegistry(let message):
-      return "apps.json 解析失败：\(message)"
-    }
+  public init(id: String, label: String, title: String, pages: Int, firstPage: String) {
+    self.id = id
+    self.label = label
+    self.title = title
+    self.pages = pages
+    self.firstPage = firstPage
   }
 }
 
-enum AppRegistry {
-  static func load(bundle: Bundle = .main) throws -> [AppInfo] {
-    guard let resourceRoot = bundle.resourceURL else {
-      throw AppRegistryError.missingBundle
-    }
-    let url = resourceRoot.appendingPathComponent("Generated/apps.json")
-    guard let data = try? Data(contentsOf: url) else {
-      throw AppRegistryError.missingRegistry
-    }
-    do {
-      return try JSONDecoder().decode(AppRegistryFile.self, from: data).apps
-    } catch {
-      throw AppRegistryError.invalidRegistry(error.localizedDescription)
-    }
-  }
+public struct NavState: Decodable, Equatable {
+  public let custom: Bool
+  public let backgroundColor: String
+  public let textStyle: String
 }
 
-struct NavState: Decodable, Equatable {
-  let custom: Bool
-  let backgroundColor: String
-  let textStyle: String
+public struct TabBarItemState: Decodable, Identifiable, Equatable {
+  public let index: Int
+  public let pagePath: String
+  public let text: String
+  public let iconPath: String?
+  public let selectedIconPath: String?
+  public let badge: String?
+  public let redDot: Bool
+
+  public var id: Int { index }
 }
 
-struct TabBarItemState: Decodable, Identifiable, Equatable {
-  let index: Int
-  let pagePath: String
-  let text: String
-  let iconPath: String?
-  let selectedIconPath: String?
-  let badge: String?
-  let redDot: Bool
-
-  var id: Int { index }
+public struct TabBarState: Decodable, Equatable {
+  public let visible: Bool
+  public let custom: Bool
+  public let position: String
+  public let color: String
+  public let selectedColor: String
+  public let backgroundColor: String
+  public let borderStyle: String
+  public let selectedIndex: Int
+  public let items: [TabBarItemState]
 }
 
-struct TabBarState: Decodable, Equatable {
-  let visible: Bool
-  let custom: Bool
-  let position: String
-  let color: String
-  let selectedColor: String
-  let backgroundColor: String
-  let borderStyle: String
-  let selectedIndex: Int
-  let items: [TabBarItemState]
+public struct HostUIState: Decodable, Equatable {
+  public let appId: String
+  public let pageId: String?
+  public let path: String
+  public let title: String
+  public let canBack: Bool
+  public let nav: NavState
+  public let tabBar: TabBarState?
 }
 
-struct HostUIState: Decodable, Equatable {
-  let appId: String
-  let pageId: String?
-  let path: String
-  let title: String
-  let canBack: Bool
-  let nav: NavState
-  let tabBar: TabBarState?
-}
+public struct HostSystemInfo {
+  public let screenWidth: CGFloat
+  public let screenHeight: CGFloat
+  public let pixelRatio: CGFloat
+  public let deviceSystem: String
+  public let deviceModel: String
+  public let language: String
+  public let theme: String
+  public let safeAreaRect: CGRect
+  public let menuButtonRect: CGRect
 
-struct HostSystemInfo {
-  let screenWidth: CGFloat
-  let screenHeight: CGFloat
-  let pixelRatio: CGFloat
-  let deviceSystem: String
-  let deviceModel: String
-  let language: String
-  let theme: String
-  let safeAreaRect: CGRect
-  let menuButtonRect: CGRect
+  public let safeAreaTop: CGFloat
+  public let safeAreaBottom: CGFloat
 
-  let safeAreaTop: CGFloat
-  let safeAreaBottom: CGFloat
-
-  var menuButtonTopInset: CGFloat {
+  public var menuButtonTopInset: CGFloat {
     max(0, menuButtonRect.minY - safeAreaTop)
   }
 
-  var menuButtonTrailingInset: CGFloat {
+  public var menuButtonTrailingInset: CGFloat {
     max(0, screenWidth - menuButtonRect.maxX)
   }
 
-  var menuButtonWidth: CGFloat { menuButtonRect.width }
-  var menuButtonHeight: CGFloat { menuButtonRect.height }
+  public var menuButtonWidth: CGFloat { menuButtonRect.width }
+  public var menuButtonHeight: CGFloat { menuButtonRect.height }
 
-  var menuButton: [String: Any] {
+  public var menuButton: [String: Any] {
     [
       "width": Double(menuButtonRect.width),
       "height": Double(menuButtonRect.height),
@@ -123,7 +93,7 @@ struct HostSystemInfo {
     ]
   }
 
-  static func current() -> HostSystemInfo {
+  public static func current() -> HostSystemInfo {
     let screen = UIScreen.main
     let scene = UIApplication.shared.connectedScenes
       .compactMap { $0 as? UIWindowScene }
@@ -167,7 +137,7 @@ struct HostSystemInfo {
     )
   }
 
-  func systemInfo(windowWidth: CGFloat, windowHeight: CGFloat) -> [String: Any] {
+  public func systemInfo(windowWidth: CGFloat, windowHeight: CGFloat) -> [String: Any] {
     [
       "pixelRatio": Double(pixelRatio),
       "windowWidth": Double(windowWidth),
@@ -196,7 +166,7 @@ struct HostSystemInfo {
     ]
   }
 
-  func payload(appId: String, smoke: Bool) -> [String: Any] {
+  public func payload(appId: String, smoke: Bool) -> [String: Any] {
     [
       "appId": appId,
       "smoke": smoke,
@@ -205,7 +175,7 @@ struct HostSystemInfo {
     ]
   }
 
-  func jsonString(appId: String, smoke: Bool) -> String {
+  public func jsonString(appId: String, smoke: Bool) -> String {
     let value = payload(appId: appId, smoke: smoke)
     guard
       let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]),
@@ -238,8 +208,8 @@ extension Color {
 }
 
 
-enum HostDebug {
-  static let directory: URL = {
+public enum HostDebug {
+  public static let directory: URL = {
     let arguments = ProcessInfo.processInfo.arguments
     if let index = arguments.firstIndex(of: "-TINY_RESULT_DIR"), index + 1 < arguments.count {
       return URL(fileURLWithPath: arguments[index + 1], isDirectory: true)
@@ -251,7 +221,7 @@ enum HostDebug {
       ?? FileManager.default.temporaryDirectory
   }()
 
-  static let runId: String = {
+  public static let runId: String = {
     let arguments = ProcessInfo.processInfo.arguments
     if let index = arguments.firstIndex(of: "-TINY_RUN_ID"), index + 1 < arguments.count {
       return arguments[index + 1]
@@ -259,7 +229,7 @@ enum HostDebug {
     return String(Int(Date().timeIntervalSince1970 * 1000))
   }()
 
-  static func log(_ message: String) {
+  public static func log(_ message: String) {
     let line = "[tiny ios] \(message)\n"
     FileHandle.standardError.write(Data(line.utf8))
     do {
@@ -277,7 +247,7 @@ enum HostDebug {
     }
   }
 
-  static func writeResult(_ value: [String: Any], name: String) {
+  public static func writeResult(_ value: [String: Any], name: String) {
     guard let data = try? JSONSerialization.data(
       withJSONObject: value,
       options: [.prettyPrinted, .sortedKeys]

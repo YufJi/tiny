@@ -10,7 +10,8 @@ import WebKit
 final class NativeRenderSurface: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
   let pageId: String
   let appId: String
-  let generatedRoot: URL
+  let runtimeRoot: URL
+  let appRoot: URL
   let templatesSource: String?
   let view = UIView()
   let sameLayerHost = NativeSameLayerHost()
@@ -26,19 +27,21 @@ final class NativeRenderSurface: NSObject, WKScriptMessageHandler, WKNavigationD
   init(
     pageId: String,
     appId: String,
-    generatedRoot: URL,
+    runtimeRoot: URL,
+    appRoot: URL,
     templatesSource: String? = nil
   ) {
     self.pageId = pageId
     self.appId = appId
-    self.generatedRoot = generatedRoot
+    self.runtimeRoot = runtimeRoot
+    self.appRoot = appRoot
     self.templatesSource = templatesSource
     super.init()
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = .nonPersistent()
     configuration.defaultWebpagePreferences.allowsContentJavaScript = true
     configuration.setURLSchemeHandler(
-      TinySchemeHandler(root: generatedRoot),
+      TinySchemeHandler(runtimeRoot: runtimeRoot, appRoot: appRoot),
       forURLScheme: "tinyapp"
     )
     configuration.userContentController.add(self, name: "tinyRender")

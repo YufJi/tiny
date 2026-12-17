@@ -9,6 +9,7 @@ const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const iosDir = path.resolve(scriptDir, '..')
 const rootDir = path.resolve(iosDir, '..')
 const generatedDir = path.join(iosDir, 'Generated')
+const runtimeResourcesDir = path.join(iosDir, 'TinyKit/Sources/TinyKit/Resources/Runtime')
 const smokeDir = path.join(iosDir, '.build/smoke')
 const jscPath = '/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc'
 const require = createRequire(path.join(rootDir, 'tools/cli/package.json'))
@@ -17,7 +18,7 @@ const esbuild = require('esbuild')
 const appId = process.argv.slice(2).find((arg) => !arg.startsWith('--')) ?? 'demo'
 const verbose = process.argv.includes('--verbose')
 const appDataFile = path.join(generatedDir, 'apps', appId, 'app-data.json')
-const engineFile = path.join(generatedDir, 'service-engine.js')
+const engineFile = path.join(runtimeResourcesDir, 'service-engine.js')
 
 if (!fs.existsSync(appDataFile) || !fs.existsSync(engineFile)) {
   console.error(`Missing generated app "${appId}". Run "node ios/scripts/build.mjs ${appId}" first.`)

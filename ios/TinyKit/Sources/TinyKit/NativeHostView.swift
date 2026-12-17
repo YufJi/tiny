@@ -3,10 +3,10 @@ import UIKit
 
 /// UIView bridge for the Rust HostCore + per-page WKWebView runtime.
 struct NativeHostView: UIViewRepresentable {
-  @ObservedObject var session: MiniProgramSession
+  @ObservedObject var program: TinyProgram
 
   func makeUIView(context: Context) -> UIView {
-    session.makeNativeView()
+    program.makeNativeView()
   }
 
   func updateUIView(_ uiView: UIView, context: Context) {
@@ -14,7 +14,7 @@ struct NativeHostView: UIViewRepresentable {
   }
 
   static func dismantleUIView(_ uiView: UIView, coordinator: ()) {
-    // The session keeps this container warm for LRU reuse.
+    // The program keeps this container warm for LRU reuse.
     uiView.removeFromSuperview()
   }
 }

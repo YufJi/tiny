@@ -12,8 +12,9 @@ const requestedTargets = process.env.TINY_IOS_RUST_TARGETS
   ?? process.env.TINY_IOS_RUST_TARGET
   ?? 'aarch64-apple-ios-sim'
 const targets = requestedTargets.split(',').map((value) => value.trim()).filter(Boolean)
-const generatedDir = path.join(iosDir, 'HostCoreGenerated')
 const vendorDir = path.join(iosDir, 'Vendor')
+const bindingsDir = path.join(iosDir, 'TinyKit/Sources/TinyKit/HostCoreGenerated')
+const headerDir = path.join(iosDir, 'TinyKit/Sources/tiny_host_core_ffiFFI/include')
 const libraries = targets.map((target) => path.join(nativeDir, 'target', target, 'release', 'libtiny_host_core_ffi.a'))
 const vendorLibraries = targets.map((target) => path.join(
   vendorDir,
@@ -41,7 +42,8 @@ for (const [index, vendorLibrary] of vendorLibraries.entries()) {
   await fsp.copyFile(libraries[index], vendorLibrary)
   console.log(`  ${targets[index]} -> ${path.relative(rootDir, vendorLibrary)}`)
 }
-await fsp.mkdir(generatedDir, { recursive: true })
+await fsp.mkdir(bindingsDir, { recursive: true })
+await fsp.mkdir(headerDir, { recursive: true })
 run(
   'cargo',
   [
@@ -49,12 +51,19 @@ run(
     '--', 'generate',
     '--library', libraries[0],
     '--language', 'swift',
-    '--out-dir', generatedDir,
+    '--out-dir', bindingsDir,
   ],
   nativeDir,
 )
 await fsp.copyFile(
-  path.join(generatedDir, 'tiny_host_core_ffiFFI.modulemap'),
-  path.join(generatedDir, 'module.modulemap'),
+  path.join(bindingsDir, 'tiny_host_core_ffiFFI.h'),
+  path.join(headerDir, 'tiny_host_core_ffiFFI.h'),
 )
-console.log('UniFFI Swift bindings generated in ios/HostCoreGenerated')
+for (const generated of [
+  'tiny_host_core_ffiFFI.h',
+  'tiny_host_core_ffiFFI.modulemap',
+  'module.modulemap',
+]) {
+  await fsp.rm(path.join(bindingsDir, generated), { force: true })
+}
+console.log('UniFFI Swift bindings generated in ios/TinyKit/Sources/TinyKit')

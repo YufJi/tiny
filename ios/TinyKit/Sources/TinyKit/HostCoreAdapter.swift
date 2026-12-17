@@ -1,7 +1,6 @@
 import Foundation
 
-/// Native HostCore adapter used by the iOS simulator smoke and the upcoming
-/// service/render transports.
+/// Native HostCore adapter used by the iOS simulator smoke.
 enum HostCoreAdapter {
   static func smoke() -> [String: Any] {
     let config: [String: Any] = [

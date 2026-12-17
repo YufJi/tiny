@@ -39,3 +39,10 @@ pnpm release:pack
 这些 tarball，并给 `@tiny/*` 依赖配置 pnpm `overrides`，避免解析到 registry。
 仓库里的 `examples/web-embed` 只演示运行时接入；它在 workspace 内通过 pnpm 链接使用
 本地包。
+
+## iOS
+
+iOS 宿主通过 `ios/TinyKit` Swift Package 消费，不进入上面的 tarball 列表。运行时 JS 资源由
+`pnpm ios:assets` 写入 package resources；UniFFI Swift/C 绑定写入包内源码目录。Rust HostCore
+静态库目前由宿主 Xcode target 链接，后续再打包为 XCFramework binary target，步骤见
+[ios/TinyKit/README.md](../ios/TinyKit/README.md)。

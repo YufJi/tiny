@@ -19,7 +19,7 @@ protocol HostCoreActionSink: AnyObject {
 
 /// Swift side adapter around UniFFI `RustHostCore`.
 ///
-/// The future native session owns one of these, feeds service/render frames
+/// The native session owns one of these, feeds service/render frames
 /// into it and implements `HostCoreActionSink` with WKWebView/JavaScriptCore.
 final class HostCoreSession {
   private let core: RustHostCore

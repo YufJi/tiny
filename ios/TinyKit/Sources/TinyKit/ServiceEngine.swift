@@ -6,8 +6,8 @@ import CoreText
 /// One JavaScriptCore context running the mini-program service thread.
 ///
 /// The native host only provides the environment: bridge send/receive, timers,
-/// logging, system information and an error sink. `Generated/service-engine.js`
-/// is the generic runtime; per-app artifacts are injected through
+/// logging, system information and an error sink. `service-engine.js` from the
+/// TinyKit runtime root is the generic runtime; per-app artifacts are injected through
 /// `globalThis.__TINY_IOS_APP__` before the engine is evaluated.
 @MainActor
 final class ServiceEngine {
@@ -22,22 +22,20 @@ final class ServiceEngine {
 
   func start(
     appId: String,
+    runtimeRoot: URL,
+    appRoot: URL,
     hostInfo: [String: Any],
     syncHostCall: ((String, String) -> String)? = nil
   ) throws {
     stop()
     HostDebug.log("service start \(appId)")
 
-    guard let resourceRoot = Bundle.main.resourceURL else {
-      throw ServiceEngineError.missingBundle
-    }
-    let engineURL = resourceRoot
-      .appendingPathComponent("Generated/service-engine.js")
+    let engineURL = runtimeRoot.appendingPathComponent("service-engine.js")
     guard let engineSource = try? String(contentsOf: engineURL, encoding: .utf8) else {
       throw ServiceEngineError.missingEngine
     }
-    let appDataURL = resourceRoot
-      .appendingPathComponent("Generated/apps/\(appId)/app-data.json")
+    let appDataURL = appRoot
+      .appendingPathComponent("apps/\(appId)/app-data.json")
     guard let appDataData = try? Data(contentsOf: appDataURL),
           let appData = try? JSONSerialization.jsonObject(with: appDataData) as? [String: Any]
     else {
@@ -273,7 +271,6 @@ private enum CanvasTextMetrics {
 }
 
 enum ServiceEngineError: LocalizedError {
-  case missingBundle
   case missingEngine
   case missingAppData(String)
   case contextUnavailable
@@ -282,10 +279,8 @@ enum ServiceEngineError: LocalizedError {
 
   var errorDescription: String? {
     switch self {
-    case .missingBundle:
-      return "应用资源目录不可用"
     case .missingEngine:
-      return "缺少 Generated/service-engine.js，请先运行 pnpm ios:assets"
+      return "缺少 service-engine.js，请先运行 pnpm ios:assets"
     case .missingAppData(let appId):
       return "缺少 \(appId) 的 app-data.json，请先运行 pnpm ios:assets"
     case .contextUnavailable:

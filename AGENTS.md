@@ -32,7 +32,7 @@ must not depend on tools, apps, hosts, or tests.
 | Core | `packages/*` | Libraries consumed by runtime/tools/apps |
 | Tools | `tools/*` | Compiler/build tooling |
 | Apps | `apps/*` | Runnable applications (debugger) |
-| iOS | `ios` | Native SwiftUI/WKWebView/JavaScriptCore app, Xcode project, build/sim scripts |
+| iOS | `ios` | Native TinyKit Swift Package, TinyHost sample app, Xcode project, build/sim scripts |
 | Hosts | `hosts/*` | Browser/environment adapters (not core); `hosts/ios` is a standard Vite package |
 | SDKs | `sdks/*` | Public embedding SDKs; depend on hosts and are consumed by apps/tests |
 | Examples | `examples/*` | Runnable consumer examples that use the public SDK packages |
@@ -84,6 +84,7 @@ must not depend on tools, apps, hosts, or tests.
 | Path | Scope |
 | --- | --- |
 | `sdks/web` | `@tiny/web-sdk`: the public Web embedding facade. Owns program lifecycle, default Web host API handlers, artifact loading, capabilities and the embedded service/render thread documents. Built on `@tiny/host-web`; it must not implement runtime semantics itself. |
+| `ios/TinyKit` | `TinyKit`: the embeddable iOS Swift Package. Owns `TinyProgram` / `TinyProgramView`, the HostCore runtime, JSCore service, per-page WKWebView render surfaces and default native host APIs. Runtime JS assets are package resources; the generated Rust FFI static library is linked by the host target. |
 
 ## Commands
 
@@ -105,7 +106,7 @@ pnpm dev:wechat-demo         # WeChat demo host on :5174
 pnpm check:runtime-purity    # assert the core runtime has no host globals
 pnpm check:runtime-layers    # assert the service/render/tree layer boundaries
 pnpm check:fixture-platform  # assert every test fixture is WebView + glass-easel on 3.17.5
-pnpm ios:assets              # build @tiny/host-ios + compile fixtures + assemble ios/Generated
+pnpm ios:assets              # build @tiny/host-ios + fixtures + TinyKit runtime/FFI artifacts
 pnpm ios:sim                 # build and smoke-test TinyHost on an iOS Simulator
 pnpm ios:device              # build, sign, install and launch on a connected iPhone
 pnpm host-core:test          # Rust HostCore protocol/state tests
@@ -169,6 +170,10 @@ Reuse a running host with
 - `hosts/web-components/src/generated/`, `tests/host/generated/`,
   `apps/devtool/static/`, `ios/Generated/`, and `hosts/ios/dist/` are build output
   and gitignored.
+- `ios/TinyKit/Sources/TinyKit/HostCoreGenerated/`,
+  `ios/TinyKit/Sources/tiny_host_core_ffiFFI/include/*.h`, and
+  `ios/TinyKit/Sources/TinyKit/Resources/Runtime/` are generated TinyKit build output
+  as well; run `pnpm ios:assets` before building the package.
 - `sdks/web/src/generated/` is build output too: embedded thread bundles and wasm
   are produced from `sdks/web/src/threads/**` by
   `sdks/web/scripts/build-runtime-assets.mjs`.
