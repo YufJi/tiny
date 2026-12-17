@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import playwright from 'playwright-core'
 
 const { chromium } = playwright
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const project = path.join(repoRoot, 'tests/e2e/wechat-parity')
 const reportDir = path.join(repoRoot, 'tests/host/generated/parity')
 const reportPath = path.join(reportDir, 'button-style-comparison.json')

@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { appsRootFor, discoverTestApps, FIXTURE_ROOTS, writeAppsRegistry } from './devtool-apps.mjs'
+import { appsRootFor, discoverTestApps, FIXTURE_ROOTS, writeAppsRegistry } from '../lib/devtool-apps.mjs'
 
 /**
  * Compile fixtures into one shared `<out>/apps/<id>/generated` tree.
@@ -14,13 +14,14 @@ import { appsRootFor, discoverTestApps, FIXTURE_ROOTS, writeAppsRegistry } from 
  * a plain `Promise.all` in one process would still serialize the work.
  *
  * Usage:
- *   node scripts/compile-apps.mjs                 # every fixture -> tests/host/generated
- *   node scripts/compile-apps.mjs demo mini       # selected fixtures only
- *   node scripts/compile-apps.mjs --out apps/devtool/static/runtime
- *   node scripts/compile-apps.mjs --jobs 4 --all
+ *   node scripts/build/compile-apps.mjs                 # every fixture -> tests/host/generated
+ *   node scripts/build/compile-apps.mjs demo mini       # selected fixtures only
+ *   node scripts/build/compile-apps.mjs --out apps/devtool/static/runtime
+ *   node scripts/build/compile-apps.mjs --jobs 4 --all
  */
 
-const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const scriptDir = path.dirname(fileURLToPath(import.meta.url))
+const rootDir = path.resolve(scriptDir, '../..')
 const args = process.argv.slice(2)
 
 function takeOption(name, fallback) {
@@ -74,7 +75,7 @@ function compileApp(app) {
     const started = Date.now()
     const child = spawn(
       process.execPath,
-      ['scripts/compile-mini.mjs', app.source, path.relative(rootDir, outputDir)],
+      [path.join(scriptDir, 'compile-mini.mjs'), app.source, path.relative(rootDir, outputDir)],
       { cwd: rootDir, stdio: ['ignore', 'pipe', 'pipe'] },
     )
     const output = []

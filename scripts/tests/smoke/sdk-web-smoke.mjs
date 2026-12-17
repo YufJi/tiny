@@ -13,9 +13,9 @@ import http from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium, firefox, webkit } from 'playwright-core'
-import { compileMiniProgram } from '../tools/cli/dist/index.js'
+import { compileMiniProgram } from '../../../tools/cli/dist/index.js'
 
-const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const smokeDir = path.join(rootDir, '.cache/sdk-web-smoke')
 const fixtureOutput = path.join(smokeDir, 'miniprogram')
 const sdkDist = path.join(rootDir, 'sdks/web/dist')
@@ -34,7 +34,7 @@ for (let index = 0; index < args.length; index += 1) {
     continue
   }
   if (arg === '--help' || arg === '-h') {
-    console.log('Usage: node scripts/sdk-web-smoke.mjs [--browser chromium|firefox|webkit]')
+    console.log('Usage: node scripts/tests/smoke/sdk-web-smoke.mjs [--browser chromium|firefox|webkit]')
     process.exit(0)
   }
   throw new Error(`unknown option: ${arg}`)

@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { discoverTestApps, writeDevtoolAppsRegistry } from './devtool-apps.mjs'
+import { discoverTestApps, writeDevtoolAppsRegistry } from '../lib/devtool-apps.mjs'
 
-const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const scriptDir = path.dirname(fileURLToPath(import.meta.url))
+const rootDir = path.resolve(scriptDir, '../..')
 const apps = discoverTestApps()
 
 if (apps.length === 0) {
@@ -21,7 +22,7 @@ console.log(
 
 let stopping = false
 const children = apps.map((app) => {
-  const child = spawn(process.execPath, ['scripts/watch-mini.mjs', app.source, app.output], {
+  const child = spawn(process.execPath, [path.join(scriptDir, 'watch-mini.mjs'), app.source, app.output], {
     cwd: rootDir,
     stdio: 'inherit',
   })

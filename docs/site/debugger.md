@@ -47,7 +47,7 @@ iframe 里的面板通过 devtool 应用自己的 `DevtoolRuntimeClient`（`apps
 
 :::::split
 ::::stack
-:::card{tag="脚本" title="scripts/build-site-devtool.mjs"}
+:::card{tag="脚本" title="scripts/build/build-site-devtool.mjs"}
 扫描测试应用、编译全部应用、写入 `apps.json`、调用 Vite 生产构建，最后把产物复制到 Vite 的 public 目录。默认发布 `tests/apps` 下的全部应用；需要更小的产物时，可以用 `TINY_SITE_DEVTOOL_APPS` 只取一部分。
 :::
 

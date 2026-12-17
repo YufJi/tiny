@@ -1,9 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { discoverTestApps } from './devtool-apps.mjs'
+import { discoverTestApps } from '../lib/devtool-apps.mjs'
 
-const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../website/dist')
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../website/dist')
 const problems = []
 // `site:devtool` ships every fixture by default; the env var is only for a
 // deliberately reduced build.

@@ -88,6 +88,8 @@ must not depend on tools, apps, hosts, or tests.
 
 ## Commands
 
+根目录脚本已按职责分组到 `scripts/{gate,tests,checks,build,dev,release,lib}/`，命令与文件的对应关系见 [scripts/README.md](scripts/README.md)。pnpm 命令名保持不变；新增脚本请放入对应分组，不要继续放在 `scripts/` 根目录。
+
 ```bash
 pnpm install                 # install workspace dependencies
 pnpm build                   # build all workspace packages
@@ -177,6 +179,7 @@ Reuse a running host with
 
 ## Repository conventions
 
+- Root-level automation belongs under `scripts/gate/`（门禁）、`scripts/tests/{smoke,parity}/`（定向测试与对拍）、`scripts/checks/`（检查）、`scripts/build/`、`scripts/dev/`、`scripts/release/` 或 `scripts/lib/`（共享 helper）；不要在 `scripts/` 根目录新增脚本。
 - `hosts/web-components/src/generated/`, `tests/host/generated/`,
   `apps/devtool/static/`, `ios/Generated/`, and `hosts/ios/dist/` are build output
   and gitignored.
@@ -201,7 +204,7 @@ Reuse a running host with
   `docs/site/CONTEXT.md`). The filename is the route, `name`/`order` drive the
   navigation, and the build fails on syntax outside the contract; do not add
   page prose back into JSX.
-- The site is prerendered (`scripts/prerender.mjs`): every route becomes a
+- The site is prerendered (`website/scripts/prerender.mjs`): every route becomes a
   static `dist/<route>/index.html` plus a `.md` mirror, `llms.txt`,
   `llms-full.txt` and `sitemap.xml`. Build it with `TINY_SITE_BASE=/tiny/` to
   reproduce the GitHub Pages prefix; `devtool` and `assets` are reserved route

@@ -11,9 +11,9 @@ debugging of it). Upstream/WeChat-derived demos stay in `tests/apps`.
 
 ## Discovery
 
-`scripts/devtool-apps.mjs` scans `tests/apps/*` and `tests/e2e/*` and returns one
+`scripts/lib/devtool-apps.mjs` scans `tests/apps/*` and `tests/e2e/*` and returns one
 entry per fixture directory. The id is the directory name and must be unique
-across both roots. `node scripts/compile-apps.mjs --all`, `pnpm dev:devtool`,
+across both roots. `node scripts/build/compile-apps.mjs --all`, `pnpm dev:devtool`,
 `pnpm check:fixture-platform` and the acceptance gate all use that discovery, so
 moving a fixture between the roots needs no registry edits.
 

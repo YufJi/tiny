@@ -11,7 +11,7 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 
-const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const cliBin = path.join(rootDir, 'tools/cli/bin/tiny.js')
 const fixtureSource = path.join(rootDir, 'tests/e2e/demo')
 const workDir = path.join(rootDir, '.cache/tiny-dev-smoke')

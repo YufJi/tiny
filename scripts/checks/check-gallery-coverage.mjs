@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
  * and on iOS. The check scans the page sources for `wx.<name>` references.
  */
 
-const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const catalogPath = path.join(rootDir, 'packages/api/dist/catalog.js')
 const galleryRoot = path.join(rootDir, 'tests/e2e/api-probe/pages')
 

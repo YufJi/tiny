@@ -12,9 +12,11 @@ on:
       - 'packages/**'
       - 'tools/cli/**'
       - 'tests/e2e/demo/**'
-      - 'scripts/build-site-devtool.mjs'
-      - 'scripts/devtool-apps.mjs'
-      - 'scripts/check-website.mjs'
+      - 'scripts/build/build-site-devtool.mjs'
+      - 'scripts/build/compile-apps.mjs'
+      - 'scripts/build/compile-mini.mjs'
+      - 'scripts/lib/devtool-apps.mjs'
+      - 'scripts/checks/check-website.mjs'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - '.github/workflows/pages.yml'
@@ -75,7 +77,7 @@ jobs:
       - name: Build website and embedded devtool
         run: pnpm site:build
       - name: Check website build
-        run: node scripts/check-website.mjs
+        run: node scripts/checks/check-website.mjs
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact

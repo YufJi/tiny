@@ -3,11 +3,11 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import playwright from 'playwright-core'
-import { discoverTestApps } from './devtool-apps.mjs'
+import { discoverTestApps } from '../lib/devtool-apps.mjs'
 
 const { chromium } = playwright
 
-const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const failureShot = path.join(rootDir, 'tests/host/generated/acceptance-failure.png')
 const STEP_TIMEOUT = 20_000
 

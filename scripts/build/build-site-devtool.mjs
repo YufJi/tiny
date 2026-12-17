@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { discoverTestApps, toRegistryEntry } from './devtool-apps.mjs'
+import { discoverTestApps, toRegistryEntry } from '../lib/devtool-apps.mjs'
 
 /**
  * Package the devtool for the architecture site.
@@ -22,7 +22,7 @@ import { discoverTestApps, toRegistryEntry } from './devtool-apps.mjs'
  * same fixtures as `pnpm dev:devtool`.
  */
 
-const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 // Keep compiled fixtures outside `website/`: its package.json is an ES module,
 // and esbuild would treat generated CommonJS scripts as ESM (breaking fixtures
 // that use `module.exports`). Root has no "type" field, matching the devtool.

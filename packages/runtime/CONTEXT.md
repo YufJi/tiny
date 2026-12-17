@@ -2,7 +2,7 @@
 
 ## Layer map
 
-Dependencies point inward. `scripts/check-runtime-layers.mjs` enforces the
+Dependencies point inward. `scripts/checks/check-runtime-layers.mjs` enforces the
 arrows below, including transitive imports; `pnpm check:runtime-layers` fails
 on a new cross-layer import.
 

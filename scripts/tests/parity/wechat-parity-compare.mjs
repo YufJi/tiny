@@ -4,11 +4,12 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { compareTraces } from './parity-trace-normalize.mjs'
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const scriptDir = path.dirname(fileURLToPath(import.meta.url))
+const repoRoot = path.resolve(scriptDir, '../../..')
 const outputDir = path.join(repoRoot, 'tests/host/generated/parity')
 
 function runJsonScript(script, env = {}) {
-  const result = spawnSync(process.execPath, [path.join(repoRoot, script)], {
+  const result = spawnSync(process.execPath, [path.join(scriptDir, script)], {
     cwd: repoRoot,
     encoding: 'utf8',
     env: { ...process.env, ...env },
@@ -29,8 +30,8 @@ function writeJson(name, value) {
   fs.writeFileSync(path.join(outputDir, name), `${JSON.stringify(value, null, 2)}\n`)
 }
 
-const tiny = runJsonScript('scripts/wechat-parity-trace.mjs')
-const wechat = runJsonScript('scripts/wechat-parity-oracle.mjs')
+const tiny = runJsonScript('wechat-parity-trace.mjs')
+const wechat = runJsonScript('wechat-parity-oracle.mjs')
 const comparison = compareTraces(tiny.trace, wechat.trace)
 
 writeJson('tiny-trace.json', tiny)

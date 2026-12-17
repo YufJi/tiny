@@ -1,6 +1,6 @@
 # 本地打包与分发
 
-仓库当前不向公共 npm 发布包。`scripts/release-packages.mjs` 仍保留为**本地打包**
+仓库当前不向公共 npm 发布包。`scripts/release/release-packages.mjs` 仍保留为**本地打包**
 工具，用来生成 tarball，便于内部归档、私有源或离线分发。
 
 打包对象是能够独立安装的公共包闭包，顺序由脚本维护：

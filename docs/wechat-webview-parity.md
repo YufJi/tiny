@@ -772,12 +772,12 @@ pnpm --filter @tiny/cli exec vite --config ../../tests/host/vite.config.ts --por
 | 页面滚动生命周期桥 | [page-lifecycle.ts](../hosts/web/src/page-lifecycle.ts:1) |
 | tabBar 配置与页面栈 | [service/app/tab-bar.ts](../packages/runtime/src/service/app/tab-bar.ts)、[service/page/stack.ts](../packages/runtime/src/service/page/stack.ts) |
 | tabBar 宿主 UI | [HostTabBar.jsx](../apps/devtool/src/components/HostTabBar.jsx:1) |
-| tabBar 验收 | [glass-easel-browser.mjs](../scripts/glass-easel-browser.mjs:1120) |
+| tabBar 验收 | [glass-easel-browser.mjs](../scripts/gate/glass-easel-browser.mjs:1120) |
 | 页面栈上限（默认 10，宿主可配） | [service/page/stack.ts](../packages/runtime/src/service/page/stack.ts)、[service/page/navigation.ts](../packages/runtime/src/service/page/navigation.ts) |
 | Devtool 应用列表 / 3 应用保活 | [runtimePanel.jsx](../apps/devtool/src/runtimePanel.jsx:1) |
-| 多 iframe 页面栈验收 | [glass-easel-browser.mjs](../scripts/glass-easel-browser.mjs:941) |
+| 多 iframe 页面栈验收 | [glass-easel-browser.mjs](../scripts/gate/glass-easel-browser.mjs:941) |
 | 官方 demo 子集 | [app.json](../tests/apps/wechat-demo/app.json:1) |
-| 125 页探针 | [parity-probe.mjs](../scripts/parity-probe.mjs:1) |
+| 125 页探针 | [parity-probe.mjs](../scripts/tests/parity/parity-probe.mjs:1) |
 | WXS 宽松求值（`Q.S`） | [group.ts](../packages/template-compiler/src/group.ts:77) |
 | `this.animate` keyframes 归一化 | [animation.ts](../packages/runtime/src/tree-protocol/animation.ts:1) |
 | 动画下载/播放（WAAPI） | [render-tree.ts](../hosts/web/src/render/tree.ts:629) |

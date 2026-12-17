@@ -2,7 +2,7 @@
 
 面向维护者。说明 Tiny 在不使用真实 Shadow DOM 的前提下，如何对齐微信 WebView 的样式隔离语义，以及内置组件（`tiny-*`）的样式边界在哪里。
 
-结论对应的浏览器断言在 [scripts/glass-easel-browser.mjs:230](../scripts/glass-easel-browser.mjs#L230) 和 [scripts/glass-easel-browser.mjs:430](../scripts/glass-easel-browser.mjs#L430)。
+结论对应的浏览器断言在 [scripts/gate/glass-easel-browser.mjs:230](../scripts/gate/glass-easel-browser.mjs#L230) 和 [scripts/gate/glass-easel-browser.mjs:430](../scripts/gate/glass-easel-browser.mjs#L430)。
 
 ## 1. 模型
 
@@ -191,9 +191,9 @@ style.textContent = [BUILTIN_BASE_STYLES, BUILTIN_HOST_STYLES,
 
 ## 5. 验收断言
 
-[scripts/glass-easel-browser.mjs:230](../scripts/glass-easel-browser.mjs#L230) 覆盖：app `page` 规则、`wx-host` / `wx-style-scope` 临时边界、页面 scope marker、app 全局 `*` 不能进入内置组件内部、组件里的 `page` 规则不泄漏到页面根。
+[scripts/gate/glass-easel-browser.mjs:230](../scripts/gate/glass-easel-browser.mjs#L230) 覆盖：app `page` 规则、`wx-host` / `wx-style-scope` 临时边界、页面 scope marker、app 全局 `*` 不能进入内置组件内部、组件里的 `page` 规则不泄漏到页面根。
 
-[scripts/glass-easel-browser.mjs:430](../scripts/glass-easel-browser.mjs#L430) 覆盖：isolated 不接收页面样式、`~`/`^`/`^^` 的 scope 解析、apply-shared/shared 能收到页面与 app 规则、shared 组件样式回写页面但不进 isolated、`:host` 生效（3px 边框）。
+[scripts/gate/glass-easel-browser.mjs:430](../scripts/gate/glass-easel-browser.mjs#L430) 覆盖：isolated 不接收页面样式、`~`/`^`/`^^` 的 scope 解析、apply-shared/shared 能收到页面与 app 规则、shared 组件样式回写页面但不进 isolated、`:host` 生效（3px 边框）。
 
 ## 6. 边界与已知问题
 
@@ -222,4 +222,4 @@ style.textContent = [BUILTIN_BASE_STYLES, BUILTIN_HOST_STYLES,
 | 内置组件 scope 注册 | [hosts/web-components/src/index.ts](../hosts/web-components/src/index.ts) |
 | 内置样式安装 | [hosts/web/src/render/entry.ts](../hosts/web/src/render/entry.ts) |
 | class 写入与样式注入 | [hosts/web/src/render/tree.ts](../hosts/web/src/render/tree.ts) |
-| 浏览器验收 | [scripts/glass-easel-browser.mjs](../scripts/glass-easel-browser.mjs) |
+| 浏览器验收 | [scripts/gate/glass-easel-browser.mjs](../scripts/gate/glass-easel-browser.mjs) |

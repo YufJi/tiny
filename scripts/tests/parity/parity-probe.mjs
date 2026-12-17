@@ -8,10 +8,10 @@
  * `docs/wechat-webview-parity.md` §5.2.
  *
  * Usage:
- *   node scripts/parity-probe.mjs                 # compile + serve + probe all
- *   node scripts/parity-probe.mjs --limit 10      # first 10 pages
- *   node scripts/parity-probe.mjs --only packageAPI
- *   TINY_PROBE_BASE_URL=http://127.0.0.1:5174 node scripts/parity-probe.mjs
+ *   node scripts/tests/parity/parity-probe.mjs                 # compile + serve + probe all
+ *   node scripts/tests/parity/parity-probe.mjs --limit 10      # first 10 pages
+ *   node scripts/tests/parity/parity-probe.mjs --only packageAPI
+ *   TINY_PROBE_BASE_URL=http://127.0.0.1:5174 node scripts/tests/parity/parity-probe.mjs
  *                                                 # reuse a running host (skip compile/serve)
  *
  * Env: TINY_PROBE_PORT (default 5198), HEADED=1, PLAYWRIGHT_CHROMIUM_PATH.
@@ -24,7 +24,7 @@ import playwright from 'playwright-core'
 
 const { chromium } = playwright
 
-const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 // `compile:wechat-demo` writes the shared per-app tree; the probe reads that
 // fixture's manifest and selects it with `?app=` so a running host with other
 // fixtures compiled still probes the WeChat demo.

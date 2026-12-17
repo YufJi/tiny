@@ -3,7 +3,7 @@ import type { RuntimeManifest } from '@tiny/runtime'
 /**
  * One compiled fixture in the shared artifact tree.
  *
- * `scripts/compile-apps.mjs` writes `<root>/apps/<id>/generated` plus a
+ * `scripts/build/compile-apps.mjs` writes `<root>/apps/<id>/generated` plus a
  * `<root>/apps.json` registry. The debugger reads the same tree through its
  * `/runtime` middleware, so both hosts agree on this layout.
  */

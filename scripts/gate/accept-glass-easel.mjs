@@ -11,7 +11,7 @@ import {
   runWechatDemoAcceptance,
 } from './glass-easel-browser.mjs'
 
-const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const port = Number(process.env.TINY_ACCEPT_PORT ?? 5199)
 const baseUrl = `http://127.0.0.1:${port}`
 const devtoolPort = Number(process.env.TINY_DEVTOOL_PORT ?? 5180)
@@ -21,12 +21,12 @@ const startedAt = Date.now()
 const activeServers = new Set()
 
 const steps = [
-  ['Check fixture platform config', ['node', 'scripts/check-fixture-platform.mjs']],
+  ['Check fixture platform config', ['node', 'scripts/checks/check-fixture-platform.mjs']],
   ['Build active glass-easel packages', ['pnpm', 'build:glass-easel']],
-  ['Check runtime core purity', ['node', 'scripts/check-runtime-purity.mjs']],
-  ['Check runtime layer boundaries', ['node', 'scripts/check-runtime-layers.mjs']],
+  ['Check runtime core purity', ['node', 'scripts/checks/check-runtime-purity.mjs']],
+  ['Check runtime layer boundaries', ['node', 'scripts/checks/check-runtime-layers.mjs']],
   ['Run unit tests', ['pnpm', 'test']],
-  ['Check the API gallery covers every supported API', ['node', 'scripts/check-gallery-coverage.mjs']],
+  ['Check the API gallery covers every supported API', ['node', 'scripts/checks/check-gallery-coverage.mjs']],
 ]
 
 let ok = true
@@ -42,7 +42,7 @@ if (ok && process.env.SKIP_BROWSER === '1') {
 } else if (ok) {
   // Fixtures compile once into the shared tree; the browser stages below only
   // read it, so they can run at the same time.
-  if (runStep('Compile every test app fixture', ['node', 'scripts/compile-apps.mjs', '--all'])) {
+  if (runStep('Compile every test app fixture', ['node', 'scripts/build/compile-apps.mjs', '--all'])) {
     ok = await runBrowserStages()
   } else {
     ok = false
@@ -86,7 +86,7 @@ async function runBrowserStages() {
     String(devtoolPort),
   ], {
     // The debugger previews the same tree the browser stages use instead of
-    // recompiling seven fixtures into `apps/devtool/static/runtime`.
+    // recompiling every fixture into `apps/devtool/static/runtime`.
     TINY_DEVTOOL_RUNTIME_ROOT: generatedRoot,
   })
   const serversReady = Promise.all([
@@ -134,7 +134,7 @@ async function runBrowserStages() {
 function runStep(name, command) {
   const started = Date.now()
   console.log(`\n▶ ${name}`)
-  const result = spawnSync(command[0], command.slice(1), { stdio: 'inherit' })
+  const result = spawnSync(command[0], command.slice(1), { cwd: rootDir, stdio: 'inherit' })
   if (result.status !== 0) {
     console.error(`\n✘ ${name} failed`)
     return false

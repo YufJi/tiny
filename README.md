@@ -118,6 +118,8 @@ pnpm install
 pnpm accept:glass-easel      # 构建 + 单测 + 六段并行浏览器验收
 ```
 
+根目录脚本按职责分组在 `scripts/gate`（门禁）、`scripts/tests`（smoke/对拍）、`scripts/checks`（检查）、`scripts/build`、`scripts/dev`、`scripts/release` 和 `scripts/lib`；命令与文件的对应关系见 [scripts/README.md](scripts/README.md)。
+
 本地调试：
 
 ```bash

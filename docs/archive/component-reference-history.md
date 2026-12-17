@@ -1349,7 +1349,7 @@ expect(events).toEqual([{ value: 'a', checked: true }])
 
 ### 7.2 浏览器验收
 
-在 `scripts/glass-easel-browser.mjs` 的 WeChat demo flow 增加：
+在 `scripts/gate/glass-easel-browser.mjs` 的 WeChat demo flow 增加：
 
 - checkbox：computed width/height 22px，点击后 checked
 - switch：52×32，点击后背景色 `rgb(4, 190, 2)`

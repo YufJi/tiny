@@ -249,7 +249,7 @@ pnpm ios:smoke:jsc    # 在 macOS jsc 里启动 demo 的真实 service engine + 
    `Resources/Runtime`；
 5. 复制图片/字体资源，写 `meta.json` 和 `apps.json`。
 
-fixture 通过 `scripts/devtool-apps.mjs` 的 `discoverTestApps()` 自动发现；在 `tests/apps/<id>` 或 `tests/e2e/<id>` 新增 `app.json` 后直接跑 `pnpm ios:assets` 即可，展示名可在 `ios/scripts/build.mjs` 的 `APP_LABELS` 里补。
+fixture 通过 `scripts/lib/devtool-apps.mjs` 的 `discoverTestApps()` 自动发现；在 `tests/apps/<id>` 或 `tests/e2e/<id>` 新增 `app.json` 后直接跑 `pnpm ios:assets` 即可，展示名可在 `ios/scripts/build.mjs` 的 `APP_LABELS` 里补。
 
 ## Bridge 与存储
 

@@ -4,7 +4,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { compileMiniProgram } from '../../tools/cli/dist/index.js'
-import { discoverTestApps } from '../../scripts/devtool-apps.mjs'
+import { discoverTestApps } from '../../scripts/lib/devtool-apps.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const iosDir = path.resolve(scriptDir, '..')

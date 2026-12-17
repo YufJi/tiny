@@ -110,10 +110,10 @@ jobs:
       - name: Web SDK browser smoke
         run: |
           set -euo pipefail
-          node scripts/sdk-web-smoke.mjs
-          node scripts/sdk-web-smoke.mjs --browser firefox
-          node scripts/sdk-web-smoke.mjs --browser webkit
-          node scripts/tiny-dev-smoke.mjs
+          node scripts/tests/smoke/sdk-web-smoke.mjs
+          node scripts/tests/smoke/sdk-web-smoke.mjs --browser firefox
+          node scripts/tests/smoke/sdk-web-smoke.mjs --browser webkit
+          node scripts/tests/smoke/tiny-dev-smoke.mjs
       - name: Upload acceptance failure screenshot
         if: failure()
         uses: actions/upload-artifact@v4

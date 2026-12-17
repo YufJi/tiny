@@ -12,7 +12,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const PNPM = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm'
 
 const PACKAGE_DIRS = [
@@ -31,7 +31,7 @@ const PACKAGE_DIRS = [
 ]
 
 const USAGE = `Usage:
-  node scripts/release-packages.mjs pack [--out <dir>]
+  node scripts/release/release-packages.mjs pack [--out <dir>]
 
 Packages are built first by the root script:
   pnpm release:pack`

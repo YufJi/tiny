@@ -13,7 +13,7 @@
 - 产物特征：`weapp-vendors/wevu-runtime*.js` 是 wevu 运行时 chunk；页面 JS 通过
   `require()` 引用，使用 `setup()`、`setData.pick` 和 binding manifest；WXML 由
   Vue SFC 编译生成，事件统一走 `__weapp_vite_inline`。
-- 验证：`node scripts/compile-apps.mjs weapp-vite`，然后在 devtool 打开
+- 验证：`node scripts/build/compile-apps.mjs weapp-vite`，然后在 devtool 打开
   `?app=weapp-vite`（首页 `+1` 计数验证 Vue 响应式；`pages/layouts/index`
   验证 `setPageLayout`）。
 - 已知提示：wevu 会探测 `wx.__wevu*` 私有能力与 `wx.getCurrentPages`，Tiny 记录

@@ -137,7 +137,7 @@ export default defineConfig(({ command, isPreview }) => {
       },
       fs: { allow: [workspaceRoot] },
       hot: true,
-      // `scripts/dev-devtool.mjs` rewrites the compiled fixtures on every
+      // `scripts/dev/dev-devtool.mjs` rewrites the compiled fixtures on every
       // source edit. They are served on demand, so watching them would only
       // add churn (and occasional full reloads for generated HTML).
       watch: {

@@ -1,9 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { FIXTURE_ROOTS } from './devtool-apps.mjs'
+import { FIXTURE_ROOTS } from '../lib/devtool-apps.mjs'
 
-const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const expected = {
   renderer: 'webview',
   componentFramework: 'glass-easel',
