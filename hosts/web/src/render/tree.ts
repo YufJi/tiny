@@ -2278,16 +2278,23 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
     if (snapshot.type === 'element' && node.type !== 'element') destroyComponent(previous)
   }
 
-  const updateProps = (node: RenderElement): void => {
+  const updateProps = (
+    node: RenderElement,
+    changedProps?: Record<string, unknown>,
+    removedProps?: string[],
+  ): void => {
     const component = nodes.get(node.id ?? '')
     if (!component) return
     if (glassEasel.TextNode.isTextNode(component)) return
-    const props = { ...(node.props ?? {}) }
-    delete props.class
-    delete props.style
-    delete props.id
-    if (builtinTags.has(node.tag)) component.setData(glassProps(node.props) as never)
-    else {
+    const effectiveProps = changedProps ?? node.props ?? {}
+    const hostProps = { ...effectiveProps }
+    delete hostProps.class
+    delete hostProps.style
+    delete hostProps.id
+    if (builtinTags.has(node.tag)) {
+      const patch = glassProps(effectiveProps)
+      if (Object.keys(patch).length > 0) component.setData(patch as never)
+    } else {
       // Custom component properties are instance data, not only host
       // attributes. WeChat runs property observers before the template update;
       // without this write, `value="{{ parent.result }}"` reaches the DOM but
@@ -2296,7 +2303,7 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
       const declared = path ? componentDefinitions.get(path)?.properties : undefined
       if (declared) {
         const projected: Record<string, unknown> = {}
-        for (const [name, value] of Object.entries(glassProps(node.props))) {
+        for (const [name, value] of Object.entries(glassProps(effectiveProps))) {
           if (Object.hasOwn(declared, name)) projected[name] = value
         }
         if (Object.keys(projected).length > 0) component.setData(projected as never)
@@ -2304,14 +2311,16 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
       const element = component.getBackendElement() as unknown as {
         setAttribute?: (name: string, value: string) => void
       } | null
-      for (const [name, value] of Object.entries(props)) {
+      for (const [name, value] of Object.entries(hostProps)) {
         element?.setAttribute?.(name, String(value ?? ''))
       }
     }
-    applyHostProps(component, node.props)
+    if (Object.keys(effectiveProps).length > 0) applyHostProps(component, effectiveProps)
     const external = node.externalClasses ?? externalByNode.get(node.id!)
     externalByNode.set(node.id!, external)
-    queueElementClass(node, component, external)
+    if (!changedProps || Object.hasOwn(changedProps, 'class') || removedProps?.includes('class')) {
+      queueElementClass(node, component, external)
+    }
     const wxsValues = node.component === true
       ? {
           ...(node.props ?? {}),
@@ -2346,7 +2355,7 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
             }
             for (const name of patch.removed ?? []) delete next.props?.[name]
             currentTree.set(id, next)
-            updateProps(next)
+            updateProps(next, patch.props, patch.removed)
           }
         }
       } else if (patch.type === 'insert') {
@@ -2891,10 +2900,24 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
     const ids = new Set<string>()
     const listenerIds = new Set<string>()
     const aliasIds = new Set<string>()
+    const touchedPropsById = new Map<string, Set<string>>()
+    const touchProp = (id: string, name: string): void => {
+      let touched = touchedPropsById.get(id)
+      if (!touched) {
+        touched = new Set()
+        touchedPropsById.set(id, touched)
+      }
+      touched.add(name)
+    }
     for (const operation of operations) {
       if (!('id' in operation)) return false
       ids.add(operation.id)
       if (operation.op === 'setClassAlias') aliasIds.add(operation.id)
+      if (operation.op === 'setAttribute') touchProp(operation.id, operation.name)
+      else if (operation.op === 'setStyle') touchProp(operation.id, 'style')
+      else if (operation.op === 'addClass' || operation.op === 'removeClass') {
+        touchProp(operation.id, 'class')
+      } else if (operation.op === 'setId') touchProp(operation.id, 'id')
       if (
         operation.op === 'setListenerStats'
         || operation.op === 'addWxsBinding'
@@ -2924,12 +2947,18 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
       const nextProps = nodeOperationProps(mirrorNode)
       const removed = Object.keys(current.props ?? {})
         .filter((name) => !(name in nextProps))
-      patches.push({
-        type: 'props',
-        target: id,
-        props: nextProps,
-        ...(removed.length > 0 ? { removed } : {}),
-      })
+      const changedProps: Record<string, unknown> = {}
+      for (const name of touchedPropsById.get(id) ?? []) {
+        if (Object.hasOwn(nextProps, name)) changedProps[name] = nextProps[name]
+      }
+      if (Object.keys(changedProps).length > 0 || removed.length > 0) {
+        patches.push({
+          type: 'props',
+          target: id,
+          props: changedProps,
+          ...(removed.length > 0 ? { removed } : {}),
+        })
+      }
       if (removed.length > 0) removedById.set(id, removed)
     }
     applyPatches(patches)

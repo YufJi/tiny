@@ -462,4 +462,60 @@ describe('service-owned node operations render path', () => {
     expect(tree.getNode?.('tab-root')).toBe(tabNode)
     expect(glassText(tabNode)).toBe('Tab 1')
   })
+
+  test('preserves user-selected radio state when unrelated attributes update', () => {
+    const tree = createGlassRenderTree({
+      backend: new glassEasel.EmptyBackendContext(),
+    })
+    tree.mountServicePage({
+      pageId: 'page-1',
+      rootViewId: 'page-root',
+      pagePath: PAGE_PATH,
+      scope: 'page-service-node',
+      nodeOps: [
+        {
+          op: 'createComponent',
+          id: 'page-root',
+          shadowId: 'page-shadow',
+          tag: 'page',
+          slotMode: 2,
+          writeIdToDOM: true,
+        },
+        { op: 'setComponentPath', id: 'page-root', path: PAGE_PATH },
+        { op: 'createElement', id: 'group', tag: 'radio-group' },
+        { op: 'createElement', id: 'radio-usa', tag: 'radio' },
+        { op: 'setAttribute', id: 'radio-usa', name: 'value', value: 'USA' },
+        { op: 'setAttribute', id: 'radio-usa', name: 'checked', value: 'true' },
+        { op: 'createElement', id: 'radio-fra', tag: 'radio' },
+        { op: 'setAttribute', id: 'radio-fra', name: 'value', value: 'FRA' },
+        { op: 'setAttribute', id: 'radio-fra', name: 'checked', value: 'true' },
+        { op: 'appendChild', parent: 'group', child: 'radio-usa' },
+        { op: 'appendChild', parent: 'group', child: 'radio-fra' },
+        { op: 'appendChild', parent: 'page-shadow', child: 'group' },
+      ],
+    })
+    const usa = tree.getNode('radio-usa') as unknown as {
+      data: { checked: boolean }
+      _inputTap: () => boolean
+    }
+    const fra = tree.getNode('radio-fra') as unknown as {
+      data: { checked: boolean }
+    }
+    expect(usa.data.checked).toBe(false)
+    expect(fra.data.checked).toBe(true)
+
+    // User selects USA; radio-group unchecks FRA.
+    usa._inputTap()
+    expect(usa.data.checked).toBe(true)
+    expect(fra.data.checked).toBe(false)
+
+    // Page handles bindchange with setData({ items }), re-emitting only `value`
+    // attributes while static `checked="true"` was not touched.
+    tree.applyNodeOperations?.([
+      { op: 'setAttribute', id: 'radio-usa', name: 'value', value: 'USA' },
+      { op: 'setAttribute', id: 'radio-fra', name: 'value', value: 'FRA' },
+    ])
+    expect(usa.data.checked).toBe(true)
+    expect(fra.data.checked).toBe(false)
+  })
 })
