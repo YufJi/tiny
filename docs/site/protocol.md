@@ -219,9 +219,9 @@ reply(request, { ok: false, error: { code, message, details } })
 Bridge 的 `assertJsonSafe` 做严格校验；runtime 的 `toJsonSafe` 会主动丢弃函数和 undefined、转换 Date/Map/Set，并把循环引用写成 `[Circular]`。事件序列化会先用后者清洗，确保能通过前者的校验。API 域同理：`callHost` 在过桥前剥离 `success`/`fail`/`complete` 和顶层函数——它们属于 service realm，由 `runApi` 调用；宿主只收到纯参数。
 :::
 
-## tree 域：两棵树之间的同步 {#tree-protocol kicker="tree 协议"}
+## tree 域：权威树与渲染镜像同步 {#tree-protocol kicker="tree 协议"}
 
-双侧树不共享内存。按 ADR-0035，service 侧 glass-easel 树是用户页面与组件 WXML 的唯一权威树，向 render 发送无模板组件壳定义和 `NodeOperation` 流（`nodeOps`）；render 侧不再加载用户模板，只负责节点镜像、内置组件、样式、DOM/手势事件、WXS handler 执行、查询与动画。事件携带共享节点 id 回传 service；查询和相交观测按组件 scope + selector 到 render 执行。
+service 与 render 两个线程不共享内存。按 ADR-0035，service 侧 glass-easel 树是用户页面与组件 WXML 的唯一权威树，向 render 发送无模板组件壳定义和 `NodeOperation` 流（`nodeOps`）；render 侧不再加载用户模板，只负责节点镜像、内置组件、样式、DOM/手势事件、WXS handler 执行、查询与动画。事件携带共享节点 id 回传 service；查询和相交观测按组件 scope + selector 到 render 执行。
 
 | 消息 | 方向 | 内容 |
 | --- | --- | --- |
@@ -283,7 +283,7 @@ service 在一个 microtask 内合并同一页面的更新，再发一条 `tree.
 
 ## v1 现在有哪些消息 {#catalog kicker="消息列表"}
 
-domain 和 method 都是字符串，没有集中式的 schema 注册表；下面是当前代码实际注册的消息。少数入口只用于测试或宿主显式控制，表中会标注；tree/query 是双侧树新增的域，协议版本仍是 1。
+domain 和 method 都是字符串，没有集中式的 schema 注册表；下面是当前代码实际注册的消息。少数入口只用于测试或宿主显式控制，表中会标注；`tree`/`query` 是权威树与渲染镜像同步所用的域，协议版本仍是 1。
 
 | Domain | Method | 类型 | 方向 | 语义 |
 | --- | --- | --- | --- | --- |

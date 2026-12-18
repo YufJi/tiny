@@ -1,16 +1,16 @@
 ---
-title: 'service 跑逻辑树，'
-highlight: '宿主跑渲染树'
+title: 'service 跑权威树，'
+highlight: '宿主做节点镜像'
 eyebrow: '运行时'
 lede: >-
-  packages/runtime 是 Tiny 的小程序内核，不引用 window、document 或 iframe。按 ADR-0035，service 线程用 glass-easel 维护权威树，负责 App/Page/Component、用户 WXML 求值、页面栈、setData、observer、relations 并通过 backend ledger 产出节点操作流（`nodeOps`）；render 线程不再加载用户模板，只镜像节点并承载内置组件、WXS handler、样式、布局和 DOM。两棵树通过 `tree.flow`、`tree.patch` 和 `tree.event` 同步。
+  packages/runtime 是 Tiny 的小程序内核，不引用 window、document 或 iframe。按 ADR-0035，service 线程用 glass-easel 维护用户 WXML 的唯一权威树，负责 App/Page/Component、WXML 求值、页面栈、setData、observer、relations 并通过 backend ledger 产出节点操作流（`nodeOps`）；render 线程不再加载用户模板，只作为节点镜像承载内置组件、WXS handler、样式、布局和 DOM。两侧通过 `tree.flow`、`tree.patch` 和 `tree.event` 同步。
 stats:
-  - ['2', '运行时树']
+  - ['1', 'WXML 权威树']
   - ['39', '内置组件']
   - ['7', '消息域']
   - ['5', '组件生命周期']
 pills:
-  - ['双侧树', 'good']
+  - ['单权威树 + 节点镜像', 'good']
   - ['service 拥有 WXML 树', 'good']
   - ['render 无用户模板镜像', 'good']
   - ['nodeOps 增量同步', 'good']
@@ -20,9 +20,9 @@ pageTitle: '小程序内核与运行时 · Tiny'
 order: 4
 ---
 
-## 两棵树，各管各的 {#overview kicker="总览"}
+## 一棵权威树，一侧节点镜像 {#overview kicker="总览"}
 
-按 ADR-0035（对齐微信 3.17.5 WebView + glass-easel），service 线程的 glass-easel 树是用户页面与组件 WXML 的唯一权威树；render 线程不再加载或求值用户模板，只作为宿主侧的节点镜像承载内置组件、无模板组件壳、slot 投影、样式、布局、手势和独立 WXS handler runtime。两棵树不共享内存，所有 service 可见节点统一使用共享 service 节点 id，通过 `tree.flow` / `tree.patch` 传输的 `nodeOps` 增量同步。
+按 ADR-0035（对齐微信 3.17.5 WebView + glass-easel），service 线程的 glass-easel 树是用户页面与组件 WXML 的唯一权威树；render 线程不再加载或求值用户模板，只作为宿主侧的节点镜像承载内置组件、无模板组件壳、slot 投影、样式、布局、手势和独立 WXS handler runtime。两个线程不共享内存，所有 service 可见节点统一使用共享 service 节点 id，通过 `tree.flow` / `tree.patch` 传输的 `nodeOps` 单向增量同步。
 
 ```text
 service thread                              render thread (one root per page)
@@ -520,7 +520,7 @@ iOS 没有 OffscreenCanvas。service 侧记录 Canvas 2D 调用，native 渲染�
 
 ## 当前限制 {#limits kicker="限制"}
 
-两侧树已经接管默认宿主，但下面这些仍是明确缺口。
+service 权威树与无模板渲染镜像已经接管全部默认宿主，但下面这些仍是明确缺口。
 
 ::::cards
 

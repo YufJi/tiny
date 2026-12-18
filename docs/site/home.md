@@ -4,7 +4,7 @@ title: '从编译器到宿主'
 highlight: '看清小程序引擎的每一层'
 eyebrow: 'Tiny 引擎内部 · Bridge v1'
 lede: >-
-  Tiny 是一个基于 glass-easel 的小程序引擎。它采用双侧树（ADR-0035）：service 线程的 glass-easel 树是用户页面与组件 WXML 的唯一权威树，宿主 render 线程是无用户模板的渲染镜像与 DOM 宿主，两者通过组件壳定义、节点操作流（`nodeOps`）和 `tree.event` 同步。浏览器相关能力单独放在宿主包里，小程序内核不依赖 window、document 或 iframe。
+  Tiny 是一个基于 glass-easel 的小程序引擎。它采用「单权威树 + 无模板渲染镜像」架构（ADR-0035）：service 线程的 glass-easel 树是用户页面与组件 WXML 的唯一权威树，宿主 render 线程是无用户模板的节点镜像与内置组件宿主，两者通过组件壳定义、节点操作流（`nodeOps`）和 `tree.event` 同步。浏览器相关能力单独放在宿主包里，小程序内核不依赖 window、document 或 iframe。
 actions:
   - ['先看整体架构', '#/architecture', 'primary']
   - ['打开在线调试器', '#/debugger', 'ghost']
@@ -12,7 +12,7 @@ actions:
   - ['阅读 Bridge 协议', '#/protocol', 'ghost']
   - ['GitHub 仓库 ↗', 'https://github.com/YufJi/tiny', 'ghost']
 stats:
-  - ['2', '运行时树']
+  - ['1', 'WXML 权威树']
   - ['16', '工作区包']
   - ['860', '单元测试']
   - ['97', '浏览器步骤']
@@ -131,9 +131,9 @@ Bridge 定义消息信封、帧、调用与回复、事件批处理、超时和 
 :::
 ::::
 
-## service 跑逻辑树，宿主跑渲染树 {kicker="运行时结构"}
+## service 跑权威树，宿主做节点镜像 {kicker="运行时结构"}
 
-service 是用户页面/组件 WXML 与业务状态的唯一权威树，render 线程由宿主持有无用户模板的真实组件树镜像；两棵树通过 `tree.flow` 首屏同步、`tree.patch` 增量 `nodeOps` 更新、`tree.event` 回传事件，页面和组件状态始终在 service。
+service 是用户页面/组件 WXML 与业务状态的唯一权威树，render 线程由宿主持有无用户模板的节点镜像与内置组件树；两侧通过 `tree.flow` 首屏同步、`tree.patch` 增量 `nodeOps` 更新、`tree.event` 回传事件，页面和组件状态始终在 service。
 
 ::::split
 :::card{tag="service 线程" title="小程序逻辑和平台 API"}
@@ -155,7 +155,7 @@ service 是用户页面/组件 WXML 与业务状态的唯一权威树，render �
 :::
 ::::
 
-:::callout{title="两棵树各做各的事"}
+:::callout{title="权威树与渲染镜像各司其职"}
 service 不创建真实 DOM，也不加载 Web 内置组件；render 不加载用户模板，也不执行小程序方法、observer 或 relations。所有 service 可见节点（页根、组件、元素、文本）均使用共享 service 节点 id，既适配 WebView 通道镜像，也为未来原生 Skyline Composed 后端预留同一套 service 树。
 :::
 
@@ -198,7 +198,7 @@ Behavior 合并、observers、property observer、relations、selectComponent、
 :::
 
 :::card{title="社区组件库"}
-Vant 的 dashboard、button、calendar、cascader 等页面和 WeUI 的表单/按钮示例，通过调试器逐个预览，验证双侧树首屏和组件容器。
+Vant 的 dashboard、button、calendar、cascader 等页面和 WeUI 的表单/按钮示例，通过调试器逐个预览，验证 service 权威树首屏 `nodeOps` 和无模板组件壳。
 :::
 
 :::card{title="可替换宿主"}

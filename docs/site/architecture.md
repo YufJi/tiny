@@ -1,15 +1,15 @@
 ---
 title: '一个纯内核，'
-highlight: '两棵树，任意宿主'
+highlight: '单权威树，任意宿主'
 eyebrow: '架构'
 lede: >-
   Tiny 的内核只有一份：runtime 不依赖任何宿主，浏览器、iOS 和测试宿主共享同一份内核，环境能力全部从边界注入。按 ADR-0035，service 线程的 glass-easel 树是用户页面与组件 WXML 的唯一权威树，宿主 render 线程是无用户模板的渲染镜像，两者通过组件壳定义、节点操作流（`nodeOps`）和 `tree.event` 同步；编译器和 Bridge 只提供产物与传输，devtool 负责观察和控制。
 stats:
-  - ['2', '运行时树']
+  - ['1', 'WXML 权威树']
   - ['2', 'manifest schema']
   - ['7', '消息域']
   - ['0', '内核中的浏览器全局']
-description: 'Tiny 小程序引擎的架构：内核绝对纯粹、与宿主无关，双侧树、模块职责、依赖方向、启动握手和状态归属。'
+description: 'Tiny 小程序引擎的架构：内核绝对纯粹、与宿主无关，service 权威树与无模板渲染镜像、模块职责、依赖方向、启动握手和状态归属。'
 name: '架构'
 pageTitle: '架构 · Tiny 小程序引擎'
 order: 2
@@ -73,10 +73,10 @@ canvas 和 `resolveAssetUrl` 只进入 `@tiny/api` 的 context；同步调用由
 | host | 线程和 transport、启动流程、宿主 API、渲染树、内置组件、canvas、资源 URL、诊断收集 | 页面栈、业务 data、observer、relations 和事件回调 | `hosts/web` · `hosts/web-components` · `apps/devtool` · `tests/host` · `ios/TinyKit` |
 
 :::callout{title="页面状态只在 service"}
-页面栈、页面 data、用户 WXML 求值、组件实例、observer 和 relations 都归 service 线程管；render 线程不加载用户模板，只根据 service 发来的 `nodeOps` 维护节点镜像、内置组件、样式、DOM 和独立的 WXS 事件 runtime。两棵树没有共享内存，所有同步都经过宿主转发的 tree 协议。
+页面栈、页面 data、用户 WXML 求值、组件实例、observer 和 relations 都归 service 线程管；render 线程不加载用户模板，只根据 service 发来的 `nodeOps` 维护节点镜像、内置组件、样式、DOM 和独立的 WXS 事件 runtime。两个线程没有共享内存，所有同步都经过宿主转发的 tree 协议。
 :::
 
-## 两棵树：逻辑树在 service，渲染树在 host {#split-tree kicker="双侧树"}
+## 一棵权威树，一侧节点镜像 {#split-tree kicker="主从双树"}
 
 这是当前运行时的核心设计（ADR-0035，对齐微信 3.17.5 WebView + glass-easel）。service 不创建 DOM，render 不执行小程序逻辑也不加载用户模板。用户页面和组件的 WXML 只在 service 侧求值一次；service 通过 backend ledger 记录每个页面的节点操作流（`nodeOps`），经 `tree.flow` / `tree.patch` 驱动 render 侧节点镜像。两侧共享 service 节点 id。
 
@@ -84,7 +84,7 @@ canvas 和 `resolveAssetUrl` 只进入 `@tiny/api` 的 context；同步调用由
 | --- | --- | --- | --- |
 | 逻辑树（权威树） | service 线程 | glass-easel ComponentSpace、用户页面/组件 WXML 求值、WXS 表达式求值、组件实例、observer、relations、带类型的 dataset、共享节点 id、节点操作录制（Shadow / Composed） | DOM、布局、宿主内置组件实现 |
 | 渲染树（节点镜像） | 宿主的 render 线程 | 无模板组件壳、真实内置组件、slot 投影、shadow root、样式、布局、DOM、手势合成、独立 WXS handler / `change:prop` runtime | 用户 WXML 求值、app methods、observer、relations、页面栈 |
-| 同步协议 | 两棵树之间 | `tree.flow`（组件壳定义 + 初始 `nodeOps` + 样式 + `wxsModules`）、`tree.patch`（增量 `nodeOps` + 新 `definitions` + `componentData`）、`tree.event`、query/canvas 控制 | 业务语义 |
+| 同步协议 | 权威树与渲染镜像之间 | `tree.flow`（组件壳定义 + 初始 `nodeOps` + 样式 + `wxsModules`）、`tree.patch`（增量 `nodeOps` + 新 `definitions` + `componentData`）、`tree.event`、query/canvas 控制 | 业务语义 |
 
 ```text
   SERVICE THREAD (kernel)                          RENDER THREAD (host renderer)
@@ -104,7 +104,7 @@ canvas 和 `resolveAssetUrl` 只进入 `@tiny/api` 的 context；同步调用由
 
 按 ADR-0035，service 侧的 glass-easel 逻辑树是用户页面与组件 WXML 的唯一权威树；render 侧不再加载或求值用户模板。首屏 `tree.flow` 发送 `define`（无模板组件壳定义）、`ready` 和 `nodeOps`（节点操作流，每个 service 可见节点带共享 id），可选带独立 `tabFrame` 元数据、样式和 `wxsModules`。后续更新 `tree.patch` 只发增量 `nodeOps`、新出现的组件壳 `definitions`（懒分包场景）与用于 WXS `change:prop`/诊断的 `componentData`。custom tabBar 同样通过 service 节点操作流挂载与增量更新。
 
-:::callout{title="为什么要拆成两棵树"}
+:::callout{title="为什么采用「单权威树 + 节点镜像」"}
 service glass-easel 拥有页面与组件 WXML 求值、属性、dataset、observer、relations 和生命周期，按后端模式产出操作（WebView 为 Shadow 通道 `NodeOperation` 流，预留未来 Skyline 的 Composed 原生后端）；render 侧是无用户模板的节点镜像与宿主，负责内置组件、DOM/原生绘制、样式、手势合成、WXS 事件处理、布局测量与动画。
 :::
 
@@ -329,7 +329,7 @@ iOS 路径不使用 iframe 或 `host.html`；页面切换由 `HostCoreRuntime` �
 | 诊断 | 宿主诊断仓库 | devtool diagnostics | diagnostic.* 事件 |
 
 :::callout{title="一个常见错误" tone="warn"}
-如果让 render 保存页面栈或把用户模板重新放回 render 求值，两侧树和 WXS 状态很快就会分叉。页面栈、用户 WXML 求值、组件实例和业务 data 只归 service；render 只保存节点镜像、内置组件、DOM 布局和独立 WXS handler runtime，宿主只负责转发。
+如果让 render 保存页面栈或把用户模板重新放回 render 求值，结构与 WXS 状态很快就会分叉。页面栈、用户 WXML 求值、组件实例和业务 data 只归 service；render 只保存节点镜像、内置组件、DOM 布局和独立 WXS handler runtime，宿主只负责转发。
 :::
 
 ## 这些约束不能破 {#invariants kicker="设计约束"}
@@ -365,7 +365,7 @@ API 表由宿主入口组装（标准集来自 `@tiny/api`，设备事实用扩�
 输入侧模板指令、API、注册全局和 behavior scheme 来自 compatibility；Tiny 宿主属性、scope、marker 和内部 behavior 只来自 `TINY_ENGINE_NAMING`。不要在 runtime 里散落兼容字符串。
 :::
 
-:::card{title="两棵树不互相越界"}
+:::card{title="权威树与渲染镜像不互相越界"}
 service 不创建真实 DOM、不加载 Web 内置组件；render 不加载用户模板，也不执行 app methods、observer 或 relations。所有 service 可见节点均使用共享 service id，按 `nodeOps` 单向同步。
 :::
 

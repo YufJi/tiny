@@ -3,11 +3,11 @@ title: '核心已经跑通，'
 highlight: '兼容性还在补齐'
 eyebrow: '现状'
 lede: >-
-  内核已经和宿主解耦，双侧树、组件语义、样式隔离、tabBar、页面 chrome、多应用调试器和 iOS 原生宿主都已就位；接下来主要是补宿主 API、原生组件、跨会话冷启动恢复和性能基线。下面的判断都按当前代码和测试来，不按计划来。
+  内核已经和宿主解耦，service 权威树 + 无模板渲染镜像、组件语义、样式隔离、tabBar、页面 chrome、多应用调试器和 iOS 原生宿主都已就位；接下来主要是补宿主 API、原生组件、跨会话冷启动恢复和性能基线。下面的判断都按当前代码和测试来，不按计划来。
 pills:
   - ['内核不依赖宿主', 'good']
   - ['组件语义', 'good']
-  - ['双侧树', 'good']
+  - ['单权威树 + 节点镜像', 'good']
   - ['样式隔离', 'good']
   - ['浏览器 + iOS 宿主', 'good']
   - ['generics 已接', 'good']
@@ -207,7 +207,7 @@ iframe、DOM canvas、DOM 渲染树和 WebView 线程入口放在 `hosts/web`，
 宿主产物、组件 ProcGen、devtool 静态文件和站点里的 devtool 都由构建生成；仓库只保留源码、约定和测试 fixture。
 :::
 
-:::card{title="两棵树不互相越界"}
+:::card{title="权威树与渲染镜像不互相越界"}
 service 不创建真实 DOM、不加载 Web 内置组件；render 不加载用户模板，也不执行 app methods、observer 或 relations。所有 service 可见节点统一使用共享 service 节点 id，按 `nodeOps` 单向同步。
 :::
 

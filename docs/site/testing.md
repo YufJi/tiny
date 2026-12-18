@@ -225,7 +225,7 @@ input 会转发 focus、blur、keydown 和 confirm，Taro 表单按 Enter 可以
 ::::
 
 :::callout{title="兼容不等于完整" tone="warn"}
-这些只是让 Taro 3 React 产物能跑起来的最小集合。Behavior、observers、relations、generics、definitionFilter 和 pureDataPattern 已经有覆盖；componentPlaceholder 和其他社区框架没有进入验收。自定义 tabBar 有独立 fixture 和 devtools 验收。双侧树目前对 Taro 的影响主要在逻辑树求值和渲染树挂载，不改变其页面注册方式。
+这些只是让 Taro 3 React 产物能跑起来的最小集合。Behavior、observers、relations、generics、definitionFilter 和 pureDataPattern 已经有覆盖；componentPlaceholder 和其他社区框架没有进入验收。自定义 tabBar 有独立 fixture 和 devtools 验收。service 权威树与无模板渲染镜像目前对 Taro 的影响主要在逻辑树求值和 `nodeOps` 挂载，不改变其页面注册方式。
 :::
 
 ## 常用命令 {#commands kicker="命令和环境变量"}

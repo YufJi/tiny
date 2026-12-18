@@ -15,10 +15,10 @@
 - 自定义组件高级语义已补齐：`behaviors`、`observers`、`relations`、`externalClasses`、`styleIsolation`、`selectComponent`、`generics`（含页面级 `generic:x`）、`definitionFilter`、`pureDataPattern`、trait behaviors 均已落地，Component-as-page 也接入了同一套核心语义；3.17.5 的 9 个 `wx://` behavior 已全部注册（其中 4 个 proxy/translate 是占位 marker），Tiny 的 `style-filter` 标注为扩展；可观察语义放在渲染侧或框架里。剩余缺口主要是 chaining API、app.json 运行时字段和 11 个宿主导向 behavior。
 - 内置组件已完成宿主迁移、P0 视觉重写和 P1 内部结构收口：2.33.0 目标的 **39 个标签全部落地**（含 grid-view；20 个平台/开放能力组件按基线不做），采用 Flat DOM + scoped CSS 隔离公开宿主与私有内部实现；checkbox/radio/switch/slider/icon/image/picker/picker-view 的结构按 2.33.0 参考实现重写，其中 switch/checkbox/radio/slider 的主题色已按 3.17.5 模拟器对齐到 `#07c160`；input/textarea/button/form 完成 wrapper/分支/语义补强，scroll-view 接受 native 滚动近似；video/audio/web-view 是浏览器近似实现。
 - 仓库内置的微信官方 demo 子集（2023-02 基线，125 页）中，**121 页能启动（96.8%）**，116 页有可见文本；剩余 4 个失败页全部缺平台 API（音频/广告/后台预取），不再是编译或运行时语义问题；启动率仍是“能挂载”，不是“功能对齐”。
-- 双侧树已按 ADR-0035 切到 service-owned WXML 树（对齐真实微信 3.17.5 WebView + glass-easel）：service glass-easel 是用户页面与组件 WXML 的唯一权威树，render 线程不再加载或求值用户 `templates.js`，仅作为无模板节点镜像承载内置组件、slot 投影、样式、DOM 与独立 WXS handler runtime；所有 service 可见节点使用共享 service id。首屏 `tree.flow` 发无模板组件壳 `define`、`ready`、初始 `nodeOps`、样式和 `wxsModules`；后续 `tree.patch` 仅发增量 `nodeOps`、懒分包新 `definitions` 与 `componentData`（2000 行页面的单行 `setText` 与 `wx:if` 新建组件均 < 首屏的 1%）。真实微信 3.17.5 glass-easel（`glassEaselWebview: true` + `setting.useGlassEaselForWxml: true`）16 个检查点默认路径对拍为 1:1（0 difference）。
+- 运行时已按 ADR-0035 切到「service 单权威树 + 无模板渲染镜像」（对齐真实微信 3.17.5 WebView + glass-easel）：service glass-easel 是用户页面与组件 WXML 的唯一权威树，render 线程不再加载或求值用户 `templates.js`，仅作为无模板节点镜像承载内置组件、slot 投影、样式、DOM 与独立 WXS handler runtime；所有 service 可见节点使用共享 service id。首屏 `tree.flow` 发无模板组件壳 `define`、`ready`、初始 `nodeOps`、样式和 `wxsModules`；后续 `tree.patch` 仅发增量 `nodeOps`、懒分包新 `definitions` 与 `componentData`（2000 行页面的单行 `setText` 与 `wx:if` 新建组件均 < 首屏的 1%）。真实微信 3.17.5 glass-easel（`glassEaselWebview: true` + `setting.useGlassEaselForWxml: true`）16 个检查点默认路径对拍为 1:1（0 difference）。
 - 路由补齐 `redirectTo` / `reLaunch`，页面生命周期补齐下拉刷新、分享和 `onSaveExitState`，应用生命周期补齐 `onError` / `onPageNotFound` / `onUnhandledRejection` / `onThemeChange`。
 - 普通业务小程序最依赖的 `wx.login`、`wx.requestPayment`、媒体/文件/定位等平台 API 仍未实现；内置导航栏/tabBar 已在 devtool 宿主落地并接入 `switchTab`，自定义 tabBar 改为独立页级 `tabFrame` root（`getTabBar()` / `getTabBar(callback)`），分享面板和 `showShareMenu`/`hideShareMenu` 已接。
-- 一句话：**组件语义、路由、service-owned 双侧树和页面 chrome 已经基本补齐；平台 API、原生组件和跨会话冷启动恢复仍是决定“能否替换微信运行时”的主要短板。**
+- 一句话：**组件语义、路由、service 权威树与无模板渲染镜像以及页面 chrome 已经基本补齐；平台 API、原生组件和跨会话冷启动恢复仍是决定“能否替换微信运行时”的主要短板。**
 
 仓库自己的 [Status 页](./site/status.md) 也给出了相同定性判断（“能跑真实示例，还不是完整微信兼容”），本文把它量化，并保留可复测的口径。
 
@@ -429,7 +429,7 @@ getMenuButtonBoundingClientRect / getPerformance
 | 功能对齐 | 页面上的功能是否按微信语义工作？ | ~61.1% |
 | 生产可替换 | 普通业务小程序能否直接上线？ | < 20% |
 
-启动率高，是因为引擎“尽量不崩”；功能对齐仍只有约 61.1%，是因为平台 API、原生组件和剩余组件属性/事件仍有大量缺口；组件语义、路由、service-owned 双侧树和页面 chrome 补齐只把框架与页面维度的短板抬了一部分。
+启动率高，是因为引擎“尽量不崩”；功能对齐仍只有约 61.1%，是因为平台 API、原生组件和剩余组件属性/事件仍有大量缺口；组件语义、路由、service 权威树与渲染镜像以及页面 chrome 补齐只把框架与页面维度的短板抬了一部分。
 
 ---
 
@@ -456,7 +456,7 @@ getMenuButtonBoundingClientRect / getPerformance
 - class/tag 作用域、source map
 - 850 行，行为接近 glass-easel 的 Rust 版 transformer
 
-### 6.3 双侧树运行时与 bridge
+### 6.3 service 权威树、渲染镜像与 bridge
 
 - service 线程运行权威的 glass-easel 树（数据、属性、observer、relations、生命周期与用户页面/组件 WXML 求值）；render 线程不再加载或求值用户模板，仅作为无模板节点镜像，负责内置组件、slot 投影、样式、布局、手势、WXS handler 执行、查询和动画（ADR-0035）
 - 身份与协议：service 可见节点（页根、组件、元素、文本、virtual/fragment）均使用共享 service id；首屏 `tree.flow` 发送无模板组件壳 `define`、`ready`、初始 `nodeOps`、样式、`wxsModules` 与可选 `tabFrame`；后续 `tree.patch` 仅发增量 `nodeOps`、懒分包新 `definitions`、`componentData` 和 `ack`；事件走 `tree.event`，selector query / IntersectionObserver 走 `query.*`，动画走 `tree.animate`
@@ -552,7 +552,7 @@ getMenuButtonBoundingClientRect / getPerformance
 | **P1：组件与页面语义** | chaining；补全常用组件属性事件；canvas 2D/交互；animation 多 step；预下载策略 | **~65–70%** |
 | **P2：平台能力与生产化** | 原生宿主、网络桥、登录/支付/分享、媒体/地图/视频、文件系统、Worker；性能/视觉/安全基线 | **~80%+** |
 
-**最短路径**：组件语义、路由、生命周期、service-owned 双侧树和页面 chrome 已补齐；下一步优先补真实平台 API、原生组件和跨会话冷启动恢复。浏览器 devtool 与 iOS 已复用同一套页面 chrome 语义，继续打磨编译器的收益已经很小。
+**最短路径**：组件语义、路由、生命周期、service 权威树与无模板渲染镜像以及页面 chrome 已补齐；下一步优先补真实平台 API、原生组件和跨会话冷启动恢复。浏览器 devtool 与 iOS 已复用同一套页面 chrome 语义，继续打磨编译器的收益已经很小。
 
 ---
 

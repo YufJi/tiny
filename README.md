@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/YufJi/tiny/actions/workflows/ci.yml/badge.svg?branch=next)](https://github.com/YufJi/tiny/actions/workflows/ci.yml)
 
-基于 [glass-easel](https://github.com/wechat-miniprogram/glass-easel) 的小程序引擎：双侧树（service 逻辑树 + 宿主渲染树）、版本化 bridge 协议、独立编译器，以及浏览器调试器。
+基于 [glass-easel](https://github.com/wechat-miniprogram/glass-easel) 的小程序引擎：service 单权威树 + 无模板宿主渲染镜像（ADR-0035）、版本化 bridge 协议、独立编译器，以及浏览器调试器。
 
 **在线体验**：[Tiny 调试器在线版](https://yufji.github.io/tiny/devtool/index.html)，无需本地构建，可直接选择 `tests/apps` / `tests/e2e` 下的示例应用运行。
 
@@ -77,7 +77,7 @@ Canvas 和系统 API。
 | `packages/manifest` | 编译产物 / manifest 契约 |
 | `packages/template-compiler` | WXML 解析与 ProcGen |
 | `packages/stylesheet-compiler` | WXSS、rpx、class/tag 作用域 |
-| `packages/runtime` | 双侧树 runtime 内核（service 逻辑树 + render 树协议，无宿主依赖） |
+| `packages/runtime` | runtime 内核（service 权威树 + `nodeOps` 同步协议 + 无模板 `TreeRenderer` 契约，无宿主依赖） |
 | `packages/bridge` | 版本化协议、transport、序列化与诊断边界 |
 
 ### 工具与应用
