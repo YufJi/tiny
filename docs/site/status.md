@@ -26,24 +26,24 @@ order: 9
 | 领域 | 状态 | 当前情况和边界 |
 | --- | --- | --- |
 | 编译核心 | :pill[可用]{tone="good"} | 支持 pages、components、subPackages 元数据、可配置文件/指令/API 约定、WXML/WXSS/WXS、manifest、service bundle、资源复制和 source map；支持从 `node_modules` 构建 `miniprogram_npm`、校验项目/小程序配置、可选 TS 语义检查、分包 service chunk 拆分与共享 `chunks/`、`preloadRule` 归一化、`componentPlaceholder` 编译校验，以及 `theme.json` / `@变量` / WXSS 主题变量注入，独立分包的依赖校验；目前只有全量构建，预下载策略还未接。 |
-| WXS | :pill[可用]{tone="good"} | 编译期 AST 转换、模块表、service/render 表达式 runtime、动态 WXS 解析、descriptor、change:prop 和 rpx 750；`wcc` 的 `__WXML_GLOBAL__.modules` 对应 Tiny 的 page tree runtime，页面模板、组件模板和同页组件实例共享；render WXS handler 只执行一次，`input`/`textarea` WXS `bindinput` 也在 pageframe 执行，跨树 `tree.wxsHandler` 回放已移除。微信 3.17.5 的 service 也保留 compiled templates，service 逻辑模板的 WXS 状态只服务逻辑树快照，不是最终 DOM 来源。 |
-| service runtime | :pill[可用]{tone="good"} | App/Page/Component、页面栈、5 个路由 API、14 项页面生命周期、7 项应用生命周期、setData、兼容全局与 behavior scheme、behaviors/observers/relations/definitionFilter/pureDataPattern、glass-easel 逻辑树、virtual node diff、tree 协议、storage/system/canvas 协议；分包在启动/导航前按需加载，页面级 `preloadRule` 会预取后续包，独立分包入口跳过主包 App 且不加载主包 `app.wxss`，跨包共享模块经 `chunks/` 保持单实例。 |
-| render tree | :pill[可用]{tone="good"} | 宿主 `TreeRenderer`：真实内置组件、组件模板求值（shadow tree）、slot、shadow root、样式、布局、DOM、元素树、query、measure、IntersectionObserver；Web 实现是 `createGlassRenderTree`。元素由渲染侧分配本地 id，组件作用域 locator 负责跨线程寻址。 |
+| WXS | :pill[可用]{tone="good"} | 编译期 AST 转换、模块表、动态 WXS 绑定（`addWxsBinding`/`removeWxsBinding`）、descriptor、`change:prop` 和 rpx 750；按真实微信 3.17.5 glass-easel 语义，模板表达式 WXS 在 service 侧以线程共享模块表求值，事件 handler（含 `input`/`textarea` `bindinput`）与 `change:prop` 在 render 侧独立 `wxsRuntime` 本地直接执行，两侧模块状态隔离，跨树 `tree.wxsHandler` 回放已移除。 |
+| service runtime | :pill[可用]{tone="good"} | App/Page/Component、页面栈、5 个路由 API、14 项页面生命周期、7 项应用生命周期、setData、兼容全局与 behavior scheme、behaviors/observers/relations/definitionFilter/pureDataPattern、权威 glass-easel 树（ADR-0035）与 `NodeOperationLedger` 增量 `nodeOps`、按页 Shadow/Composed 后端选择缝、tree 协议、storage/system/canvas 协议；分包在启动/导航前按需加载，页面级 `preloadRule` 会预取后续包，独立分包入口跳过主包 App 且不加载主包 `app.wxss`，跨包共享模块经 `chunks/` 保持单实例。 |
+| render tree | :pill[可用]{tone="good"} | 宿主无模板 `TreeRenderer`：消费 service `nodeOps` 构建真实内置组件、无模板组件壳、slot 投影、shadow root、样式、布局、DOM、独立 WXS handler runtime、元素树、query、measure、IntersectionObserver 与组件命令；Web 实现是 `createGlassRenderTree`。节点统一使用共享 service id。 |
 | bridge | :pill[可用]{tone="good"} | 7 个在用消息域，含 tree/query；信封和帧、纯 JS 协议/连接、全局 handle（`send`/`sendSync`/`onFrame`）、握手、超时、批处理、JSON 校验；MessagePort 实现在宿主胶水；capabilities 还没有用于协商。 |
 | Web 宿主 | :pill[可用]{tone="good"} | @tiny/host-web 支持每页 render 连接、MessageChannel、DOM 渲染树、WebView render entry、OffscreenCanvas handoff 和 resolveAssetUrl；@tiny/host-web-components 只提供 39 个内置组件定义和默认样式；web SDK 与 devtool 都通过它创建线程，内核依赖检查通过。 |
 | Web SDK | :pill[可用（0.x）]{tone="good"} | `@tiny/web-sdk` 提供 `mountTinyProgram`、默认 Web 宿主 API、能力清单（`program.capabilities.apis`）、`TinyWebSdkError`，以及内嵌的 service/render 线程与 HostCore wasm；默认线程是 blob 文档，严格 CSP 页面可改用 `threads.baseUrl` 加载构建输出的静态同源线程文档。`@tiny/cli` 的 `tiny dev` 直接启动随 CLI 分发的完整 devtool 单项目调试器，自动打开当前项目并在重建后刷新当前调试会话。`tests/host` 和 devtool 都已改为消费它，devtool 只保留导航/页面类 API 覆盖和会话状态投影。不发布公共 npm；`api.handlers` 可按 handler key 覆盖，语言/主题默认取宿主，可用 `device` 覆盖。 |
-| iOS 宿主 | :pill[可用（MVP）]{tone="good"} | `ios/TinyKit` Swift Package + `ios/TinyHost` 示例 App + `hosts/ios` Vite 包（`src/service` / `src/web`）：TinyKit 提供 `TinyProgram` / `TinyProgramView`、Rust `HostCoreRuntime`（UniFFI）、JavaScriptCore service 和每页一个 WKWebView；没有 `host.html`、iframe 或 JS host fallback。render WKWebView 与 browser/devtool 一样走 pageframe WXML。Rust HostCore 以 XCFramework binary target 交付，SwiftPM 测试与自包含 TinyKit 归档已接通。SwiftUI Launcher/导航栏/tabBar，UserDefaults 存储，最近 3 个小程序会话 LRU 保活；全部 12 个 fixture 已在模拟器 smoke，并覆盖 native 导航/tab 切换、push/pop 动画和左边缘右滑返回；真机 device build/install 也已跑通；Canvas 2D 走 service 录制 + native render 回放，WebGL/同步读回未接。 |
+| iOS 宿主 | :pill[可用（MVP）]{tone="good"} | `ios/TinyKit` Swift Package + `ios/TinyHost` 示例 App + `hosts/ios` Vite 包（`src/service` / `src/web`）：TinyKit 提供 `TinyProgram` / `TinyProgramView`、Rust `HostCoreRuntime`（UniFFI）、JavaScriptCore service 和每页一个 WKWebView；没有 `host.html`、iframe 或 JS host fallback。render WKWebView 与 browser/devtool 一样走无模板 `nodeOps` 节点镜像（不再加载 `templates.js`）。Rust HostCore 以 XCFramework binary target 交付，SwiftPM 测试与自包含 TinyKit 归档已接通。SwiftUI Launcher/导航栏/tabBar，UserDefaults 存储，最近 3 个小程序会话 LRU 保活；全部 12 个 fixture 已在模拟器 smoke，并覆盖 native 导航/tab 切换、push/pop 动画和左边缘右滑返回；真机 device build/install 也已跑通；Canvas 2D 走 service 录制 + native render 回放，WebGL/同步读回未接。 |
 | 内置组件 | :pill[较完整]{tone="good"} | 39 个组件和共享 behaviors；checkbox/radio/switch/slider/icon/image/picker 已按 2.33.0 参考重写；rich-text/match-media/cover-view/cover-image/page-container/root-portal/grid-view 已完成第一版；input/textarea/scroll-view/swiper 仍是近似实现；全部 39 个标签已注册；video/map/audio/web-view 是浏览器近似实现；editor/editor-portal、广告、直播、开放能力等 20 个组件暂不支持。 |
 | API | :pill[部分]{tone="warn"} | request、同步/异步 storage、5 个路由 API、system、toast/modal/loading/actionSheet（由 app 注入的宿主 handler 提供 overlay）、clipboard/vibrate、network/battery、canvas、selector query 和 IntersectionObserver 已有；媒体、真实文件系统、位置、WebSocket 和真实账号授权还没有。 |
 | 页面能力 | :pill[部分]{tone="warn"} | 14 项页面生命周期、5 个路由 API、内置 tabBar/switchTab、页面滚动/触底/下拉刷新、分享回调和退出状态已经支持；导航栏运行时标题/颜色/loading 已接；devtool 分享面板可触发分享回调，navigateTo/navigateBack 有转场；下拉刷新按 `enablePullDownRefresh` 启用并由宿主指示器呈现，Reload/整页刷新可恢复页面栈、data 和首屏 `this.exitState`；`tabBar.custom` 通过独立页级 `tabFrame` 和 `getTabBar()` 支持。 |
-| 组件语义 | :pill[核心可用]{tone="good"} | Behaviors、observers、relations、selectComponent、component-export、component-as-page、generics（含页面级 `generic:x`）、definitionFilter、pureDataPattern、trait behaviors 已实现；语义和组件身份运行在 service 逻辑树，页面与组件 WXML 由 render pageframe 执行。`ready` 顺序、模板内子组件与 slot 子组件的创建/销毁已用微信 3.17.5 对拍。componentPlaceholder 已做编译校验、占位渲染和异步替换；chaining API 未实现。 |
+| 组件语义 | :pill[核心可用]{tone="good"} | Behaviors、observers、relations、selectComponent、component-export、component-as-page、generics（含页面级 `generic:x`）、definitionFilter、pureDataPattern、trait behaviors 与 `externalClasses`（`setClassAlias`）已实现；组件语义、WXML 求值与节点身份统一归 service 权威树，render 仅挂载无模板组件壳。host 优先的 `ready` 顺序、模板内子组件与 slot 子组件的创建/销毁已用真实微信 3.17.5 glass-easel 对拍。componentPlaceholder 已做编译校验、占位渲染和异步替换；chaining API 未实现。 |
 | 样式系统 | :pill[核心可用]{tone="good"} | class/tag 作用域、rpx、@import、styleIsolation/addGlobalClass、externalClasses、shared CSS、`:host` 与 low-priority 输出已支持；内置组件内部样式使用独立宿主 scope；`theme.json` 变量会注入为 `:root` CSS 变量，暗色走 `prefers-color-scheme`。 |
 | Canvas | :pill[部分]{tone="warn"} | 浏览器走 OffscreenCanvas handoff；iOS 用 service 侧录制 + render `<canvas>` 回放，legacy 与 2D node 都可用，`measureText` 走 CoreText 同步桥；WebGL、`getImageData`、`canvasToTempFilePath` 仍未接。 |
 | 动画 | :pill[部分]{tone="warn"} | `this.animate` / `clearAnimate` 走 `tree.animate`，Web 宿主用 Web Animations API 播放，支持多 step 和 scroll-driven 时序；`wx.createAnimation` 仍只生成最终态 CSS transition，没有多 step 时序和事件回调。 |
 | 诊断 | :pill[可用]{tone="good"} | 编译、transport、service、render、host 五类诊断统一收集；组件语义新增了 observer、relation、behavior 相关诊断。 |
 | Devtool | :pill[运行时级+]{tone="good"} | 应用列表、点击启动、最近 3 个应用保活、返回列表、设备框、宿主导航和 tabBar、每页 render 帧、Console/Lifecycle/Elements、Reload/Close app；Reload 会保存并恢复页面栈、data、savedExitState/exitState，整页刷新会合并最新快照；页面栈默认上限 10，宿主可配置。它仍不是完整的微信开发者工具。 |
 | 性能与稳定 | :pill[未量化]{tone="warn"} | 启动、首屏、setData、内存和长时运行都没有基准，也没有压力测试。 |
-| 测试 | :pill[核心链路]{tone="good"} | 882 个单元测试、97 个浏览器步骤、12 个测试小程序，以及 iOS 宿主 12 个 fixture 的模拟器 smoke 和 TinyKit SwiftPM 测试；tree flow/patch、pageframe WXML、component identity、locator 寻址、WXS 和 trait behaviors 都有单元与浏览器覆盖；`wechat-parity` 会把 Tiny 与微信 pageframe 的十六个检查点做 1:1 trace 对比，包含组件 property 批量更新、嵌套 slot、`wx:if`、keyed reorder/`moved`，以及 relation linked/unlinked/linkFailed 顺序。 |
+| 测试 | :pill[核心链路]{tone="good"} | 860 个单元测试、97 个浏览器步骤、12 个测试小程序，以及 iOS 宿主 12 个 fixture 的模拟器 smoke 和 TinyKit SwiftPM 测试；service-owned `nodeOps`、`NodeOperationMirror`、payload 预算、按页 Shadow/Composed 后端选择、WXS 和 trait behaviors 都有单元与浏览器覆盖；`wechat-parity` 会把 Tiny 默认路径与真实微信 3.17.5 glass-easel 的十六个检查点做 1:1 trace 对比，包含组件 property 批量更新、嵌套 slot、`wx:if`、keyed reorder/`moved`，以及 relation linked/unlinked/linkFailed 顺序。 |
 
 ## 现在最影响使用的问题 {#gaps kicker="主要缺口"}
 
@@ -68,8 +68,8 @@ order: 9
 generics（含页面级覆盖）、definitionFilter、pureDataPattern、trait behaviors、6 个 `wx://` behavior（service 侧占位 marker，表单按钮/label 语义在渲染侧）已实现；componentPlaceholder 已做编译校验、manifest 映射、占位渲染和分包到达后的自动替换；chaining API 和其余 `wx://` behavior 仍未实现。
 :::
 
-:::card{tag="tree" title="增量统一走 patch"}
-首屏用 define/tree/ready 对齐组件树（身份快照作为嵌套树发送，元素不带 id）；pageframe 从模板挂载页面并在本地 diff，service 只发送页面/组件数据补丁和结构 hints。
+:::card{tag="tree" tone="good" title="已切到 service-owned nodeOps（ADR-0035）"}
+首屏 `tree.flow` 用 `define`/`ready` 与初始 `nodeOps` 挂载页面，render 不再加载用户模板；后续更新统一走 `tree.patch` 增量 `nodeOps`，并为未来 Skyline 原生 Composed 后端预留按页 `selectBackend` 接口。
 :::
 
 :::card{tag="Canvas" tone="warn" title="canvas 边缘能力未覆盖"}
@@ -80,8 +80,8 @@ generics（含页面级覆盖）、definitionFilter、pureDataPattern、trait be
 `this.animate` / `clearAnimate` 已走 Web Animations API，支持多 step 和 scroll-driven 时序；`wx.createAnimation` 仍只映射最终态 CSS transform/transition，多 step 时序和事件回调还没有还原。
 :::
 
-:::card{tag="tabBar" tone="warn" title="独立 tabBar 仍使用快照"}
-页面根和 custom tabBar 都已固定走 pageframe；custom tabBar 通过 `tabFrame` 从组件模板挂载。
+:::card{tag="tabBar" tone="good" title="自定义 tabBar 已纳入 service 节点流"}
+页面根和 custom tabBar 都已由 service 权威树驱动，通过 `tabFrame` 根元数据与同一 `nodeOps` 流挂载并增量更新。
 :::
 
 :::card{tag="性能" tone="warn" title="没有性能基线"}
@@ -208,7 +208,7 @@ iframe、DOM canvas、DOM 渲染树和 WebView 线程入口放在 `hosts/web`，
 :::
 
 :::card{title="两棵树不互相越界"}
-service 不创建真实 DOM、不加载 Web 内置组件；render 不执行 app methods、observer 或 relations。组件 id 由 service 分配，元素 id 由渲染侧本地分配，跨线程寻址用 locator。
+service 不创建真实 DOM、不加载 Web 内置组件；render 不加载用户模板，也不执行 app methods、observer 或 relations。所有 service 可见节点统一使用共享 service 节点 id，按 `nodeOps` 单向同步。
 :::
 
 :::card{title="验收必须跑真实应用"}
@@ -252,7 +252,7 @@ host-web、host-web-components、注入能力和接入步骤。
 :::
 
 :::card{tag="测试" title="以测试为准"}
-882 个单元测试和 97 个浏览器步骤；WXS 专项覆盖事件、descriptor、change:prop、mut-bind、动态切换、双页模块状态隔离和 render-local handler；微信对照覆盖 render-owned 页面模板、页面事件回传、组件 WXS 计数、返回复用、reLaunch，以及嵌套 slot / `wx:if` 下的 lifecycle 与 relation 顺序。iOS 宿主另有 `pnpm ios:sim`，逐 fixture 跑真实 WKWebView + JSCore。
+860 个单元测试和 97 个浏览器步骤；WXS 专项覆盖事件、descriptor、change:prop、mut-bind、动态切换、线程共享表达式状态与独立 render-local handler；微信对照覆盖真实 3.17.5 glass-easel 默认路径、页面事件回传、组件 WXS 计数、返回复用、reLaunch，以及嵌套 slot / `wx:if` 下的 lifecycle 与 relation 顺序。iOS 宿主另有 `pnpm ios:sim`，逐 fixture 跑真实 WKWebView + JSCore。
 
 [测试与验收 →](#/testing)
 :::

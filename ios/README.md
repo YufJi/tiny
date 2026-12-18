@@ -49,9 +49,9 @@ hosts/ios/                         iOS 的前端标准包（pnpm workspace）
 - 原生 Launcher：自动列出 `tests/apps` 与 `tests/e2e` 下的全部 12 个 fixture，点击进入；最多保活最近 3 个小程序会话。
 - 原生导航栏、固定胶囊和 tabBar：标题、返回、返回列表胶囊、tab 图标/选中态/badge/redDot，
   颜色来自页面和 `RUNTIME_STATE`；胶囊 geometry 与 `getMenuButtonBoundingClientRect()` 同源。
-- 逻辑层真正跑在 `JSContext`：App/Page/Component、glass-easel 逻辑树、逻辑模板实例化、WXS 表达式、observer/relations/页面栈全部在 JSCore；最终页面/组件 WXML 求值在 render WKWebView 的 pageframe。
+- 逻辑层真正跑在 `JSContext`：App/Page/Component、权威 glass-easel 树（ADR-0035）、用户页面/组件 WXML 求值、WXS 表达式、observer/relations/页面栈与 `NodeOperationLedger` 全部在 JSCore。
 - 渲染层跑在 WKWebView：每页一个独立 `NativeRenderSurface`，复用 `createGlassRenderEntry` / `createGlassRenderTree`；
-  与 browser/devtool 一样由 render pageframe 执行页面/组件 WXML。隐藏页保留 DOM、滚动位置、定时器和页级 WXSS。
+  与 browser/devtool 一样作为无用户模板的节点镜像消费 JSCore service 发来的 `nodeOps` 与 `wxsModules`（不再加载 `templates.js`）。隐藏页保留 DOM、滚动位置、定时器和页级 WXSS。
 - 每页有独立的 `NativeSameLayerHost`：input/textarea 聚焦时通过 `nativeView.*` 上报
   content frame/style，宿主按 marker 和 frame 找到 WebKit 为 `overflow: scroll` 占位层
   生成的 `WKCompositingView` 内的 `WKChildScrollView`，把原生输入控件直接挂进该滚动子树。
@@ -92,7 +92,7 @@ hosts/ios/                         iOS 的前端标准包（pnpm workspace）
 
 每页使用一个独立 WKWebView，由 `NativeRenderSurface` 持有。页面 WXSS、滚动容器、
 `onPageScroll` / `onReachBottom` / 下拉手势和隐藏页状态都在该 WebView 内；页面间不共享 DOM。
-Bridge 帧通过 `WKScriptMessageHandler` 和 `callAsyncJavaScript` 在两个隔离进程间转发。
+Bridge 帧通过 `WKScriptMessageHandler` 和 `WKWebView.__callAsyncJavaScript` 在两个隔离进程间转发。
 
 service engine 只构建一次通用运行时；原生在求值前注入 `apps/<id>/app-data.json` 的
 `globalThis.__TINY_IOS_APP__`，engine 再启动对应 app。`templates.js` 的 ESM 入口在运行时转成
@@ -372,5 +372,5 @@ Host orchestration 已抽取到 `ios/TinyKit` Swift Package，`ios/TinyHost` 只
 - 真机自动化 smoke（device build/install 已跑通）
 - 子包按需加载和真机分发签名
 
-HostCore 已经负责 Bridge 会话、页面栈、路由和 UIState；App/Page/Component、setData、逻辑模板实例化和
-glass-easel 逻辑树仍留在 JSCore，最终 WXML 求值在 render pageframe。Swift 只负责页面 surface、宿主 API 和 SwiftUI chrome。
+HostCore 已经负责 Bridge 会话、页面栈、路由和 UIState；App/Page/Component、setData、用户 WXML 求值和
+权威 glass-easel 树全部留在 JSCore，通过 `nodeOps` 驱动每页无模板 WKWebView 镜像。Swift 只负责页面 surface、宿主 API 和 SwiftUI chrome。

@@ -3,14 +3,14 @@ title: '用真实小程序验收，'
 highlight: '不只跑单元测试'
 eyebrow: '测试与验收'
 lede: >-
-  Tiny 的验收会编译真实的 WXML、WXSS 和 JS，启动 service 逻辑树和宿主渲染树，在 Chromium 里点击、输入、导航，失败时保存截图。882 个单元测试覆盖协议、组件语义、tree 同步和编译逻辑，97 个浏览器步骤验证端到端行为；iOS 宿主另有 12 个 fixture 的 WKWebView + JSCore smoke（示例经 `ios/TinyKit` 接入）。
+  Tiny 的验收会编译真实的 WXML、WXSS 和 JS，启动 service 逻辑树和宿主渲染树，在 Chromium 里点击、输入、导航，失败时保存截图。860 个单元测试覆盖协议、组件语义、service-owned `nodeOps` 同步和编译逻辑，97 个浏览器步骤验证端到端行为；iOS 宿主另有 12 个 fixture 的 WKWebView + JSCore smoke（示例经 `ios/TinyKit` 接入）。
 stats:
-  - ['882', '单元测试']
+  - ['860', '单元测试']
   - ['97', '浏览器步骤']
   - ['6', '浏览器流程']
   - ['12', '测试小程序']
   - ['12', 'iOS fixture smoke']
-description: '小程序引擎的验收方式：构建、内核检查、882 个单元测试、97 个浏览器步骤、十二套测试小程序和 iOS 宿主 smoke。'
+description: '小程序引擎的验收方式：构建、内核检查、860 个单元测试、97 个浏览器步骤、十二套测试小程序和 iOS 宿主 smoke。'
 name: '测试'
 pageTitle: '测试与验收 · Tiny 小程序引擎'
 order: 8
@@ -75,7 +75,7 @@ Playwright 失败时会保存截图，并输出页面错误和 console 错误。
 :::
 ::::
 
-## 882 个单元测试，一次运行 {#units kicker="单元测试"}
+## 860 个单元测试，一次运行 {#units kicker="单元测试"}
 
 14 个包各有自己的 `vitest.config.ts`，根 `vitest.workspace.ts` 把它们装进同一个 Vitest 进程：一次启动、并行执行各包测试，但 alias、snapshot 格式和 globals 仍按包隔离。需要单独排查时仍可运行 `pnpm --filter <package> test`。
 
@@ -89,15 +89,15 @@ Playwright 失败时会保存截图，并输出页面错误和 console 错误。
 | `@tiny/stylesheet-compiler` | 36 | class/tag 前缀、rpx/calc、@import 编码和包装、@layer、:host 低优先级、hostAttribute、keyframes、page 根节点 |
 | `@tiny/cli` | 37 | manifest 全产物、兼容输入配置、WXS 双注册、配置合并、service/templates 入口、TS/source map、样式 role、tag marker、npm 构建与项目配置校验 |
 | `@tiny/host-web-components` | 38 | 内置组件 batches、共享 behaviors 和默认样式断言；`canIUse` 用的组件属性清单与真实定义保持一致；组件行为细节由 host-web 的 render-tree 测试覆盖 |
-| `@tiny/host-web` | 231 | DOM render tree、built-in composition、事件、WXS dispatch、event compositor、内置组件与渲染树集成 |
+| `@tiny/host-web` | 226 | 无模板 DOM 渲染镜像（`service-node-ops`）、built-in composition、事件、WXS dispatch、event compositor、内置组件交互态保护与渲染树集成 |
 | `@tiny/web-sdk` | 11 | 产物加载、默认宿主能力推导、安全区处理和线程配置序列化/URL fragment 传递 |
-| `@tiny/runtime` | 225 | 全局安装和命名、双线程 bootstrap、逻辑树、tree protocol、pageframe 组件身份、微信 `ready` 顺序、locator 寻址与组件 shadow target、pageframe 数据投影、组件 schema 与页级可见性、behaviors/observers/relations/definitionFilter/externalClasses/styleIsolation/selectComponent、trait behaviors、generics/pureDataPattern、组件型页面、资源、5 个导航 API、页面/应用生命周期、页面栈快照与 exitState、API 注入缝、诊断、WXS 宽松求值、页面/组件模板页级状态、`this.animate`、事件冒泡/几何 |
+| `@tiny/runtime` | 208 | 全局安装和命名、双线程 bootstrap、权威逻辑树、`NodeOperationLedger` 与 `nodeOps` 桥接、payload 预算、微信 3.17.5 host 优先 `ready` 顺序、共享节点 id 身份与事件冒泡、按页 Shadow/Composed 后端选择、组件 schema 与页级可见性、behaviors/observers/relations/definitionFilter/externalClasses（`setClassAlias`）/styleIsolation/selectComponent、trait behaviors、generics/pureDataPattern、组件型页面、资源、5 个导航 API、页面/应用生命周期、页面栈快照与 exitState、API 注入缝、诊断、WXS 线程共享与页级作用域、`this.animate`、事件几何 |
 | `@tiny/api` | 190 | 微信兼容 API 表：storage 同步/异步、request 回调、导航与 EventChannel、base64/ArrayBuffer 转换、`canIUse` schema 解析（API/对象/组件三类）、全局 `wx.onXXX` 事件 hub、动画与 canvas stub |
 | `devtool` | 18 | 元素树投影、页面栈保存值合并、导航 chrome、`launchExitState` 选择 |
 | `@tiny/devtool-simulator` | 11 | 模拟器视图与样式 |
 
 :::callout{title="单测也会跑真实连接"}
-Bridge 测试会真的建立两条内存连接并完成握手；runtime 测试会启动 service 逻辑树和 headless pageframe、注册 Page、执行 bootstrap 和导航，并验证 tree flow、数据与组件身份投影。这里没有把整个引擎 mock 掉的做法。
+Bridge 测试会真的建立两条内存连接并完成握手；runtime 测试会启动 service 权威逻辑树和 headless `TreeRenderer` / `NodeOperationMirror`、注册 Page、执行 bootstrap 和导航，并验证 `tree.flow` / `tree.patch` 的 `nodeOps` 同步与事件回传。这里没有把整个引擎 mock 掉的做法。
 :::
 
 ## iOS 宿主单独验收 {#ios kicker="原生宿主"}
@@ -290,7 +290,7 @@ pnpm site:check
 :::
 
 :::card{tag="渲染" tone="warn" title="底层 DOM 单测仍保留 snapshot fixture"}
-生产链路只走 pageframe；`host-web` 的部分底层内置组件测试仍直接构造 `RenderNode` 挂载，以隔离 DOM 行为。它们不参与 runtime `TreeRenderer` 契约。
+生产链路全部走 service-owned `nodeOps`（`mountServicePage` / `applyNodeOperations`）；`host-web` 的部分底层内置组件测试仍直接构造 `RenderNode` 挂载，以隔离 DOM 行为。它们不参与 runtime `TreeRenderer` 契约。
 :::
 
 :::card{tag="组件" tone="warn" title="组件高级能力未覆盖"}
@@ -298,7 +298,7 @@ componentPlaceholder、完整内置 behavior 和 open-type 真实能力都没有
 :::
 
 :::card{tag="tree" tone="good" title="target 语义已覆盖"}
-首屏 flow 和 patch 有单测和浏览器覆盖；`tree.event` 和 `tree.templateEvent` 都携带最内层 target locator，页级和组件 shadow 内的嵌套元素都能区分 `target` 与 `currentTarget`。
+首屏 `tree.flow` 与增量 `tree.patch`（`nodeOps`）有单测和浏览器覆盖；`tree.event` 携带共享节点 id 与最内层 `targetId`，页级和组件 shadow 内的嵌套元素都能区分 `target` 与 `currentTarget`。
 :::
 
 :::card{tag="Canvas" tone="warn" title="Canvas 边缘能力未验收"}

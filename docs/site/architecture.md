@@ -3,7 +3,7 @@ title: '一个纯内核，'
 highlight: '两棵树，任意宿主'
 eyebrow: '架构'
 lede: >-
-  Tiny 的内核只有一份：runtime 不依赖任何宿主，浏览器、iOS 和测试宿主共享同一份内核，环境能力全部从边界注入。service 线程运行 glass-easel 逻辑树，宿主 render 线程维护真实渲染树，两者通过 component flow、虚拟节点 patch 和 tree 事件同步；编译器和 Bridge 只提供产物与传输，devtool 负责观察和控制。
+  Tiny 的内核只有一份：runtime 不依赖任何宿主，浏览器、iOS 和测试宿主共享同一份内核，环境能力全部从边界注入。按 ADR-0035，service 线程的 glass-easel 树是用户页面与组件 WXML 的唯一权威树，宿主 render 线程是无用户模板的渲染镜像，两者通过组件壳定义、节点操作流（`nodeOps`）和 `tree.event` 同步；编译器和 Bridge 只提供产物与传输，devtool 负责观察和控制。
 stats:
   - ['2', '运行时树']
   - ['2', 'manifest schema']
@@ -37,7 +37,7 @@ Tiny 只守住一条线：`packages/runtime` 是唯一的内核，它不引用 w
   |                                                                             |
   | service thread              tree protocol              render thread        |
   | App / Page / Component      flow / patch / event       TreeRenderer         |
-  | logic tree / page stack     component ids / locators    host-neutral API     |
+  | logic tree / page stack     nodeOps / shared node ids  host-neutral API     |
   +-----------------------------------------------------------------------------+
                                          | imports
                                          v
@@ -68,38 +68,38 @@ canvas 和 `resolveAssetUrl` 只进入 `@tiny/api` 的 context；同步调用由
 | --- | --- | --- | --- |
 | compiler | 扫描源码、编译模板和样式、转译脚本、打包 service、生成 manifest 和诊断 | 页面生命周期、路由、wx API、DOM | `tools/cli` |
 | manifest | 定义产物类型、schemaVersion 和解析后的命名配置 | 具体实现 | `packages/manifest` |
-| runtime | App/Page/Component 语义、页面栈、setData、observer、relations、逻辑树、virtual node diff、tree 协议和 canvas 协议 | 真实 DOM、宿主内置组件实现、宿主 API、界面 | `packages/runtime` |
+| runtime | App/Page/Component 语义、页面栈、setData、observer、relations、权威 glass-easel 逻辑树、节点操作流（`nodeOps`）、tree 协议和 canvas 协议 | 真实 DOM、宿主内置组件实现、宿主 API、界面 | `packages/runtime` |
 | bridge | 消息信封和帧、transport、调用与回复、批处理、超时和 JSON 校验 | wx API 语义、渲染指令、页面状态 | `packages/bridge` |
 | host | 线程和 transport、启动流程、宿主 API、渲染树、内置组件、canvas、资源 URL、诊断收集 | 页面栈、业务 data、observer、relations 和事件回调 | `hosts/web` · `hosts/web-components` · `apps/devtool` · `tests/host` · `ios/TinyKit` |
 
 :::callout{title="页面状态只在 service"}
-页面栈、页面 data、组件实例、observer 和 relations 都归 service 线程管；render pageframe 持有 WXML 求值结果、渲染树和 DOM，只镜像组件的共享 id，元素用自己的本地 id 和组件作用域 locator 寻址。两棵树没有共享内存，所有同步都经过宿主转发的 tree 协议。
+页面栈、页面 data、用户 WXML 求值、组件实例、observer 和 relations 都归 service 线程管；render 线程不加载用户模板，只根据 service 发来的 `nodeOps` 维护节点镜像、内置组件、样式、DOM 和独立的 WXS 事件 runtime。两棵树没有共享内存，所有同步都经过宿主转发的 tree 协议。
 :::
 
 ## 两棵树：逻辑树在 service，渲染树在 host {#split-tree kicker="双侧树"}
 
-这是当前运行时的核心设计。service 不创建 DOM，render 不执行小程序逻辑。页面和组件的 WXML 由 render pageframe 执行；service 逻辑树从同一份编译模板构造组件实例，供 data、observer、relations、查询和身份索引使用。两边通过共享的组件 id、组件作用域 locator、component flow 和页面数据补丁对齐。
+这是当前运行时的核心设计（ADR-0035，对齐微信 3.17.5 WebView + glass-easel）。service 不创建 DOM，render 不执行小程序逻辑也不加载用户模板。用户页面和组件的 WXML 只在 service 侧求值一次；service 通过 backend ledger 记录每个页面的节点操作流（`nodeOps`），经 `tree.flow` / `tree.patch` 驱动 render 侧节点镜像。两侧共享 service 节点 id。
 
 | 层 | 在哪里 | 拥有 | 不负责 |
 | --- | --- | --- | --- |
-| 逻辑树 | service 线程 | glass-easel ComponentSpace、逻辑模板实例化、virtual node、组件实例、observer、relations、带类型的 dataset、组件的共享 id | DOM、布局、宿主内置组件实现、页面 WXML 的最终求值 |
-| 渲染树 | 宿主的 render thread / pageframe | 页面与组件 WXML 求值（shadow tree）、真实内置组件、slot、shadow root、样式、布局、DOM、元素本地 id | app methods、observer、relations、页面栈 |
-| 同步协议 | 两棵树之间 | component flow 首屏同步、页面/组件数据补丁、身份 hints、tree 事件、query/canvas 控制 | 业务语义 |
+| 逻辑树（权威树） | service 线程 | glass-easel ComponentSpace、用户页面/组件 WXML 求值、WXS 表达式求值、组件实例、observer、relations、带类型的 dataset、共享节点 id、节点操作录制（Shadow / Composed） | DOM、布局、宿主内置组件实现 |
+| 渲染树（节点镜像） | 宿主的 render 线程 | 无模板组件壳、真实内置组件、slot 投影、shadow root、样式、布局、DOM、手势合成、独立 WXS handler / `change:prop` runtime | 用户 WXML 求值、app methods、observer、relations、页面栈 |
+| 同步协议 | 两棵树之间 | `tree.flow`（组件壳定义 + 初始 `nodeOps` + 样式 + `wxsModules`）、`tree.patch`（增量 `nodeOps` + 新 `definitions` + `componentData`）、`tree.event`、query/canvas 控制 | 业务语义 |
 
 ```text
   SERVICE THREAD (kernel)                          RENDER THREAD (host renderer)
   +------------------------------+             +------------------------------+
   | service thread               |             | render thread                |
   | App / Page / Component       |             | host TreeRenderer            |
-  | glass-easel logic tree       |             | glass-easel render tree      |
+  | glass-easel authoritative    |             | template-less node mirror    |
   | data / observers / relations |             | DOM / layout / styles        |
-  | virtual node / component id  |             | template eval / shadow root  |
-  | page stack / no DOM          |             | no app methods               |
+  | WXML eval / nodeOps ledger   |             | built-ins / WXS handlers     |
+  | shared node ids / no DOM     |             | no user templates / no logic |
   +---------------+--------------+             +---------------+--------------+
                   |                                            ^
                   |   tree.flow / tree.patch / tree.animate    |
                   +--------------------------------------------+
-                          tree.event / query.* return through the same link
+                     tree.event / tree.wxsEffect / query.* return
 ```
 
 按 ADR-0035，service 侧的 glass-easel 逻辑树是用户页面与组件 WXML 的唯一权威树；render 侧不再加载或求值用户模板。首屏 `tree.flow` 发送 `define`（无模板组件壳定义）、`ready` 和 `nodeOps`（节点操作流，每个 service 可见节点带共享 id），可选带独立 `tabFrame` 元数据、样式和 `wxsModules`。后续更新 `tree.patch` 只发增量 `nodeOps`、新出现的组件壳 `definitions`（懒分包场景）与用于 WXS `change:prop`/诊断的 `componentData`。custom tabBar 同样通过 service 节点操作流挂载与增量更新。
@@ -198,8 +198,8 @@ fixtures    tests/apps/*, tests/e2e/*  -> 只有源码，编译后交给宿主
 | 把 MessagePort 交给线程 | 宿主 | 宿主把 port2 作为 transferable 发给对应 iframe；线程再用 createMessagePortTransport 包装成 Transport。 | postMessage({ type: 'tiny-runtime-port' }, '*', [port]) |
 | 两条连接分别握手 | bridge | 宿主分别发起 runtime.hello，service/render 回复握手信息并发送 runtime.ready。协议版本不一致时连接会直接关闭。 | host.service.handshake() · host.render.handshake() |
 | service 启动首屏 | 宿主 → service | 导入 service.js，App/Page/Component 在这里注册，App.onLaunch/onShow 也会立即执行。随后安装 runtimeCompatibility 兼容全局，构建组件 schema 和 glass-easel 逻辑树，创建首个页面并触发 onLoad/onShow；逻辑树挂载后立即生成首屏 tree.flow，返回 pageId、initialData 和 componentSchemas。 | service.control('runtime', 'bootstrap') |
-| render 建好渲染树 | 宿主 → render | render 创建 `TreeRenderer`（Web 侧 `createGlassRenderTree`），安装宿主内置组件和编译模板，等待 service 发来的 `tree.flow`。首屏 flow 包含 define/tree/ready：pageframe 先装组件定义，再用编译模板挂载页面和 shadow tree；逻辑快照用于组件身份与索引。 | render.control('runtime', 'bootstrap') |
-| 同步首屏并触发 onReady | 宿主 → service | render pageframe 完成首屏挂载后，宿主发送 `tree.ready`，service 用逻辑树快照再次发送 `tree.flow`；宿主随后发 `page.ready`，service 触发 onReady。此时逻辑树、组件实例和 relations 已经可用。 | service.control('page', 'ready', { pageId }) |
+| render 建好渲染树 | 宿主 → render | render 创建 `TreeRenderer`（Web 侧 `createGlassRenderTree`），安装宿主内置组件与样式，不加载用户 `templates.js`，等待 service 发来的 `tree.flow`。首屏 flow 包含无模板组件壳 `define`、`ready`、初始 `nodeOps`、样式和 `wxsModules`，render 据此创建真实组件与 DOM 镜像。 | render.control('runtime', 'bootstrap') |
+| 同步首屏并触发 onReady | 宿主 → service | render 完成首屏挂载后发 `tree.pageReady`（service 据此按 host → shadow → light 顺序触发组件 `ready`）；宿主发送 `tree.ready` 让晚注册组件生效，再发 `page.ready` 触发页面 `onReady`。此时逻辑树、组件实例、relations 和真实布局都已经可用。 | service.control('page', 'ready', { pageId }) |
 | 广播状态，页面可交互 | service | service 发送 RUNTIME_STATE，包含 pageStack、currentPage 和 transport 状态；宿主诊断仓库和 devtool 据此更新界面。 | sendDiagnostic('state', { code: 'RUNTIME_STATE' }) |
 :::
 
@@ -318,8 +318,8 @@ iOS 路径不使用 iframe 或 `host.html`；页面切换由 `HostCoreRuntime` �
 | manifest 和产物 | 编译器生成，运行时只读 | 各线程内存中的 manifest | 启动时加载，不做热更新 |
 | App / Page / Component 定义 | service registry + 逻辑树 | 宿主不保存组件定义 | bootstrap 时构建 schema；flow 只带渲染所需元数据 |
 | 页面栈、当前页、页面 data | service | devtool 的 pageStack 投影 | RUNTIME_STATE 诊断 |
-| 组件实例、observer、relations | service 逻辑树 | render 只有组件容器和节点镜像 | component flow + 组件共享 id；不跨线程执行逻辑 |
-| 虚拟节点树和组件 id | service 逻辑树 | render 的节点映射 | 组件 id 由 service 分配；元素 id 渲染侧本地，事件/补丁用 locator；tree.flow / tree.patch 同步 |
+| 组件实例、observer、relations | service 逻辑树 | render 只有无模板组件壳和节点镜像 | `define` + `nodeOps` + 共享节点 id；不跨线程执行逻辑 |
+| 节点树结构和共享 id | service 逻辑树 | render 的 `NodeOperationMirror` 与节点映射 | 所有 service 可见节点统一使用共享 service id；`tree.flow` / `tree.patch` 以初始/增量 `nodeOps` 同步 |
 | 真实组件树 / DOM / 布局 | render 渲染树 | devtool 的 InspectNode | 渲染树 `inspectTree` |
 | 样式和 scope id | service 计算 scope，render 应用 | 无 | 逻辑树生成带 role 的样式，flow 下发 |
 | canvas 实现 | 宿主 canvas 适配器 | 浏览器由 service 持有 OffscreenCanvas 控制面；iOS 由 service 录制 display-list、render WKWebView 回放 | ServiceCanvasAdapter / 宿主 canvas relay |
@@ -329,7 +329,7 @@ iOS 路径不使用 iframe 或 `host.html`；页面切换由 `HostCoreRuntime` �
 | 诊断 | 宿主诊断仓库 | devtool diagnostics | diagnostic.* 事件 |
 
 :::callout{title="一个常见错误" tone="warn"}
-如果让 render 保存页面栈或组件 data，逻辑树和渲染树很容易对不上。页面栈、组件实例和业务 data 只归 service；render 只保存渲染节点、组件共享 id 和本地元素 id，宿主只负责转发。
+如果让 render 保存页面栈或把用户模板重新放回 render 求值，两侧树和 WXS 状态很快就会分叉。页面栈、用户 WXML 求值、组件实例和业务 data 只归 service；render 只保存节点镜像、内置组件、DOM 布局和独立 WXS handler runtime，宿主只负责转发。
 :::
 
 ## 这些约束不能破 {#invariants kicker="设计约束"}
@@ -366,7 +366,7 @@ API 表由宿主入口组装（标准集来自 `@tiny/api`，设备事实用扩�
 :::
 
 :::card{title="两棵树不互相越界"}
-service 不创建真实 DOM、不加载 Web 内置组件；render 不执行 app methods、observer 或 relations。组件 id 由 service 分配，元素 id 由渲染侧分配，跨线程寻址用 locator。
+service 不创建真实 DOM、不加载 Web 内置组件；render 不加载用户模板，也不执行 app methods、observer 或 relations。所有 service 可见节点均使用共享 service id，按 `nodeOps` 单向同步。
 :::
 
 :::card{title="构建产物不入库"}

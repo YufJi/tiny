@@ -5,7 +5,7 @@ eyebrow: '在线调试器'
 lede: >-
   这是 apps/devtool 的生产构建，会随网站一起发布。它通过 `@tiny/web-sdk`（内嵌 `@tiny/host-web`）启动 service 逻辑树和每页 render 树，加载 `tests/apps` 与 `tests/e2e` 里的真实编译产物，并提供应用列表、设备框、宿主导航、页面导航、生命周期控制、Console 和 Elements。
 stats:
-  - ['7', '测试应用']
+  - ['12', '测试应用']
   - ['1', 'service iframe']
   - ['每页', 'render iframe']
   - ['3', '应用保活']

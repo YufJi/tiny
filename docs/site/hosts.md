@@ -114,7 +114,7 @@ devicePixelRatio · process · Buffer · require
 | 等待 service 就绪 | 宿主监听 tiny-runtime-port-ready，只接受目标 iframe 的消息，最多等 15 秒。 | waitForThreadReady(iframe, 'service') |
 | 转移 service 端口并握手 | 宿主把 port2 交给 service，service 安装 Transport 后完成 runtime.hello。 | postMessage({ type: 'tiny-runtime-port' }, '*', [port]) |
 | service bootstrap | 导入 service.js，安装兼容全局，加载 templates/styles，创建 glass-easel 逻辑树和首屏页面，返回 pageId、initialData 和 componentSchemas。 | service.control('runtime', 'bootstrap') |
-| 创建 render root | 宿主为页面创建 render iframe，render 入口调用 `bootRenderEntry`；它内部安装内置样式、等待端口并创建 `createGlassRenderTree` 和宿主内置组件。 | bootRenderEntry({ container, loadTemplates, resolveAssetUrl }) |
+| 创建 render root | 宿主为页面创建 render iframe，render 入口调用 `bootRenderEntry`；它内部安装内置样式、等待端口并创建 `createGlassRenderTree` 和宿主内置组件（不加载用户 `templates.js`）。 | bootRenderEntry({ container, resolveAssetUrl }) |
 | render 就绪，发送首屏 flow | render 收到 bootstrap 后返回 ready；宿主发 `tree.ready`，service 用逻辑树快照重发 `tree.flow`，render 挂载页面根。首屏 flow 在 service bootstrap 内已经发过一次，宿主会先暂存到该页队列。 | tree.ready → tree.flow |
 | 触发 onReady | 宿主发 `page.ready`，service 触发页面 onReady 并广播 RUNTIME_STATE。 | service.control('page', 'ready', { pageId }) |
 :::
@@ -184,14 +184,12 @@ service 和 render 都不读取 URL，也不读取全局 manifest；所有输入
 | `onPageRelease` | 页面销毁后由宿主回收资源（canvas 节点等） | 否 |
 | `maxPageStack` | 页面栈上限，默认 10 | 否 |
 
-render 线程需要拿到编译模板，因为组件 shadow tree 在 render 侧求值；内置组件由渲染树工厂（Web 侧 `createGlassRenderTree`）直接调用 `@tiny/host-web-components` 创建，不需要线程参数。
+按 ADR-0035，render 线程不再加载用户 `templates.js`；内置组件由渲染树工厂（Web 侧 `createGlassRenderTree`）直接调用 `@tiny/host-web-components` 创建，用户节点树由 service 经 `tree.flow` / `tree.patch` 的 `nodeOps` 驱动。
 
 | `TreeThreadOptions` / `RenderEntryOptions` | 用途 | 是否必需 |
 | --- | --- | --- |
 | `connection` | 宿主在 render transport 上创建的连接 | `bootTreeThread` 必需 |
-| `renderer` | 宿主 `TreeRenderer`：mountPage / 模板与组件定义 / 页面数据与身份 hints / query / measure / inspectTree | `bootTreeThread` 必需 |
-| `templates` | 已加载的模板组，首屏前直接安装 | 与 `loadTemplates` 二选一 |
-| `loadTemplates` | 异步加载 templates.js；flow 会等它完成后再挂载 | 与 `templates` 二选一 |
+| `renderer` | 宿主 `TreeRenderer`：`mountServicePage` / `applyNodeOperations` / 组件壳定义 / `wxsModules` / `query` / `measure` / `inspectTree` | `bootTreeThread` 必需 |
 | `prepare` | 内置样式安装后、宣告 ready 前执行的额外宿主设置 | 否 |
 | `pageId` | 这个 render root 对应的页面 | 否 |
 | `container` | Web 渲染树的 DOM 容器 | 否；默认 `#app`，再退回 `<body>` |
@@ -209,9 +207,9 @@ render 线程需要拿到编译模板，因为组件 shadow tree 在 render 侧�
 :::card{title="render 线程还要做什么"}
 - 在宣告 ready 之前装好宿主内置样式（`prepare`）
 - 实现 TreeRenderer（Web 侧 `createGlassRenderTree`）
-- 创建真实内置组件和页面根容器
-- 接收 `tree.flow` / `tree.patch`，维护组件 id 到真实组件的映射；元素用渲染侧本地 id 和 locator；custom tabBar 的 `tabFrame` 挂到页面内容外的独立 pageframe root，与 page patch 共用渲染批次
-- 按 `templates.js` 求值组件 shadow tree（`loadTemplates` 在首屏 flow 之前装好模板组）
+- 创建真实内置组件、无模板组件壳和页面根容器（不加载用户 `templates.js`）
+- 接收 `tree.flow` / `tree.patch`，按 `nodeOps` 维护共享节点 id 到真实组件的映射并就地应用增量变更；custom tabBar 通过 `tabFrame` 元数据复用同一 `nodeOps` 流挂载到独立 tabBar 容器
+- 接收 `wxsModules` 与 `addWxsBinding`/`removeWxsBinding`，在本地 `wxsRuntime` 执行 WXS handler 与 `change:prop`
 - 提供 query、measure、inspectTree 和 IntersectionObserver
 :::
 ::::
@@ -251,7 +249,7 @@ HostCore 把 `api.*` 调用交给平台适配器；浏览器实现集中在 `cre
 
 ::::split
 :::card{tag="renderer" title="TreeRenderer"}
-render 线程的核心注入：`mountPage`、`mountTabBarPage`、模板/组件定义、页面数据与身份 hints、事件 sink、query、measure、inspectTree、observeIntersection 和动画。Web 实现是 `createGlassRenderTree`。
+render 线程的核心注入：`mountServicePage`、`applyNodeOperations`、`mountTabBarPage`、无模板组件壳定义、`wxsModules`、事件 sink、query、measure、inspectTree、observeIntersection、组件命令和动画。Web 实现是 `createGlassRenderTree`。
 :::
 
 :::card{tag="canvas" title="ServiceCanvasAdapter"}
@@ -312,7 +310,7 @@ Vite 只提供 `index.html` 宿主。宿主读取 `generated/apps.json`，用 `?
 :::
 
 :::card{tag="静态资源" title="产物怎么到线程里"}
-SDK 按 `manifest.entries`、`manifest.styles` 和 `manifest.assets` 加载产物：manifest 与样式由宿主/线程 fetch，templates.js 和 service.js 由线程动态导入，资源走同一个 `baseUrl`。测试宿主的 Vite 中间件把 `/generated` 按原始静态文件直出，避免 `.css`/`.js` 被开发服务器 transform，这样测试环境才和真实静态部署一致。
+SDK 按 `manifest.entries`、`manifest.styles` 和 `manifest.assets` 加载产物：manifest 与样式由宿主/service 线程 fetch，`templates.js` 与 `service.js` 仅由 **service** 线程动态导入，render 线程不再拉取用户模板，资源走同一个 `baseUrl`。测试宿主的 Vite 中间件把 `/generated` 按原始静态文件直出，避免 `.css`/`.js` 被开发服务器 transform，这样测试环境才和真实静态部署一致。
 
 宿主需要能按 manifest 里的相对路径提供静态文件。
 :::
@@ -326,7 +324,7 @@ mountTinyProgram({
 })
 
   ├─ service 线程：manifest + styles + templates + service bundle
-  └─ render 线程（每页一个）：templates + 宿主内置组件 + DOM 渲染树
+  └─ render 线程（每页一个）：宿主内置组件 + 无模板 DOM 节点镜像（消费 nodeOps + wxsModules）
 ```
 
 
@@ -403,8 +401,8 @@ SDK 的产物加载器用带打包器忽略提示的 `import(url)` 加载 templa
 | --- | --- | --- |
 | 加载并校验 manifest | 读取 schemaVersion=2、runtimeCompatibility 和产物路径。不要自己复制一份产物类型。 | |
 | 创建 Transport | service 一条，每页 render 各一条；帧边界、非空 messages 和 JSON 安全由 Bridge 兜底，但传输必须保序。 | |
-| 实现渲染树 | 实现 `TreeRenderer`：`mountPage`、模板/组件定义、页面数据与身份 hints、事件 sink、query、measure、inspectTree、observeIntersection 和动画；Web 侧可直接用 `createGlassRenderTree`。 | |
-| 启动线程并等待连接装好 | service 安装兼容全局、loadTemplates 和 loadArtifacts；render 创建 TreeRenderer 并加载模板；宿主拿到 port 后创建 connection 再握手，用 ready 或同步点避免丢帧。 | |
+| 实现渲染树 | 实现 `TreeRenderer`：`mountServicePage`、`applyNodeOperations`、无模板组件壳定义、`wxsModules`、事件 sink、query、measure、inspectTree、observeIntersection 和动画；Web 侧可直接用 `createGlassRenderTree`。 | |
+| 启动线程并等待连接装好 | service 安装兼容全局、`loadTemplates` 和 `loadArtifacts`；render 创建 `TreeRenderer`（无需加载用户模板）；宿主拿到 port 后创建 connection 再握手，用 ready 或同步点避免丢帧。 | |
 | 提供宿主信息 | 具体宿主提供 systemInfo/storage 的异步 handler 与同步 `syncApiHandlers`；入口注入 `__TINY_HOST_BRIDGE__`（含 `sendSync`）并 `connectHostBridge`，拼出 `ApiContext`（canvas、资源、晚绑定页面访问器），交给 `createApiHost` 组装；`runtime.bootstrap` 不再传快照。设备事实用 apiExtensions 覆盖，网络请求等跨线程 API 走平台 handler。 | |
 | 实现导航和 tree.ready | navigate.to/back/redirectTo/reLaunch/switchTab 必须由宿主先调用 service、再创建/激活 render root；render bootstrap 后发 tree.ready，service 发送 tree.flow，最后 page.ready。 | |
 | 接入诊断和控制 | 收集 diagnostic.*；按需暴露 inspectTree、page.show/hide 和关闭方法。 | |
@@ -414,7 +412,7 @@ SDK 的产物加载器用带打包器忽略提示的 `import(url)` 加载 templa
 :::
 
 :::callout{title="iOS 宿主已落地" tone="warn"}
-原生工程在 `ios/`：TinyKit Swift Package 提供 `TinyProgram` / `TinyProgramView`、UniFFI HostCore、JSCore service 和每页独立 render WKWebView，`TinyHost` 是只保留 Launcher/registry/smoke 的示例 App；前端标准包在 `hosts/ios`（`src/service` + `src/web`）。没有 host.html/iframe/JS fallback；render WKWebView 与 browser/devtool 一样走 pageframe WXML；全部 12 个 fixture 已在模拟器 smoke，并覆盖 native 导航/tab 切换。Launcher 最多保活最近 3 个小程序会话，返回列表只隐藏 session，打开第 4 个按 LRU 淘汰，内存警告释放后台会话。Canvas 2D 由 service 侧录制、native render 回放，`measureText` 走原生 CoreText；WebGL 和同步读回仍未接。细节见 `ios/README.md`。
+原生工程在 `ios/`：TinyKit Swift Package 提供 `TinyProgram` / `TinyProgramView`、UniFFI HostCore、JSCore service 和每页独立 render WKWebView，`TinyHost` 是只保留 Launcher/registry/smoke 的示例 App；前端标准包在 `hosts/ios`（`src/service` + `src/web`）。没有 host.html/iframe/JS fallback；render WKWebView 与 browser/devtool 复用同一套无模板节点镜像（不再加载 `templates.js`，消费 JSCore service 发来的 `nodeOps`）；全部 12 个 fixture 已在模拟器 smoke，并覆盖 native 导航/tab 切换。Launcher 最多保活最近 3 个小程序会话，返回列表只隐藏 session，打开第 4 个按 LRU 淘汰，内存警告释放后台会话。Canvas 2D 由 service 侧录制、native render 回放，`measureText` 走原生 CoreText；WebGL 和同步读回仍未接。细节见 `ios/README.md`。
 :::
 
 ## 当前宿主实现的已知问题 {#risks kicker="风险"}

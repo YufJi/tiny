@@ -4,7 +4,7 @@ title: '从编译器到宿主'
 highlight: '看清小程序引擎的每一层'
 eyebrow: 'Tiny 引擎内部 · Bridge v1'
 lede: >-
-  Tiny 是一个基于 glass-easel 的小程序引擎。它采用双侧树：service 线程运行小程序逻辑树，宿主 render 线程维护真实渲染树，两者通过 component flow、虚拟节点 patch 和 tree 事件同步。浏览器相关能力单独放在宿主包里，小程序内核不依赖 window、document 或 iframe。
+  Tiny 是一个基于 glass-easel 的小程序引擎。它采用双侧树（ADR-0035）：service 线程的 glass-easel 树是用户页面与组件 WXML 的唯一权威树，宿主 render 线程是无用户模板的渲染镜像与 DOM 宿主，两者通过组件壳定义、节点操作流（`nodeOps`）和 `tree.event` 同步。浏览器相关能力单独放在宿主包里，小程序内核不依赖 window、document 或 iframe。
 actions:
   - ['先看整体架构', '#/architecture', 'primary']
   - ['打开在线调试器', '#/debugger', 'ghost']
@@ -14,7 +14,7 @@ actions:
 stats:
   - ['2', '运行时树']
   - ['16', '工作区包']
-  - ['882', '单元测试']
+  - ['860', '单元测试']
   - ['97', '浏览器步骤']
 description: 'Tiny 是一个基于 glass-easel 的小程序引擎：编译 WXML/WXSS/TS，service 与 render 双线程运行，核心小程序内核不依赖宿主。'
 name: '概览'
@@ -38,7 +38,7 @@ order: 1
 :::
 
 :::callout{title="各层分工"}
-service 在逻辑树里执行模板、组件语义、observer、relations 和事件回调；render 在宿主渲染树里用同一份模板求值组件 shadow tree，创建真实内置组件、处理布局、样式和 DOM。iframe、MessagePort、DOM canvas、资源 URL 和调试器界面都属于宿主适配层。
+service 在权威的 glass-easel 树里执行用户页面/组件 WXML 模板、组件语义、observer、relations 和事件回调，并产出节点操作流（`nodeOps`）；render 线程不再加载或求值用户模板，只在宿主渲染树里镜像节点、创建真实内置组件、执行 WXS handler、处理布局、样式和 DOM。iframe、MessagePort、DOM canvas、资源 URL 和调试器界面都属于宿主适配层。
 :::
 
 ## 四类接口，连接编译、运行和调试 {kicker="接口约定"}
@@ -89,7 +89,7 @@ Bridge 定义消息信封、帧、调用与回复、事件批处理、超时和 
 :::
 
 :::card{tag="runtime" title="双线程如何协作"}
-页面栈、兼容全局、setData、observer、事件、组件语义、逻辑树、虚拟节点 diff 和 tree 协议。
+页面栈、兼容全局、setData、observer、事件、组件语义、service 权威树、增量 `nodeOps` 和 tree 协议。
 
 [进入运行时内核 →](#/runtime)
 :::
@@ -107,7 +107,7 @@ Bridge 定义消息信封、帧、调用与回复、事件批处理、超时和 
 :::
 
 :::card{tag="testing" title="靠真实小程序验证"}
-882 个单元测试、97 个浏览器步骤、十二个测试小程序，以及目前还没有覆盖的部分。
+860 个单元测试、97 个浏览器步骤、十二个测试小程序，以及目前还没有覆盖的部分。
 
 [进入测试与验收 →](#/testing)
 :::
@@ -133,30 +133,30 @@ Bridge 定义消息信封、帧、调用与回复、事件批处理、超时和 
 
 ## service 跑逻辑树，宿主跑渲染树 {kicker="运行时结构"}
 
-service 执行小程序逻辑并维护逻辑树，render 线程由宿主持有真实组件树；两棵树通过 `tree.flow` 首屏同步、`tree.patch` 增量更新、`tree.event` 回传事件，页面和组件状态始终在 service。
+service 是用户页面/组件 WXML 与业务状态的唯一权威树，render 线程由宿主持有无用户模板的真实组件树镜像；两棵树通过 `tree.flow` 首屏同步、`tree.patch` 增量 `nodeOps` 更新、`tree.event` 回传事件，页面和组件状态始终在 service。
 
 ::::split
 :::card{tag="service 线程" title="小程序逻辑和平台 API"}
 - App / Page / Component / Behavior 注册，按 manifest 顺序绑定路径
 - 页面栈、路由和 onLoad → onShow → onReady
-- glass-easel 逻辑树、逻辑树模板求值、virtual node diff
+- glass-easel 权威树、用户 WXML 模板求值、WXS 表达式求值，以及通过 backend ledger 产出初始/增量 `nodeOps`
 - Behaviors、observers、relations、selectComponent 等组件语义
-- 事件按组件 id / 元素 locator 回到逻辑树，用带类型的 dataset 分发
+- 事件按共享 service 节点 id 回到逻辑树，用带类型的 dataset 沿 glass-easel 树分发
 - 通过宿主 canvas 适配器使用 2D/WebGL 和 selector query
 :::
 
 :::card{tag="render 线程" tone="violet" title="宿主渲染树和 DOM"}
 - 每页一个 render root；Web 侧由 `createGlassRenderTree` 创建
-- 真实 `tiny-*` 内置组件、组件模板求值、slot、shadow root 和布局
-- 应用 flow 和 patch，按组件定义求值 shadow tree，不执行 app methods / observers / relations
-- 事件带上组件 id / 元素 locator、name、宿主归一化的 detail 和几何回传
+- 真实 `tiny-*` 内置组件、无模板组件壳、slot 投影、shadow root、样式和布局
+- 消费 `tree.flow` / `tree.patch` 的 `nodeOps`、组件壳定义与 `wxsModules`，不加载也不求值用户模板，不执行 app methods / observers / relations
+- 在 render 侧独立 `wxsRuntime` 上直接执行 WXS 事件 handler 与 `change:prop`；普通事件带共享节点 id / `targetId`、name、宿主归一化的 detail 和几何回传
 - 元素树导出、canvas 测量、DOM 查询和 IntersectionObserver
 - DOM 渲染树由 `@tiny/host-web` 提供，内置组件和基础 CSS 由 `@tiny/host-web-components` 提供
 :::
 ::::
 
 :::callout{title="两棵树各做各的事"}
-service 不创建真实 DOM，也不加载 Web 内置组件；render 不执行小程序方法、observer 或 relations。组件 id 由 service 分配，元素 id 由渲染侧本地分配，跨线程寻址用 locator。这样才能在 Web 和原生宿主之间复用同一套语义。
+service 不创建真实 DOM，也不加载 Web 内置组件；render 不加载用户模板，也不执行小程序方法、observer 或 relations。所有 service 可见节点（页根、组件、元素、文本）均使用共享 service 节点 id，既适配 WebView 通道镜像，也为未来原生 Skyline Composed 后端预留同一套 service 树。
 :::
 
 ## 同一套内核，可以换不同宿主 {kicker="宿主对比"}

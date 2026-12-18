@@ -2,9 +2,9 @@
 
 ## Status
 
-Accepted. Supersedes ADR-0018 (render pageframe ownership) and ADR-0020
-(render-local element identity), and replaces the final-tree-ownership clause
-of ADR-0010. Implementation is tracked in issue #65.
+Accepted and implemented (issue #65, PR #66). Supersedes ADR-0018 (render
+pageframe ownership) and ADR-0020 (render-local element identity), and replaces
+the final-tree-ownership clause of ADR-0010.
 
 ## Context
 

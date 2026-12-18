@@ -15,10 +15,10 @@
 - 自定义组件高级语义已补齐：`behaviors`、`observers`、`relations`、`externalClasses`、`styleIsolation`、`selectComponent`、`generics`（含页面级 `generic:x`）、`definitionFilter`、`pureDataPattern`、trait behaviors 均已落地，Component-as-page 也接入了同一套核心语义；3.17.5 的 9 个 `wx://` behavior 已全部注册（其中 4 个 proxy/translate 是占位 marker），Tiny 的 `style-filter` 标注为扩展；可观察语义放在渲染侧或框架里。剩余缺口主要是 chaining API、app.json 运行时字段和 11 个宿主导向 behavior。
 - 内置组件已完成宿主迁移、P0 视觉重写和 P1 内部结构收口：2.33.0 目标的 **39 个标签全部落地**（含 grid-view；20 个平台/开放能力组件按基线不做），采用 Flat DOM + scoped CSS 隔离公开宿主与私有内部实现；checkbox/radio/switch/slider/icon/image/picker/picker-view 的结构按 2.33.0 参考实现重写，其中 switch/checkbox/radio/slider 的主题色已按 3.17.5 模拟器对齐到 `#07c160`；input/textarea/button/form 完成 wrapper/分支/语义补强，scroll-view 接受 native 滚动近似；video/audio/web-view 是浏览器近似实现。
 - 仓库内置的微信官方 demo 子集（2023-02 基线，125 页）中，**121 页能启动（96.8%）**，116 页有可见文本；剩余 4 个失败页全部缺平台 API（音频/广告/后台预取），不再是编译或运行时语义问题；启动率仍是“能挂载”，不是“功能对齐”。
-- 双侧树已切到 render-owned pageframe：页面和组件 WXML 由 pageframe 执行，service 逻辑树从同一份模板实例化组件、维护 data/observer/relations；只有组件和页面根共享 id，元素由渲染侧分配本地 id（不跨线程）：事件带 render 侧解析好的 target/currentTarget，查询/动画用组件 scope + selector。首屏 flow 默认是 `define` + `ready` + 身份列表（`mount-only` 才带 `tree`），更新只发 `setData` 原始 patch、组件 data 和 `componentFlowDelta`（按 owner 的 `add`/`remove`/`order`），元素树不再跨桥；2000 行页面的单行更新 payload 为首屏的 0.02%，建一个组件为 0.06%。微信 3.17.5 对拍已覆盖 16 个检查点（property 批量更新、嵌套 slot、`wx:if`、keyed reorder/`moved`、lifecycle、relation 顺序等），R1/R2 收尾后重跑仍为 1:1（0 difference）。
+- 双侧树已按 ADR-0035 切到 service-owned WXML 树（对齐真实微信 3.17.5 WebView + glass-easel）：service glass-easel 是用户页面与组件 WXML 的唯一权威树，render 线程不再加载或求值用户 `templates.js`，仅作为无模板节点镜像承载内置组件、slot 投影、样式、DOM 与独立 WXS handler runtime；所有 service 可见节点使用共享 service id。首屏 `tree.flow` 发无模板组件壳 `define`、`ready`、初始 `nodeOps`、样式和 `wxsModules`；后续 `tree.patch` 仅发增量 `nodeOps`、懒分包新 `definitions` 与 `componentData`（2000 行页面的单行 `setText` 与 `wx:if` 新建组件均 < 首屏的 1%）。真实微信 3.17.5 glass-easel（`glassEaselWebview: true` + `setting.useGlassEaselForWxml: true`）16 个检查点默认路径对拍为 1:1（0 difference）。
 - 路由补齐 `redirectTo` / `reLaunch`，页面生命周期补齐下拉刷新、分享和 `onSaveExitState`，应用生命周期补齐 `onError` / `onPageNotFound` / `onUnhandledRejection` / `onThemeChange`。
 - 普通业务小程序最依赖的 `wx.login`、`wx.requestPayment`、媒体/文件/定位等平台 API 仍未实现；内置导航栏/tabBar 已在 devtool 宿主落地并接入 `switchTab`，自定义 tabBar 改为独立页级 `tabFrame` root（`getTabBar()` / `getTabBar(callback)`），分享面板和 `showShareMenu`/`hideShareMenu` 已接。
-- 一句话：**组件语义、路由、双树 pageframe 和页面 chrome 已经基本补齐；平台 API、原生组件和跨会话冷启动恢复仍是决定“能否替换微信运行时”的主要短板。**
+- 一句话：**组件语义、路由、service-owned 双侧树和页面 chrome 已经基本补齐；平台 API、原生组件和跨会话冷启动恢复仍是决定“能否替换微信运行时”的主要短板。**
 
 仓库自己的 [Status 页](./site/status.md) 也给出了相同定性判断（“能跑真实示例，还不是完整微信兼容”），本文把它量化，并保留可复测的口径。
 
@@ -89,14 +89,14 @@ WebView renderer 和 glass-easel component framework 为准。
 | 维度 | 权重 | 完成度 | 加权 | 关键依据 |
 | --- | ---: | ---: | ---: | --- |
 | 编译/构建 | 10% | 99% | 9.90 | WXML/WXSS/WXS 完整；共享 WXS runtime 与 AST transform 已接；app.wxss 规则可作用到页面与内置宿主；package.json → `miniprogram_npm` 的 npm 构建（含 `miniprogram` 字段、传递依赖、预构建树优先）已接；`project.config.json` 支持 `miniprogramRoot`、`compileType` 校验和 `packOptions.ignore`；app.json 校验并用 manifest 携带 `subPackages` 元数据；分包按需拆成 `service.<pkg>.js`，entry 之间用 esbuild code splitting 共享 `chunks/`（跨包模块单实例）；可选 TS 语义检查（tsconfig 自动启用）；`preloadRule`（含 network）归一化进 manifest，`componentPlaceholder` 校验并落 manifest；`theme.json`/`themeLocation` 读取校验、`@变量` 按 light/dark 解析、WXSS `var(--x)` 注入；仍无增量构建 |
-| 框架运行时 | 18% | 99% | 17.82 | 14/14 页面生命周期、7/7 应用生命周期、5/5 路由；render-owned pageframe、service-owned component identity、元素 render-local identity、页面级 `generic:x`、9 个 3.17.5 `wx://` behavior + `style-filter` 扩展；trait behaviors、`Behavior.trait()`、`implement()`、trait relation target、`hasBehavior`/`traitBehavior` 已接；`mut-bind` 与嵌套 `event.target`（含组件 shadow）已对齐；`this.animate`/`clearAnimate`、`wx.createIntersectionObserver`、事件合成层与 `target/currentTarget` 几何落地；`pageLifetimes.resize` 与页面 `onResize` 同步下发；分包按需加载（启动/导航前 ensure + 组件定义增量刷新）与 `preloadRule` 预取（`wifi` 需宿主网络事实）；tab 页缓存、group/label/touchtrack/scroller 基础保持；`componentPlaceholder` + glass-easel 占位替换完成异步组件 chunk（主包页面先渲染占位，分包到达后自动替换）；独立分包入口跳过主包 App 且不加载主包 `app.wxss`；chaining API 仍未接 |
+| 框架运行时 | 18% | 99% | 17.82 | 14/14 页面生命周期、7/7 应用生命周期、5/5 路由；service-owned WXML 权威树与增量 `nodeOps` 镜像（ADR-0035）、共享 service 节点 id、按页 Shadow/Composed 后端选择缝、页面级 `generic:x`、9 个 3.17.5 `wx://` behavior + `style-filter` 扩展；trait behaviors、`Behavior.trait()`、`implement()`、trait relation target、`hasBehavior`/`traitBehavior` 已接；`mut-bind` 与嵌套 `event.target`（含组件 shadow）已对齐；`this.animate`/`clearAnimate`、`wx.createIntersectionObserver`、事件合成层与 `target/currentTarget` 几何落地；`pageLifetimes.resize` 与页面 `onResize` 同步下发；分包按需加载（启动/导航前 ensure + 组件定义增量刷新）与 `preloadRule` 预取（`wifi` 需宿主网络事实）；tab 页缓存、group/label/touchtrack/scroller 基础保持；`componentPlaceholder` + glass-easel 占位替换完成异步组件 chunk（主包页面先渲染占位，分包到达后自动替换）；独立分包入口跳过主包 App 且不加载主包 `app.wxss`；chaining API 仍未接 |
 | 内置组件 | 17% | 66% | 11.22 | 39/60 标签（2.33.0 目标的 39 个标签全部落地，20 个平台/开放能力组件按基线不做）；P0 视觉完成，P1 内部结构大幅收口；button 默认值与样式、scroll-view refresher/retry、input 原生宿主和键盘配件对齐；事件合成层与 scroll-view 横向/enable-flex 修复落地；`navigator` 走 host action；canvas 2D/WebGL 已接；已统计属性 120/146、事件 44/46 |
 | wx API | 20% | 14.5% | 2.91 | 73/502；request/async storage/modal/loading/网络/剪贴板/主题/profile/tabBar/switchTab/redirectTo/reLaunch/下拉刷新/IntersectionObserver（含 `wx.createIntersectionObserver`）等已接或桩 |
 | 页面形态 | 12% | 58% | 6.96 | devtool 宿主已实现导航栏/tabBar/页面滚动/触底/tab 页缓存，导航栏运行时标题/颜色/loading 已接，分享面板、`showShareMenu`/`hideShareMenu`、navigateTo/navigateBack 转场、下拉刷新指示器均已接；devtool Reload 保存并恢复页面栈、data、`savedExitState`/`exitState`，普通刷新合并最新快照；`tabBar.custom` 使用独立页级 `tabFrame` root 并支持 `getTabBar()` / `getTabBar(callback)`；iOS 宿主补上原生导航栏/tabBar、push/pop 动画和左边缘返回；cold-start 退出状态落盘、原生组件仍缺 |
 | 样式/渲染 | 8% | 76% | 6.08 | WXSS/rpx/作用域强；app.wxss tag/class 规则作用到页面与共享组件；canvas 2D/WebGL/RAF 已接，导出 API 仍缺 |
 | 宿主/平台 | 8% | 25% | 2.00 | 浏览器 + iOS 原生宿主（JavaScriptCore service + WKWebView render），iOS 已接原生导航栏/tabBar、3 会话 LRU、input/textarea 原生宿主和键盘配件、host events；仍无原生网络/登录/支付/分享 |
 | 开发工具 | 4% | 55% | 2.20 | 抽离可复用的 host-driven simulator；应用列表/3 应用保活、每页 render 帧、生命周期时间线、宿主导航/tabBar、旋转与键盘高度事件、页面栈/data/exitState 恢复；仍不是完整微信开发者工具 |
-| 质量/验证 | 3% | 68% | 2.04 | 583 单测 + 80 步浏览器验收 + 125 页探针（121 启动 / 116 可见文本）+ iOS 9 fixture 模拟器 smoke + 真机签名构建/安装；覆盖 npm 构建、project.config/app.json 校验、TS 诊断、fixture 平台约束、页面栈/data/exitState 恢复、微信 pageframe 十六检查点 1:1 trace；仍无性能/安全测试 |
+| 质量/验证 | 3% | 68% | 2.04 | 860 单测 + 97 步浏览器验收 + 125 页探针（121 启动 / 116 可见文本）+ iOS 12 fixture 模拟器 smoke + TinyKit SwiftPM 测试 + 真机签名构建/安装；覆盖 npm 构建、project.config/app.json 校验、TS 诊断、fixture 平台约束、页面栈/data/exitState 恢复、真实微信 3.17.5 glass-easel 十六检查点 1:1 trace；仍无性能/安全测试 |
 | **合计** | **100%** | — | **61.13%** | |
 
 ### 条目覆盖率速览
@@ -277,7 +277,7 @@ WebView renderer 和 glass-easel component framework 为准。
 | `subPackages` / `subpackages` | ✅ 编译、可直接启动；manifest 携带 `root`/`pages`/`independent`/`service` 元数据；按需加载与 `preloadRule` 预取已接（启动/导航前加载分包 chunk；`wifi` 规则需宿主提供 `preloadNetwork` 事实）；独立分包入口可跳过主包 App 独立启动（`getApp()` 为 null），不继承主包全局组件和主包 `app.wxss`；iOS 使用单个 eager `service.all.js` 保持模块单实例；预下载策略未接 |
 | `usingComponents` | ✅ |
 | `window` | ⚠️ 只透传到 manifest，运行时不消费 |
-| `tabBar` | ✅ 内置 tabBar 配置、颜色/位置/徽标/红点/显隐、`switchTab`；`custom: true` 发现 `custom-tab-bar/index`，由 service 挂载为独立页级 `tabFrame` pageframe root，支持 `getTabBar()` / `getTabBar(callback)` |
+| `tabBar` | ✅ 内置 tabBar 配置、颜色/位置/徽标/红点/显隐、`switchTab`；`custom: true` 发现 `custom-tab-bar/index`，由 service 通过 `tabFrame` 元数据与同一 `nodeOps` 流挂载为独立页级无模板 tabBar 根，支持 `getTabBar()` / `getTabBar(callback)` |
 | `themeLocation` / `darkmode` | ✅ 编译期读取 `theme.json`、校验 light/dark、解析配置里的 `@变量`（light 写入 `effective`，dark 写入 `darkEffective`），并把变量注入 WXSS `:root`（暗色用 `prefers-color-scheme`）；devtool 导航栏按系统主题读取 `darkEffective` |
 | `style` / `lazyCodeLoading` / `permission` / `sitemapLocation` / `workers` / `plugins` | ❌（`lazyCodeLoading` 仅校验） |
 | `renderer` / `rendererOptions` / `resizable` / `requiredPrivateInfos` | ⚠️ 只实现 WebView；页面/组件声明其他 renderer 时保留配置并输出 `PAGE_RENDERER_UNSUPPORTED` warning，不模拟 Skyline |
@@ -369,7 +369,7 @@ Shadow DOM：
 - **80 个浏览器步骤**全部通过；P0 覆盖组件语义/样式隔离/button/relations/selectComponent、真实滚动触发的 onPageScroll，WeChat demo 覆盖 swiper autoplay 开关、radio 点击与 WeUI 勾选结构、navigator 点击跳转、WXS 拖拽，devtool 覆盖列表/保活/LRU/tabBar/页面栈上限/每页 render 帧，canvas 覆盖 2D/WebGL/legacy/ECharts
 - 2026-11-11 用微信 3.17.5 自动化 fixture 对照 WXS scope：页面模板按页隔离；同页两个组件实例共用同一模块实例，B 页和 A 页重入各自新建模块实例。`wcc` 生成码的 `f_ = __WXML_GLOBAL__.modules` 与 `nv_require` 缓存给出同一结论；Tiny 的 service 页级 runtime、render 每页 runtime 和事件状态回放都按这一边界实现
 - 同一对照组里，微信 WXS 事件 handler 把模块变量从 `peek:0` 增到 `peek:1` 后，页面表达式在同一页重渲染时读到 `peek:1`；Tiny 的 render pageframe handler 只执行一次，pageframe 重渲染读取同一模块实例。跨树 `tree.wxsHandler` 回放已移除；service 逻辑模板快照不参与最终渲染，保留独立表达式 runtime 与微信 service 的 compiled template 结构一致
-- 2026-12-18 correction: those WXS scope observations were taken while the fixture was still running exparser (missing `glassEaselWebview`). With the real glass-easel runtime, service-side WXS module state is shared across pages and component instances, while WXS handlers run in a separate render-side runtime (their counters are not visible to page template expressions). The service-owned path now implements this; the legacy pageframe path retains the old per-page behavior
+- 2026-12-18 更正：以上 2026-11-11 的 WXS scope 观察采自未启用 `glassEaselWebview` 时的 exparser 运行时。在真实开启 `glassEaselWebview: true` + `setting.useGlassEaselForWxml: true` 的微信 3.17.5 glass-easel 运行时下，service 侧模板表达式 WXS 模块状态跨页与跨组件实例线程共享，而 WXS 事件 handler 运行在独立的 render 侧运行时（其计数不可见于页面模板表达式）。ADR-0035 切流后，Tiny 默认路径已按该语义实现并与微信 3.17.5 16 checkpoints 1:1，旧 pageframe 路径已移除。
 - 门禁覆盖的 5 段流程无 console/page error（125 页探针的 pageerror 见 5.2）
 
 这说明现有能力是**真实可运行**的，不是纸面设计。
@@ -429,7 +429,7 @@ getMenuButtonBoundingClientRect / getPerformance
 | 功能对齐 | 页面上的功能是否按微信语义工作？ | ~61.1% |
 | 生产可替换 | 普通业务小程序能否直接上线？ | < 20% |
 
-启动率高，是因为引擎“尽量不崩”；功能对齐仍只有约 61.1%，是因为平台 API、原生组件和剩余组件属性/事件仍有大量缺口；组件语义、路由、双树 pageframe 和页面 chrome 补齐只把框架与页面维度的短板抬了一部分。
+启动率高，是因为引擎“尽量不崩”；功能对齐仍只有约 61.1%，是因为平台 API、原生组件和剩余组件属性/事件仍有大量缺口；组件语义、路由、service-owned 双侧树和页面 chrome 补齐只把框架与页面维度的短板抬了一部分。
 
 ---
 
@@ -463,7 +463,7 @@ getMenuButtonBoundingClientRect / getPerformance
 - 后端模式预留：`LogicTreeAdapterOptions.selectBackend` 支持按页选择后端上下文（WebView 默认 Shadow 通道 `mode = 1`，预留未来 Skyline 的 `BackendMode.Composed` `mode = 2` 原生后端）
 - devtool 为每页创建独立 render 帧；service / render 不直接通信，由 host + MessageChannel 转发
 - 握手、超时、批处理、JSON-safe 校验
-- 结构化诊断：compile / transport / service / render / host；新增 `TREE_COMPONENT_DESYNC`、`UNSUPPORTED_COMPONENT_GENERIC`
+- 结构化诊断：compile / transport / service / render / host
 - 跨线程只走版本化消息，不直接读 iframe 全局
 
 ### 6.4 框架基本功
@@ -552,7 +552,7 @@ getMenuButtonBoundingClientRect / getPerformance
 | **P1：组件与页面语义** | chaining；补全常用组件属性事件；canvas 2D/交互；animation 多 step；预下载策略 | **~65–70%** |
 | **P2：平台能力与生产化** | 原生宿主、网络桥、登录/支付/分享、媒体/地图/视频、文件系统、Worker；性能/视觉/安全基线 | **~80%+** |
 
-**最短路径**：组件语义、路由、生命周期、双树 pageframe 和页面 chrome 已补齐；下一步优先补真实平台 API、原生组件和跨会话冷启动恢复。浏览器 devtool 与 iOS 已复用同一套页面 chrome 语义，继续打磨编译器的收益已经很小。
+**最短路径**：组件语义、路由、生命周期、service-owned 双侧树和页面 chrome 已补齐；下一步优先补真实平台 API、原生组件和跨会话冷启动恢复。浏览器 devtool 与 iOS 已复用同一套页面 chrome 语义，继续打磨编译器的收益已经很小。
 
 ---
 

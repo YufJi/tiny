@@ -13,7 +13,7 @@
 ## 一份代码，多端渲染
 
 同一个 `tests/apps/wechat-demo` 编译产物，既可以在 Web Devtool 中运行，也可以由 iOS
-原生宿主加载。service 逻辑与 render 模板不变，差异只在宿主注入的线程、iframe/WKWebView、
+原生宿主加载。service 权威树与无模板 render 镜像不变，差异只在宿主注入的线程、iframe/WKWebView、
 Canvas 和系统 API。
 
 <table>
@@ -50,9 +50,9 @@ Canvas 和系统 API。
   ==========================+==================================================
                             ▼
   packages/runtime（纯内核，无宿主全局）
-  ├─ service 线程：App / Page / Component + glass-easel 逻辑树
-  ├─ tree 协议：component flow / virtual node patch / tree event
-  └─ render 线程：TreeRenderer 契约，渲染实现由宿主注入
+  ├─ service 线程：App / Page / Component + 权威 glass-easel 树（WXML 求值 + nodeOps）
+  ├─ tree 协议：组件壳定义 / 初始与增量 nodeOps / tree.event
+  └─ render 线程：无模板 TreeRenderer 契约，节点镜像与内置组件由宿主注入
                             │ 只依赖
                             ▼
   @tiny/manifest / @tiny/bridge / @tiny/wxs-runtime / glass-easel

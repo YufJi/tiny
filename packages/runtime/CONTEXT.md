@@ -17,7 +17,7 @@ service/boot ──► service/app + service/page + service/render-bridge
 | Layer | Paths | Owns | Must not depend on |
 | --- | --- | --- | --- |
 | Shared primitives | `shared/` | data patching, assets, events, diagnostics, template types, pure path resolution | every higher layer |
-| Tree protocol | `tree-protocol/` | host-neutral nodes, patches, flow, diff, locator, animation and control constants | runtime implementations |
+| Tree protocol | `tree-protocol/` | host-neutral `NodeOperation`s, component shell payloads, events, animation and control constants | runtime implementations |
 | Component domain | `component/` | definitions, properties, observers, relations, behaviors, generics and traits | `service/`, `render/`, `tree-protocol/` |
 | Service page | `service/page/` | page registry/instance/stack, navigation, routing, page lifecycle and state snapshots | `service/logic-tree/`, `tree-protocol/`, `service/render-bridge/` except `port.ts` |
 | Service app | `service/app/` | App lifecycle helpers, tabBar, preload and lazy subpackages | `service/logic-tree/`, `service/render-bridge/`, `service/boot.ts` |
@@ -25,7 +25,7 @@ service/boot ──► service/app + service/page + service/render-bridge
 | Service logic tree | `service/logic-tree/` | glass-easel `ComponentSpace`, recording backend, logic selector query, event dispatch | `service/page/`, `service/render-bridge/`, `service/boot.ts`, `render/` |
 | Service render bridge | `service/render-bridge/` | logic-tree lifecycle, component schemas/definition payloads, flow/patch projection, update scheduling, WXS, inbound events and render RPCs | `service/page/`, `service/app/`, `service/api/`, `service/boot.ts`, `render/` |
 | Service boot | `service/boot.ts` | assembly only: registry, page stack, render bridge, globals and controls | `render/` |
-| Render thread | `render/` | render-thread entry and pageframe `TreeRenderer` contract | `service/`, `component/` |
+| Render thread | `render/` | render-thread entry and template-less `TreeRenderer` contract | `service/`, `component/` |
 
 `ServicePageStack` talks to the render side only through `ServiceRenderPort`
 from `service/render-bridge/port.ts` (implemented by `ServiceRenderBridge`).
@@ -66,11 +66,12 @@ property installation.
   entries and the protocol between them; browsers and native containers are
   supplied by hosts.
 - **Service logic tree**: glass-easel `ComponentSpace` plus the Tiny recording
-  backend running in the service thread. It owns App/Page/Component data,
-  properties, observers, relations, lifetimes, template evaluation, and event
-  dispatch. Its template instantiation builds the logical component tree and
-  `RenderNode` snapshots; the render pageframe remains the final page/component
-  WXML execution owner.
+  backend (`LogicBackendContext` + `NodeOperationLedger`) running in the service
+  thread. Per ADR-0035, it is the single authoritative owner of App/Page/Component
+  data, properties, observers, relations, lifetimes, user WXML template evaluation,
+  WXS expression evaluation, and event dispatch, emitting initial and incremental
+  `NodeOperation` streams to the host render mirror (with per-page `selectBackend`
+  supporting Shadow mode for WebView and Composed mode for a future Skyline host).
 - **Trait behavior**: a service-only `Behavior.trait()` identity implemented
   through `implement()` on a behavior/component. Glass-easel owns the
   `TraitBehavior`/`TraitGroup`; Tiny maps the token at definition registration

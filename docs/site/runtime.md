@@ -3,7 +3,7 @@ title: 'service 跑逻辑树，'
 highlight: '宿主跑渲染树'
 eyebrow: '运行时'
 lede: >-
-  packages/runtime 是 Tiny 的小程序内核，不引用 window、document 或 iframe。service 线程用 glass-easel 维护逻辑树，负责 App/Page/Component、页面栈、setData、observer、relations；render pageframe 执行页面和组件 WXML，宿主持有真实渲染树、内置组件、样式、布局和 DOM。两棵树通过 tree.flow、tree.patch 和 tree.event 同步。
+  packages/runtime 是 Tiny 的小程序内核，不引用 window、document 或 iframe。按 ADR-0035，service 线程用 glass-easel 维护权威树，负责 App/Page/Component、用户 WXML 求值、页面栈、setData、observer、relations 并通过 backend ledger 产出节点操作流（`nodeOps`）；render 线程不再加载用户模板，只镜像节点并承载内置组件、WXS handler、样式、布局和 DOM。两棵树通过 `tree.flow`、`tree.patch` 和 `tree.event` 同步。
 stats:
   - ['2', '运行时树']
   - ['39', '内置组件']
@@ -11,9 +11,9 @@ stats:
   - ['5', '组件生命周期']
 pills:
   - ['双侧树', 'good']
-  - ['逻辑树在 service', 'good']
-  - ['渲染树在 host', 'good']
-  - ['pageframe 执行 WXML', 'good']
+  - ['service 拥有 WXML 树', 'good']
+  - ['render 无用户模板镜像', 'good']
+  - ['nodeOps 增量同步', 'good']
 description: '小程序内核：service 逻辑树与宿主渲染树的分工、tree 协议、setData、组件语义、样式、查询和 canvas。'
 name: '运行时'
 pageTitle: '小程序内核与运行时 · Tiny'
@@ -22,37 +22,35 @@ order: 4
 
 ## 两棵树，各管各的 {#overview kicker="总览"}
 
-service 执行小程序逻辑并维护 glass-easel 逻辑树；render pageframe 执行页面和组件 WXML，宿主持有真实组件树和 DOM。service 从同一份编译模板构造逻辑组件实例，供 observer、relations、查询和身份索引使用；pageframe 的求值才是最终渲染结果。两棵树不共享内存，靠组件/页根的共享 id、component flow 和页面数据补丁对齐；事件目标由 render 侧解析，元素身份不跨线程。
+按 ADR-0035（对齐微信 3.17.5 WebView + glass-easel），service 线程的 glass-easel 树是用户页面与组件 WXML 的唯一权威树；render 线程不再加载或求值用户模板，只作为宿主侧的节点镜像承载内置组件、无模板组件壳、slot 投影、样式、布局、手势和独立 WXS handler runtime。两棵树不共享内存，所有 service 可见节点统一使用共享 service 节点 id，通过 `tree.flow` / `tree.patch` 传输的 `nodeOps` 增量同步。
 
 ```text
 service thread                              render thread (one root per page)
 +-------------------------------+           +-------------------------------+
 | App / Page / Component        |           | host TreeRenderer             |
-| glass-easel logic ComponentSpace |  tree  | real built-in components      |
-| logic template -> RenderNode  | <------> | WXML eval + render tree       |
-| data / observers / relations  |  flow    | DOM / layout / styles         |
-| component ids                 |  patch   | no app methods                |
+| glass-easel authoritative     |   tree    | template-less component shells|
+| WXML eval -> NodeOperation    | <-------> | real built-in components      |
+| data / observers / relations  | flow/patch| DOM / layout / styles         |
+| shared node ids (Shadow/Comp) |   event   | WXS handlers / no user tmpl   |
 +-------------------------------+           +-------------------------------+
 ```
 
 ::::split
-:::card{tag="service" title="逻辑树和业务状态"}
-glass-easel ComponentSpace 在 service 中运行，自定义组件是完整实例，拥有 data、properties、observers、relations、lifetimes、事件回调、带类型的 dataset 和组件共享 id。service 从编译模板实例化逻辑树，并输出 `RenderNode` 快照供组件身份、索引和查询使用；最终页面 WXML 由 render pageframe 执行。
+:::card{tag="service" title="权威树和业务状态"}
+glass-easel ComponentSpace 在 service 中运行，页面与自定义组件都是完整实例，拥有 data、properties、observers、relations、lifetimes、用户 WXML 求值、WXS 表达式求值、带类型的 dataset 和共享节点 id。`LogicBackendContext` + `NodeOperationLedger` 按页记录节点操作流（WebView 默认 Shadow 模式 `mode = 1`，`selectBackend` 钩子已预留未来 Skyline 的 Composed 模式 `mode = 2`）。
 :::
 
-:::card{tag="render" tone="violet" title="真实组件和 DOM"}
-每个页面有一个 render root。宿主的 `TreeRenderer` 和 pageframe 执行页面与组件 WXML，创建真实内置组件、自定义组件容器、slot、shadow root、样式和布局。render 不执行 app methods、observer 或 relations；元素只持有渲染侧本地 id。
+:::card{tag="render" tone="violet" title="无模板镜像、内置组件和 DOM"}
+每个页面有一个 render root。宿主的 `TreeRenderer` 根据 `nodeOps` 镜像页面节点，创建真实 `tiny-*` 内置组件、无模板组件壳、slot 投影、shadow root、样式和布局，并在独立 `wxsRuntime` 上直接执行 WXS 事件 handler 与 `change:prop`。render 不加载用户 `templates.js`，不执行 app methods、observer 或 relations。
 :::
 ::::
 
-:::callout{title="只有组件共享 id，元素身份留在 render"}
-service 给组件（和页面根）分配稳定 id，render 按这个 id 维护组件实例；元素由渲染侧分配本地 stable id，一生不变、不跨线程。事件带 render 侧解析好的 `target`（id/dataset/几何），查询和动画用组件 scope + selector 寻址。
-
-当前页面由 render pageframe 从 `templates.js` 挂载；首屏 component flow 携带 `define`、`ready`、`componentFlow` 和 `componentOwners`（按 owner 的实例列表），默认不再携带逻辑身份快照 `tree`（`mount-only` 模式可回滚）。之后的更新只带数据与 `componentFlowDelta`（按 owner 的 `add`/`remove`/`order`）；宿主组件 shadow tree 内的子组件身份变化由增量同步，禁止 render 按 DOM 顺序猜身份。custom tabBar 额外携带独立 `tabFrame`，由一个独立 pageframe root 挂载，后续 data/身份变化也走 `tabFrame`。页面 DOM 的文本、属性、结构和重排由 pageframe 自己 diff。
+:::callout{title="统一共享 service 节点 id，增量同步 nodeOps"}
+所有 service 可见节点（页根、自定义组件、内置元素、文本、virtual/fragment）均由 service 分配稳定的共享节点 id。首屏 `tree.flow` 发送无模板组件壳 `define`、`ready`、初始 `nodeOps`、样式、`wxsModules` 与可选 `tabFrame` 根元数据；后续 `tree.patch` 只发送增量 `nodeOps`（文本、属性、样式、class、`setClassAlias`、`addWxsBinding`/`removeWxsBinding`、子列表与 slot 增量更新）、懒分包新 `definitions` 和用于 WXS `change:prop`/诊断的 `componentData`。custom tabBar 直接复用同一 `nodeOps` 流挂载与增量更新，不再依赖 render 侧模板求值。
 :::
 
 :::callout{title="每页树状态已收口，组件空间仍共享"}
-service 为每个 pageId 维护页级树状态：页面根、可选独立 tab 组件根、组件实例表、最近一次 render snapshot、component data 基线、relations、页面 router 和页内组件实例计数。页级状态随页面卸载销毁；每页还按 `usingComponents`（含 generic 默认组件）维护可见 schema 闭包，首屏 flow 只发送该页可见的 `define`。`ComponentSpace`、底层组件 definition 和样式 scope 仍是应用级共享，避免为每个页面复制一套 glass-easel realm。
+service 为每个 pageId 维护页级树状态：页面根、可选独立 tab 组件根、组件实例表、`NodeOperationLedger` 节点操作账本、component data 基线、relations、页面 router、后端上下文（WebView Shadow / 预留 Skyline Composed）和页内组件实例计数。页级状态随页面卸载销毁；每页按 `usingComponents`（含 generic 默认组件）维护可见 schema 闭包，首屏 flow 只发送该页可见的 `define`。`ComponentSpace`、底层组件 definition 和样式 scope 仍是应用级共享，避免为每个页面复制一套 glass-easel realm。
 :::
 
 ## service 线程：逻辑树和页面栈 {#service kicker="service 线程"}
@@ -66,7 +64,7 @@ service 是“小程序应用”真正运行的地方，由 bootServiceThread �
 | 注册 App | service.js 被导入时执行 App(...)，registerApp 会立即调用 onLaunch 和 onShow。此时页面还没有创建。 | registerApp(options) |
 | 整理 Page 和 Component 定义 | Page() 按顺序绑定到 manifest 里的页面路径；Component() 执行 normalizeComponentDefinition，合并 behaviors、observers、relations、options 和 externalClasses。 | registerComponent(options) |
 | bootstrap 创建逻辑树 | 等待 loadArtifacts，加载 templates 和 styles，构建组件 schema，创建 LogicTreeAdapter，挂载首屏逻辑树并触发 onLoad/onShow。 | control('runtime', 'bootstrap') |
-| render 就绪后同步首屏 | host core 在页面完成后发 `tree.ready`，service 重发 `tree.flow`（让晚注册的组件定义生效）；pageframe 挂载并完成首帧后发 `tree.pageReady`，service 才 flush 组件 `ready`。 | sendEvent('tree', 'pageReady', { pageId }) |
+| render 就绪后同步首屏 | host core 在页面完成后发 `tree.ready`，service 重发 `tree.flow`（让晚注册的组件定义生效）；render 挂载并完成首帧后发 `tree.pageReady`，service 才按 host → shadow → light 顺序 flush 组件 `ready`。 | sendEvent('tree', 'pageReady', { pageId }) |
 :::
 
 | 页面操作 | service 逻辑树 | render 渲染树 |
@@ -164,18 +162,17 @@ glass-easel 尚未公开 host/style scope 属性配置，因此 `TINY_ENGINE_NAM
 切换 API 或指令 namespace 不会改变 DOM、CSS scope 或内部 behavior。要支持第三方微信库时只增加 `api.aliases: ["wx"]`。当前唯一例外是 glass-easel 尚未配置化的 host/style scope 属性名。
 :::
 
-## setData 走逻辑树，更新走 patch {#data kicker="数据同步" nav="setData 与 patch"}
+## setData 走权威树，更新走增量 nodeOps {#data kicker="数据同步" nav="setData 与 nodeOps"}
 
-页面和组件的 setData 只改 service 的逻辑树。模板重新求值后，service 把旧虚拟树和新虚拟树做 diff，再把 patch 发给渲染树。
+页面和组件的 setData 只改 service 的权威树。glass-easel 重新求值模板时直接向 `LogicBackendContext` 发出细粒度后端操作，`NodeOperationLedger` 按页归集后随 `tree.patch` 发送增量 `nodeOps`。
 
 :::sequence
 | title | detail | code |
 | --- | --- | --- |
 | 写入逻辑树 | 页面或组件调用 setData 时，先做 cloneJsonSafe，再按 a.b、list[0] 这样的路径写入 service 的 data。 | cloneJsonSafe(patch) · applyDataPatch(data, patch) |
 | 执行 observer | service 侧的 observers 和 property observer 按变更路径匹配执行；property observer 会收到旧值。 | runObservers(instance, observers, changedPaths, oldData) |
-| 重新求值模板 | 逻辑树里的 glass-easel 重新计算模板，得到新的虚拟 RenderNode。 | logicTree.updateRenderTree(pageId) |
-| diff 出 patch | 旧快照和新快照按 text、replace、props、insert、remove、reorder 做 diff，同一个 microtask 内的更新会合批。 | diffRenderTree(previous, next) |
-| 渲染树应用 patch | 宿主 TreeRenderer 把 patch 应用到真实组件和 DOM；带 completion 的批次同时携带 ack token，渲染树应用后回 `tree.ack`。 | tree.patch · tree.ack |
+| 重新求值模板并录制 nodeOps | 逻辑树里的 glass-easel 更新视图节点，backend 实时向 `NodeOperationLedger` 录制增量 `NodeOperation`（如单条 `setText` / `setAttribute` / 列表重排 / slot 增删），同一 microtask 内按页合批。 | nodeOperationLedger.take(pageId) |
+| 渲染树就地应用 nodeOps | 宿主 `TreeRenderer.applyNodeOperations` 更新本地 `NodeOperationMirror`，仅把本批实际触碰的属性/文本/样式/绑定/子列表变化就地应用到真实组件与 DOM（保护内置组件如 `radio`/`input` 的本地交互态）；带 completion 的批次同时携带 ack token，渲染完成后回 `tree.ack`。 | tree.patch · tree.ack |
 | 数据拷贝 | 页面/组件的初始 data 与每次 `setData` 都走 WeChat `dataDeepCopy: "simple"` 语义：递归拷贝普通对象/数组、检测循环、克隆 Date、保留函数；调用方之后改对象不再影响视图。 | cloneDataValue(value) |
 | 分组更新 | `this.groupSetData(callback)` 以页面/组件为 `this` 执行回调；回调内同步 setData 共享一次 microtask 批量更新。 | groupSetData(callback) |
 | 执行完成回调 | `setData(patch, cb)` 的 `cb` 不在数据写入时执行：batch 在 renderer 的 render pass 完成后才回 `tree.ack`，回调再按调用顺序执行；回调异常走 `SET_DATA_CALLBACK_ERROR` 诊断。 | completeAfterRender(pageId, cb) |
@@ -212,7 +209,7 @@ render 发现 DOM 事件后把所属组件 id、render 侧解析的 target/curre
 :::
 
 :::card{title="completion 等 render 确认"}
-`setData(patch, cb)` 的 data 写入是同步的，且写入的是 patch 的**拷贝**（`cloneDataValue`）：调用方之后修改传入对象不会影响 `this.data`，Date 保留原型、函数保留引用；`cb` 要等对应批次在渲染树应用、且 renderer 的 render pass 完成后才执行。同一 microtask 内的多次 setData 合批、按调用顺序回调；回调里再 setData 会进入下一批。没有可渲染变化时，回调在本次 flush 末尾执行。首挂载组件的 `ready` 也走同一套等待：`onLoad`/`onShow` 先跑，pageframe 挂载并完成首帧后发 `tree.pageReady`，service 再 flush ready，因此 `ready` 里能测量到布局。
+`setData(patch, cb)` 的 data 写入是同步的，且写入的是 patch 的**拷贝**（`cloneDataValue`）：调用方之后修改传入对象不会影响 `this.data`，Date 保留原型、函数保留引用；`cb` 要等对应批次在渲染树应用、且 renderer 的 render pass 完成后才执行。同一 microtask 内的多次 setData 合批、按调用顺序回调；回调里再 setData 会进入下一批。没有可渲染变化时，回调在本次 flush 末尾执行。首挂载组件的 `ready` 也走同一套等待：`onLoad`/`onShow` 先跑，render 挂载并完成首帧后发 `tree.pageReady`，service 再按 host → shadow → light 顺序 flush `ready`，因此 `ready` 里能测量到真实布局。
 :::
 
 :::card{title="递归和异常都有诊断" tone="warn"}
@@ -241,14 +238,14 @@ observer 递归深度上限是 20，超过会产生 `OBSERVER_RECURSION_LIMIT`�
 :::card{tag="事件对象" title="service 收到的内容"}
 ```js
 {
-  id: 'page-1#0',
+  id: 'view-5',
+  targetId: 'view-7',
   name: 'tap',
   detail: { ... },
-  native: { clientX: 120, clientY: 80, ... },
   touches: [ ... ],
   changedTouches: [ ... ],
   target: { viewId: 'view-7', offsetLeft: 12, offsetTop: 8, offsetWidth: 80, offsetHeight: 32 },
-  currentTarget: { viewId: 'page-1#0', offsetLeft: 0, offsetTop: 0, offsetWidth: 375, offsetHeight: 120 }
+  currentTarget: { viewId: 'view-5', offsetLeft: 0, offsetTop: 0, offsetWidth: 375, offsetHeight: 120 }
 }
 ```
 :::
@@ -269,21 +266,21 @@ button、input、scroll-view、swiper、canvas 等内置组件把原生字段归
 ::::
 :::::
 
-## WXS：表达式按模板求值，事件与观察器在 render {#wxs kicker="WXS"}
+## WXS：表达式在 service，事件与观察器在 render {#wxs kicker="WXS"}
 
 微信官方的 WXS 是运行在视图层的脚本语言，支持模块、受限 globals、`getRegExp` / `getDate`、事件处理和 `change:prop`。参考：[WXS 概述](https://developers.weixin.qq.com/miniprogram/dev/framework/view/wxs/)、[WXS 事件](https://developers.weixin.qq.com/miniprogram/dev/framework/view/wxs/06event.html)、[WXS 观察](https://developers.weixin.qq.com/miniprogram/dev/framework/view/wxs/08observation.html)。
 
-所有正式宿主（browser 测试宿主、devtool、iOS render WKWebView）都启用 pageframe：render 加载一份 `templates.js`，页面和组件 WXML 由 pageframe 求值。service 逻辑树仍从同一份模板生成逻辑节点和组件实例，供查询、关系和组件身份索引使用；它不再是页面 WXML 的执行所有者。WXS 在 pageframe 按页隔离：
+按 ADR-0035 与真实微信 3.17.5 WebView + glass-easel 实测语义，WXS 分为两侧运行：模板表达式随 WXML 在 **service** 线程求值（线程共享模块状态），而事件 handler 与 `change:prop` 仍在 **render** 线程独立的 `wxsRuntime` 上直接本地执行（零跨线程往返）。首屏 `tree.flow` 携带 `wxsModules` 表下发到 render，节点绑定通过 `nodeOps` 的 `addWxsBinding` / `removeWxsBinding` 动态同步：
 
 | 用途 | 执行侧 | 说明 |
 | --- | --- | --- |
-| WXML 表达式 | render pageframe | `{{wxs.fn()}}`、class/style 条件、`wx:if` / `wx:for` 在 pageframe 内按模板求值；pageframe 的组件树就是实际 DOM/组件边界 |
-| 静态 WXS 事件 | render（所有标签） | 静态 `{{wxs.tap}}` 通过 `Q.B` 发布 handler 路径；逻辑树里的 listener 是占位（`catch` / `capture` 仍参与 service 冒泡），实际 handler 在 render 执行 |
-| 动态 WXS | render | 编译模板在 pageframe 求值并执行 WXS handler；service 只登记 WXS 绑定的事件名，用于决定是否转发 `tree.customEvent` |
+| WXML 表达式 | service | `{{wxs.fn()}}`、class/style 条件、`wx:if` / `wx:for` 随 WXML 在 service 权威树求值；结果通过 `nodeOps` 同步给 render |
+| 静态 WXS 事件 | render（所有标签） | 静态 `{{wxs.tap}}` 由 service 解析后通过 `addWxsBinding` 下发 `(moduleId, exportPath, capture/catch/mutLevel)`，render 直接本地调用 `wxsRuntime.invoke` |
+| 动态 WXS | render（动态切换由 service 驱动） | 如 `bindtap="{{useWxs ? t.fn : 'jsMethod'}}"`：service 在求值时决定发出 `addWxsBinding` 或 `removeWxsBinding`，render 原地重绑监听器；自定义组件事件按登记决定是否转发 `tree.customEvent` |
 | 自定义组件事件 | render | service 的 `triggerEvent` 已跑完 JS listener 后转发 `tree.customEvent`；只有页面上存在该事件的 WXS binding 才转发 |
 | `change:prop`（内置组件） | render | 节点 props 变化驱动，旧值 / 新值 / ownerInstance / instance |
-| `change:prop`（自定义组件） | render | 组件数据变化驱动（编译器对每个标签都产出 `wx-tiny-wxs-props`），不再是 glass `R.p` observer |
-| WXS module state | 页级隔离 | render 的每个 pageframe 维护独立模块表，页面模板、组件模板和同页多个组件实例共享；service 逻辑模板有独立表达式 runtime，但不承接 render handler 的闭包状态。页面卸载时释放，跨页不共享 |
+| `change:prop`（自定义组件） | render | 组件 `props` + `componentData` 变化驱动（编译器产出 `wx-tiny-wxs-props` 属性） |
+| WXS module state | 两侧分离 | service 侧模板表达式共享线程级模块表（对齐真实 3.17.5 glass-easel 实测）；render 侧每页维护独立 `wxsRuntime` 模块表，事件 handler 的模块变量不会回流到 service 模板表达式 |
 
 WXS 代码在编译期完成：
 
@@ -296,18 +293,17 @@ WXS 代码在编译期完成：
 
 - WXS handler / `change:prop` 对内置组件和自定义组件都在 render 执行，包括 `input` / `textarea` 的 WXS `bindinput`；
 - 自定义组件事件先由 service 分发 JS listener，再转发 render 派发 WXS handler；WXS `catch` 只影响 render 侧冒泡；
-- `input` / `textarea` 的普通 JS `bindinput` 仍使用微信的 `PAGE_EVENT` service 派发；一旦值是 WXS 函数，handler 由 pageframe 执行，并使用 render descriptor（含 `getState` / `getComputedStyle`）；
+- `input` / `textarea` 的普通 JS `bindinput` 走 service `tree.event` 派发；一旦值是 WXS 函数，handler 直接在 render 侧执行，并使用 render descriptor（含 `getState` / `getComputedStyle`）；
 - `catch` / `capture-bind` / `capture-catch` / `return false` 生效；
 - 本地 handler 执行后，只有路径上存在 service listener 才回传；
 - `mut-bind` 使用 glass-easel 的 `MutLevel`：首个 mut handler 执行后标记事件，后续 mut handler 跳过，普通 `bind`/`catch` 仍按原路径传播。
 
-render 侧 `ComponentDescriptor` 已覆盖 `selectComponent`、`getDataset`、`getState`、`setStyle`、class 方法、`getComputedStyle`、`getBoundingClientRect`、timers / RAF、`callMethod`、`triggerEvent`；service 侧 descriptor 覆盖 `selectComponent`、`getDataset`、`setStyle`、`callMethod`、`triggerEvent`，只用于承接 render WXS handler 的 `callMethod` / `triggerEvent` effect，不执行 WXS handler 本身。`getState` 按 descriptor 元素存储，使 `change:prop` 观察器与后续事件 handler 看到同一份 state；`setStyle` 的 rpx 固定按 750 转成 vw。微信 3.17.5 的 pageframe descriptor 不包含 `getData()`，WXS 通过 `getDataset()` 或事件的 `target` / `currentTarget` 读取渲染数据。
+render 侧 `ComponentDescriptor` 已覆盖 `selectComponent`、`getDataset`、`getState`、`setStyle`、class 方法、`getComputedStyle`、`getBoundingClientRect`、timers / RAF、`callMethod`、`triggerEvent`；service 侧 descriptor 覆盖 `selectComponent`、`getDataset`、`setStyle`、`callMethod`、`triggerEvent`，只用于承接 render WXS handler 的 `callMethod` / `triggerEvent` effect，不执行 WXS handler 本身。`getState` 按 descriptor 元素存储，使 `change:prop` 观察器与后续事件 handler 看到同一份 state；`setStyle` 的 rpx 固定按 750 转成 vw。微信 3.17.5 的 WXS descriptor 不包含 `getData()`，WXS 通过 `getDataset()` 或事件的 `target` / `currentTarget` 读取渲染数据。
 
 当前明确的限制：
 
 - WXS source map 已随 `wxsModules` 进入 `templates.js`，但 devtool/调试器尚未消费它；
-- 微信 `wcc -d -ds` 生成码把 `f_` 指向 `__WXML_GLOBAL__.modules`，用 `f_['wxs/...'] = nv_require(...)` 缓存模块访问器；页面模板、组件模板和同页组件实例都从这里取 exports。Tiny 用 `page:${pageId}` runtime 重建这个 pageframe 边界，卸载页面时释放；
-- 2026-11-11 用微信 3.17.5 自动化 fixture 验证：同页两个组件实例共用模块实例，B 页与 A 页重入各自获得新实例；2026-11-12 进一步确认 `input`/`textarea` 的 WXS `bindinput` 也在 pageframe 执行。render WXS handler 只执行一次，跨树 `tree.wxsHandler` 状态回放已移除；service 逻辑模板的 WXS 表达式只用于身份/索引投影，不再承接 render handler 的闭包状态。
+- 2026-12-18 在真实开启 `glassEaselWebview: true` + `setting.useGlassEaselForWxml: true` 的微信 3.17.5 环境下重新采集 oracle：确认模板表达式 WXS 跑在 service（线程共享模块状态），而 WXS 事件 handler（含 `input`/`textarea` `bindinput`）跑在 render 独立运行时（模块计数与模板表达式隔离）；Tiny 的默认 service-owned 路径与该行为 16 checkpoints 1:1；
 - `input` / `textarea` 的普通 JS `bindinput` 仍由 service 侧 `PAGE_EVENT` 语义派发；WXS `bindinput` 在 render 侧执行，使用 render descriptor 的 `getState` / `getComputedStyle`；
 - 无法通过 origin 识别的 WXS 函数（例如闭包、`bind()` 后的新函数）不注册 handler，需用模块导出形式；
 - `callMethod` / `triggerEvent` 是跨线程 RPC，返回值不是同步语义。
@@ -341,8 +337,8 @@ attached 触发 linked，detached 触发 unlinked，移动时触发 linkChanged�
 ::::
 
 ::::stack
-:::card{tag="tree" title="逻辑树和渲染树只共享组件 id"}
-逻辑树保存 pageId、path、tag、id、class、parent、顺序和虚拟节点；渲染树只保存组件 id 到真实组件的映射和元素本地 stable id，不保存组件 data 或 observer。
+:::card{tag="tree" title="逻辑树和渲染树共享 service 节点 id"}
+逻辑树为每个页面根、组件、元素和文本分配稳定的共享 service id 并通过 `nodeOps` 同步；渲染树维护 `NodeOperationMirror` 与节点 id 到真实 glass-easel / DOM 节点的映射，不保存组件业务 data 或 observer。
 :::
 
 :::card{tag="页面生命周期" tone="warn" title="按实例分发"}
@@ -357,30 +353,25 @@ generics（含页面级 `generic:x` 覆盖）、definitionFilter、pureDataPatte
 ::::
 :::::
 
-## 渲染树：宿主实现真实组件 {#render kicker="渲染树"}
+## 渲染树：宿主实现无模板镜像与内置组件 {#render kicker="渲染树"}
 
-渲染树由宿主实现。runtime 只定义 `TreeRenderer` 契约：从编译模板挂载页面、安装模板与组件定义、接收页面/组件数据和身份 hints、事件/宿主回调、查询、测量、inspectTree、动画和相交观测。渲染树不执行 app methods 或 observer，但会用同一份 `templates.js` 求值页面和组件 shadow tree。
+渲染树由宿主实现。runtime 只定义 `TreeRenderer` 契约：根据 service 发来的初始与增量 `nodeOps` 挂载并更新页面、安装无模板组件壳定义、接收 `wxsModules` 与 `componentData`、回传事件/宿主回调，并提供查询、测量、inspectTree、动画、组件命令和相交观测。渲染树不再加载用户 `templates.js`，也不执行 app methods 或 observer。
 
 ```ts
 export type TreeRenderer = {
-  mountPage(request: PageFrameMount): void
-  mountTabBarPage?(request: PageFrameMount): void
-  // 首屏/更新所需的数据和模板
-  setTemplates?(templates: TemplateRegistry): void
+  mountServicePage(request: ServicePageMount & { nodeOps: NodeOperation[] }): void
+  applyNodeOperations?(operations: NodeOperation[]): void
+  mountTabBarPage?(request: ServicePageMount): void
+  // 首屏/更新所需的组件壳定义、WXS 模块与组件数据
   setComponentDefinitions?(definitions: Record<string, ComponentDefinitionPayload>): void
-  setPageFrameHints?(root: RenderNode): void
-  setPageFrameComponents?(components: RenderComponentIdentity[]): void
-  setPageData?(data: Record<string, unknown>): void
-  applyPageDataPatches?(patches: Array<Record<string, unknown>>): void
   setComponentData?(data: Record<string, Record<string, unknown>>): void
   setWxsModules?(table: WxsModuleTable): void
   // 事件和宿主回调
   setEventSink?(sink: (event: TreeEventPayload) => void): void
-  setTemplateEventSink?(sink: (event: RenderTemplateEvent) => void): void
   setWxsEffectSink?(sink: (effect: WxsRenderEffect) => void): void
   setHostActionSink?(sink: (action: RenderHostAction) => void): void
   setHostRequestSink?(sink: (method: string, payload: unknown) => Promise<unknown>): void
-  // 查询、测量、样式和收尾
+  // 查询、测量、样式、命令和收尾
   applyStyles?(styles: string[]): void
   query?(selector: string, all: boolean, scopeId?: string): unknown[]
   measure?(ids: string[]): Record<string, unknown>
@@ -389,6 +380,8 @@ export type TreeRenderer = {
   observeIntersection?(request, emit): (() => void) | undefined
   playAnimation?(request: RenderAnimationRequest): void
   clearAnimation?(request: RenderClearAnimationRequest): void
+  invokeComponent?(request: ComponentCommandRequest): ComponentCommandResult | Promise<ComponentCommandResult>
+  whenRendered?(pageId?: string): Promise<void>
   dispose?(): void
 }
 ```
@@ -401,22 +394,22 @@ export type TreeRenderer = {
 :::
 
 :::card{tag="iOS" title="WKWebView render root"}
-iOS 与 browser 一样使用 pageframe：每个页面一个 render WKWebView，加载同一份 `templates.js`，由 `createGlassRenderEntry` 创建 DOM 渲染树。
+iOS 与 browser 复用同一套无模板节点镜像：每个页面一个 render WKWebView，不再加载 `templates.js`，由 `createGlassRenderEntry` 消费 JSCore service 发来的 `nodeOps` 构建 DOM 渲染树。
 :::
 
-:::card{tag="Test" title="headless pageframe"}
-runtime 单测用 headless pageframe 验证数据补丁、组件身份和事件回传，不需要 iframe 或 DOM。
+:::card{tag="Test" title="headless TreeRenderer / NodeOperationMirror"}
+runtime 单测用内存 `TreeRenderer` 与 `NodeOperationMirror` 验证首屏 `nodeOps`、增量 patch、负载预算和事件回传，不需要 iframe 或 DOM。
 :::
 ::::
 
 :::::split
 ::::stack
 :::card{title="首屏：tree.flow"}
-service 把组件定义、组件身份（componentFlow/componentOwners）和页面数据编成 component flow（define/ready）；pageframe 安装组件定义后从编译模板挂载页面，元素树不跨桥。
+service 把无模板组件壳定义（`define`）、`ready`、初始 `nodeOps`、样式和 `wxsModules` 编成 `tree.flow`；render 安装组件壳定义与 WXS 模块后按 `nodeOps` 挂载页面根与内置组件。
 :::
 
 :::card{title="更新：tree.patch"}
-service 发送原始 `pageDataPatches` / `componentData`；结构变化只附 `componentFlowDelta`（含新组件的 `define`）。pageframe 在本地 diff，独立 tabBar 使用 `tabFrame` 重新挂载/更新。更新按 pageId 合批，保持页面内顺序。
+service 发送增量 `nodeOps`（文本、属性、样式、class、`setClassAlias`、WXS 绑定增删、子列表和 slot 更新）、懒分包新组件壳 `definitions` 和 `componentData`。更新按 pageId 在同一 microtask 内合批，保持页面内顺序。
 :::
 ::::
 
@@ -426,7 +419,7 @@ service 发送原始 `pageDataPatches` / `componentData`；结构变化只附 `c
 :::::
 
 :::callout{title="render 不负责业务路由"}
-渲染树不保存页面栈，也不决定页面切换。它只响应宿主转发的 tree flow/patch、query/canvas 控制和 inspectTree，并把事件按所属组件 id 和 render 解析的 target 回传 service。
+渲染树不保存页面栈，也不决定页面切换。它只响应宿主转发的 `tree.flow`/`tree.patch`、query/canvas 控制和 `inspectTree`，并把事件按共享节点 id 和最内层 `targetId` 回传 service。
 :::
 
 ## 39 个内置组件由宿主提供 {#builtins kicker="内置组件"}
@@ -533,11 +526,11 @@ iOS 没有 OffscreenCanvas。service 侧记录 Canvas 2D 调用，native 渲染�
 
 
 :::card{tag="事件" tone="good" title="target 语义已对齐"}
-`tree.templateEvent`（以及兼容的 `tree.event`）携带 render 侧解析的最内层 target（id/dataset/几何）；service 直接用它构造 `event.target`，因此页级和组件 shadow 内的嵌套元素都能区分 `event.target` 与 `currentTarget`，不需要元素回查。
+`tree.event` 携带共享节点 id 与最内层 `targetId` 及几何；service 直接在共享节点上沿 glass-easel 树分发事件，页级和组件 shadow 内的嵌套元素都能准确区分 `event.target` 与 `currentTarget`。
 :::
 
-:::card{tag="tabBar" tone="warn" title="独立 tabBar 仍使用快照"}
-页面根和自定义 tabBar 都已经走 pageframe。tabBar 通过独立 `tabFrame` 从组件模板挂载，source 仍由 service 逻辑树维护；页面和 tab 根共享同一个渲染批次。
+:::card{tag="tabBar" tone="good" title="自定义 tabBar 已纳入 service 节点流"}
+页面根和自定义 tabBar 都已由 service 权威树驱动。custom tabBar 通过 `tabFrame` 根元数据与同一 `nodeOps` 流挂载并增量更新，无需在 render 侧加载或求值用户模板。
 :::
 
 :::card{tag="组件" tone="warn" title="chaining 和平台组件仍有缺口"}

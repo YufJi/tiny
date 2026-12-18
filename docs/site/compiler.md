@@ -155,7 +155,7 @@ schema-v2 manifest 使用 `runtimeCompatibility` 保存 API、注册全局、beh
 :::
 
 :::card{tag="产物" tone="violet" title="templates.js"}
-产物不是字符串模板，而是一段可以直接执行的 JavaScript 表达式，service 和 render 各求值一次：
+产物不是字符串模板，而是一段可以直接执行的 JavaScript 表达式，**只由 service 线程加载和求值**（其中 `wxsModules` 由 service 随首屏 `tree.flow` 转发给 render）：
 
 ```js
 const groupList = (() => {
@@ -188,7 +188,7 @@ export default {
 | animation | proc_gen/tag.ts 的 `__tinyAnimation` | 把 `animation="{{...}}"` 序列化成 `wx-tiny-animation`，由 render 侧按 `{actions}` 执行；不再改写 style |
 | 资源引用 | 不处理 | WXML 里的 `src` / `poster` / `style` 原样保留；`image` 等内置组件在运行时按宿主组件/页面路径解析 |
 
-WXS 在编译期完成 globals / `getRegExp` / `getDate` / `.constructor` 改写，并生成外部与内联模块表。所有正式宿主都启用 pageframe，页面和组件 WXML 表达式在 render pageframe 按模板求值；service 逻辑树保留同一份模板用于查询、关系和组件身份索引。WXS 事件尽量在 render 本地执行，无法解析到 WXS handler 时回退 service。具体分工见“运行时”页的 WXS 一节。
+WXS 在编译期完成 globals / `getRegExp` / `getDate` / `.constructor` 改写，并生成外部与内联模块表 `wxsModules` 写入 `templates.js`。按 ADR-0035，WXML 模板与模板表达式 WXS 仅在 service 线程求值（线程共享模块状态）；service 随首屏 `tree.flow` 把 `wxsModules` 下发到 render，并通过 `addWxsBinding` / `removeWxsBinding` 告知绑定关系，WXS 事件 handler 与 `change:prop` 在 render 侧独立的 `wxsRuntime` 中本地执行。具体分工见“运行时”页的 WXS 一节。
 
 ```html
 <!-- 源 WXML（默认微信兼容输入） -->
@@ -204,7 +204,7 @@ WXS 在编译期完成 globals / `getRegExp` / `getDate` / `.constructor` 改写
 ```
 
 :::callout{title="运行时不需要解析 WXML"}
-service 和 render 都直接取编译好的模板 group 交给 glass-easel 求值。service 得到用于 diff/查询的虚拟树，render 得到真实组件 shadow tree；两边消费同一份 `templates.js`，所以构建期错误会在两侧一致暴露。
+service 直接取 `templates.js` 里编译好的模板 group 交给 glass-easel 求值并产出节点操作流（`nodeOps`）；render 线程不再加载也不求值用户 `templates.js`，只需镜像节点并挂载宿主自带的内置组件（`hosts/web-components` 的内置模板已 AOT 打进宿主包）。
 :::
 
 ## class 和 tag 两套作用域 {#styles kicker="样式编译"}
