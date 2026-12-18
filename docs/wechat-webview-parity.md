@@ -369,6 +369,7 @@ Shadow DOM：
 - **80 个浏览器步骤**全部通过；P0 覆盖组件语义/样式隔离/button/relations/selectComponent、真实滚动触发的 onPageScroll，WeChat demo 覆盖 swiper autoplay 开关、radio 点击与 WeUI 勾选结构、navigator 点击跳转、WXS 拖拽，devtool 覆盖列表/保活/LRU/tabBar/页面栈上限/每页 render 帧，canvas 覆盖 2D/WebGL/legacy/ECharts
 - 2026-11-11 用微信 3.17.5 自动化 fixture 对照 WXS scope：页面模板按页隔离；同页两个组件实例共用同一模块实例，B 页和 A 页重入各自新建模块实例。`wcc` 生成码的 `f_ = __WXML_GLOBAL__.modules` 与 `nv_require` 缓存给出同一结论；Tiny 的 service 页级 runtime、render 每页 runtime 和事件状态回放都按这一边界实现
 - 同一对照组里，微信 WXS 事件 handler 把模块变量从 `peek:0` 增到 `peek:1` 后，页面表达式在同一页重渲染时读到 `peek:1`；Tiny 的 render pageframe handler 只执行一次，pageframe 重渲染读取同一模块实例。跨树 `tree.wxsHandler` 回放已移除；service 逻辑模板快照不参与最终渲染，保留独立表达式 runtime 与微信 service 的 compiled template 结构一致
+- 2026-12-18 correction: those WXS scope observations were taken while the fixture was still running exparser (missing `glassEaselWebview`). With the real glass-easel runtime, service-side WXS module state is shared across pages and component instances, while WXS handlers run in a separate render-side runtime (their counters are not visible to page template expressions). The service-owned path now implements this; the legacy pageframe path retains the old per-page behavior
 - 门禁覆盖的 5 段流程无 console/page error（125 页探针的 pageerror 见 5.2）
 
 这说明现有能力是**真实可运行**的，不是纸面设计。
@@ -457,10 +458,9 @@ getMenuButtonBoundingClientRect / getPerformance
 
 ### 6.3 双侧树运行时与 bridge
 
-- service iframe 运行 glass-easel 逻辑树（数据、属性、observer、relations、生命周期、逻辑模板实例化）；render pageframe 执行页面/组件 WXML，宿主 `TreeRenderer` 创建真实内置组件、slot、样式、布局和 DOM
-- WXML 所有权：pageframe 是最终执行者；service 从同一份 `templates.js` 构造逻辑组件树。组件定义通过 `define` 下发；首屏 flow 带 `componentFlow`（页根 owner 的身份列表 + 各组件的 `componentInstances`），更新只带 `componentFlowDelta`（按 owner 的 `add`/`remove`/`order`），嵌套组件身份仍由 service 分配，render 按文档序消费
-- 身份：只有组件和页面根共享 id（render 按 service 身份流匹配，失配报 `TREE_COMPONENT_DESYNC`）；元素由 render 分配本地 stable id，不跨线程；事件携带 render 侧解析的 `target`（id/dataset/几何），查询/动画用组件 scope + selector
-- 首屏 flow 是 `define` + `tree` + `ready`（快照作为嵌套树传输，仅此一次），后续 `tree.patch` 是数据-only（`pageDataPatches` + `componentData` + `componentFlowDelta`），不再携带 `renderHints`/全量 `componentFlow`；`treeProtocol.renderHints='always'` 保留旧行为作为回滚开关和字节基准；模板事件走 `tree.templateEvent`（携带 render 解析的 target），`tree.event` 只服务旧宿主兼容路径，selector query / IntersectionObserver 走 `query.*`，动画用 scope + selector
+- service 线程运行权威的 glass-easel 树（数据、属性、observer、relations、生命周期与用户页面/组件 WXML 求值）；render 线程不再加载或求值用户模板，仅作为无模板节点镜像，负责内置组件、slot 投影、样式、布局、手势、WXS handler 执行、查询和动画（ADR-0035）
+- 身份与协议：service 可见节点（页根、组件、元素、文本、virtual/fragment）均使用共享 service id；首屏 `tree.flow` 发送无模板组件壳 `define`、`ready`、初始 `nodeOps`、样式、`wxsModules` 与可选 `tabFrame`；后续 `tree.patch` 仅发增量 `nodeOps`、懒分包新 `definitions`、`componentData` 和 `ack`；事件走 `tree.event`，selector query / IntersectionObserver 走 `query.*`，动画走 `tree.animate`
+- 后端模式预留：`LogicTreeAdapterOptions.selectBackend` 支持按页选择后端上下文（WebView 默认 Shadow 通道 `mode = 1`，预留未来 Skyline 的 `BackendMode.Composed` `mode = 2` 原生后端）
 - devtool 为每页创建独立 render 帧；service / render 不直接通信，由 host + MessageChannel 转发
 - 握手、超时、批处理、JSON-safe 校验
 - 结构化诊断：compile / transport / service / render / host；新增 `TREE_COMPONENT_DESYNC`、`UNSUPPORTED_COMPONENT_GENERIC`
@@ -599,6 +599,7 @@ pnpm --filter @tiny/cli exec vite --config ../../tests/host/vite.config.ts --por
 
 | 日期 | 变更 | 完整度 |
 | --- | --- | --- |
+| 2026-12-18 | 完成 ADR-0035 / #65 对齐与切流：微信 3.17.5 WebView 真实切到 glass-easel（`glassEaselWebview: true` + `setting.useGlassEaselForWxml: true`，`check:fixture-platform` 强制两者）；service-owned 节点树成为唯一默认路径，render 与 iOS WKWebView 不再加载用户模板；移除旧 pageframe/`renderHints`/`componentFlow`/`templateEvent` 结构协议；补齐 `setClassAlias`、动态 WXS binding 增删、service-owned custom tabBar、增量 slot 更新与按页 Shadow/Composed 后端选择；默认路径 `pnpm parity:wechat:compare` 16 checkpoints 1:1，完整 6 阶段门禁与 `sdk:web:check` / `tiny:dev:check` 全绿 | **61.13%（口径未变）** |
 | 2026-11-18 | 第四十五次校准：双树 pageframe 按微信 3.17.5 对拍 16 个检查点；trait/mut-bind 收口；button/scroll-view/input 组件对齐；devtool 抽离 host-driven simulator；页面栈/data/`savedExitState`/`exitState` 恢复；自定义 tabBar 改为独立页级 `tabFrame`；iOS 原生页面 chrome、3 会话 LRU、input/keyboard 宿主。583 单测 / 80 步 / 9 fixture；页面形态 45→58、宿主 18→25、开发工具 47→55、质量 62→68，总分 58.34→61.13 | **61.13%** |
 | 2026-11-12 | 事件与 trait 收口：`mut-bind` 将 `MutLevel` 传入 render listener；`tree.event`/`tree.templateEvent` 携带最内层 target locator，覆盖页级与组件 shadow；`Behavior.trait()`、`implement()`、trait relation target、`hasBehavior`/`traitBehavior` 接入 service 逻辑树。532 单测；P0 浏览器验收通过 | **61.13%（第 45 次统一校准）** |
 | 2026-11-12 | WXS descriptor 与 3.17.5 对齐：移除官方不存在的 `getData()` 扩展，fixture 改用 `getDataset()`；530 单测和五段浏览器门禁通过 | **61.13%（第 45 次统一校准）** |

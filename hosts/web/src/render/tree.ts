@@ -1,9 +1,8 @@
 import * as glassEasel from '@tiny/runtime/glass-easel'
 import { convertRpx } from '@tiny/css-units'
 import { invokeComponentCommand, type CommandElement } from './component-commands'
-import { DEFAULT_BEHAVIOR_SCHEME, DIAGNOSTIC_CODES, TINY_ENGINE_NAMING } from '@tiny/manifest'
+import { DEFAULT_BEHAVIOR_SCHEME, TINY_ENGINE_NAMING } from '@tiny/manifest'
 import {
-  RENDER_LOCAL_ID_PREFIX,
   createDefaultWxsCompiler,
   createWxsRuntime,
   formatLocator,
@@ -14,10 +13,8 @@ import type {
   ComponentCommandRequest,
   ComponentCommandResult,
   ComponentDefinitionPayload,
-  ComponentFlowDelta,
-  ComponentOwnerInstances,
   CustomEventMessage,
-  RenderEventTarget,
+  NodeOperation,
   RenderAnimationRequest,
   RenderClearAnimationRequest,
   RenderElement,
@@ -28,14 +25,12 @@ import type {
   RenderNode,
   RenderPatch,
   RenderRect,
-  RenderComponentIdentity,
-  RenderTemplateEvent,
   RenderText,
-  PageFrameMount,
-  TemplateRegistry,
+  ServicePageMount,
   WxsModuleTable,
   WxsRenderEffect,
 } from '@tiny/runtime'
+import { NodeOperationMirror, type MirrorNode } from './node-op-tree'
 import {
   BUILTIN_COMPONENT_TAGS,
   EVENT_RETURN_TOKEN_FIELD,
@@ -254,15 +249,20 @@ export type GlassRenderTreeOptions = {
    * thread through `setComponentDefinitions` before the first mount.
    */
   componentDefinitions?: Record<string, ComponentDefinitionPayload>
-  /** Compiled template groups for render-time component evaluation. */
-  templates?: TemplateRegistry
 }
 
 export type GlassRenderTree = {
   root: AnyComponent
   rootElement: HTMLElement | null
-  mountPage: (request: PageFrameMount) => void
-  mountTabBarPage?: (request: PageFrameMount) => void
+  /**
+   * Template-less mount used by the service-owned tree path (ADR-0035).
+   * The node operations describe the page tree directly; no compiled page or
+   * component template is evaluated on the render side.
+   */
+  mountServicePage: (request: ServicePageMount & { nodeOps: NodeOperation[] }) => void
+  /** Apply incremental service-owned node operations. */
+  applyNodeOperations?: (operations: NodeOperation[]) => void
+  mountTabBarPage?: (request: ServicePageMount) => void
   /** Resolve after glass rendered the page's pending updates (and DOM patch). */
   whenRendered?: (pageId?: string) => Promise<void>
   applyStyles?: (styles: string[]) => void
@@ -292,15 +292,6 @@ export type GlassRenderTree = {
   setPagePath?: (pagePath: string) => void
   setWxsModules?: (table: WxsModuleTable) => void
   setWxsEffectSink?: (sink: (effect: WxsRenderEffect) => void) => void
-  /** Refresh the service-owned node/component identity hints after a structural page update. */
-  setPageFrameHints?: (root: RenderNode) => void
-  /** Replace the service-owned component identity list for the pageframe. */
-  setPageFrameComponents?: (components: RenderComponentIdentity[]) => void
-  /**
-   * Incremental component-identity batch. The pageframe's element tree is
-   * render-owned, so this only binds/unbinds component instances.
-   */
-  applyComponentFlowDelta?: (delta: ComponentFlowDelta) => void
   /** Dispatch a service-triggered custom event so WXS handlers can run. */
   dispatchCustomEvent?: (request: CustomEventMessage) => void
   /** Apply an opaque listener return correlated by the render-side token. */
@@ -308,8 +299,6 @@ export type GlassRenderTree = {
     eventToken: string
     result: unknown
   }) => void
-  setPageData?: (data: Record<string, unknown>) => void
-  applyPageDataPatches?: (patches: Array<Record<string, unknown>>) => void
   setComponentData?: (data: Record<string, Record<string, unknown>>) => void
   setDiagnosticSink?: (sink: (diagnostic: {
     severity: 'warning' | 'error'
@@ -322,16 +311,10 @@ export type GlassRenderTree = {
   applyPatches: (patches: RenderPatch[]) => void
   /** Definitions collected from `define` flow messages, keyed by component path. */
   setComponentDefinitions?: (definitions: Record<string, ComponentDefinitionPayload>) => void
-  /** Install the template groups used for render-time evaluation. */
-  setTemplates?: (templates: TemplateRegistry) => void
   /** Install the page style scope before the first mount (`~class` support). */
   setPageScope?: (scopeName: string) => void
-  /** Page-level `usingComponents`, installed before the first mount. */
-  setPageUsing?: (using: Record<string, string>) => void
   /** Public built-in behavior scheme (`wx://` by default), from the service. */
   setBehaviorScheme?: (scheme: string) => void
-  /** Forwarded template handlers, executed by the service's method table. */
-  setTemplateEventSink?: (sink: (event: RenderTemplateEvent) => void) => void
   getNode: (id: string) => AnyComponent | glassEasel.TextNode | undefined
   destroy: () => void
 }
@@ -443,7 +426,7 @@ export function applyClassProps(
       // the parent's style scope as well as the page scope. Using only the
       // page scope dropped rules like .demo-home-nav__icon from the Vant
       // parent component's WXSS.
-      const targetScopes = new Set([...(scopes ?? []), ...pageScopes])
+      const targetScopes = new Set([...(scopes ?? []), ...(scopeChain ?? []), ...pageScopes])
       for (const scope of targetScopes) scoped.push(`${scope}--${target}`)
     }
   }
@@ -479,50 +462,6 @@ export function applyHostProps(component: AnyComponent, props: Record<string, un
     }
     element.setAttribute(name, String(value))
   }
-}
-
-/**
- * Positional match between the component instances the render tree created and
- * the view ids the logic tree assigned to them.
- *
- * The logic tree walks the same template with the same data, so both lists are
- * in document order and are consumed one by one -- the same contract as
- * WeChat's view thread consuming `FLOW_CREATE_NODE`. A path mismatch is a hard
- * desync (WeChat throws there); matching by path name instead would silently
- * write data into the wrong instance.
- */
-export type ComponentInstanceEntry = { id: string; path: string }
-
-export type ComponentInstanceDesync =
-  | { kind: 'order'; index: number; expected: string; actual: string }
-  | { kind: 'count'; created: string[]; expected: string[] }
-
-export function matchComponentInstances(
-  created: string[],
-  instances: ComponentInstanceEntry[],
-  options: { strictCount?: boolean } = {},
-): { matched: Array<{ index: number; id: string }>; desync?: ComponentInstanceDesync } {
-  const matched: Array<{ index: number; id: string }> = []
-  const limit = Math.min(created.length, instances.length)
-  for (let index = 0; index < limit; index += 1) {
-    const entry = instances[index]!
-    const actual = created[index]!
-    if (actual !== entry.path) {
-      return { matched, desync: { kind: 'order', index, expected: entry.path, actual } }
-    }
-    matched.push({ index, id: entry.id })
-  }
-  if (created.length !== instances.length && (options.strictCount || created.length > instances.length)) {
-    return {
-      matched,
-      desync: {
-        kind: 'count',
-        created,
-        expected: instances.map((entry) => entry.path),
-      },
-    }
-  }
-  return { matched }
 }
 
 /**
@@ -646,160 +585,14 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
   const componentDefinitions = new Map<string, ComponentDefinitionPayload>(
     Object.entries(options.componentDefinitions ?? {}),
   )
-  let templates: TemplateRegistry | undefined = options.templates
-  let templateEventSink: ((event: RenderTemplateEvent) => void) | undefined
 
   const touchListOf = (value: unknown): unknown[] | undefined => (
     Array.isArray(value) ? value.map((touch) => (
       touch && typeof touch === 'object' ? { ...(touch as Record<string, unknown>) } : touch
     )) : normalizeTouchList(value)
   )
-
-  /**
-   * Stable render-local id of a DOM/backend node.
-   *
-   * The id is allocated on first use and never changes: a reorder moves the
-   * same DOM node, so the identity survives even though its locator changes.
-   */
-  const stableNodeIds = new WeakMap<object, string>()
-  let stableNodeIdCounter = 0
-  const stableNodeIdOf = (node: object): string => {
-    const existing = stableNodeIds.get(node)
-    if (existing) return existing
-    stableNodeIdCounter += 1
-    const id = `${RENDER_LOCAL_ID_PREFIX}${stableNodeIdCounter}`
-    stableNodeIds.set(node, id)
-    return id
-  }
-
-  /**
-   * The innermost WXML node behind a glass event target, resolved render-side.
-   *
-   * The glass node is the stable identity (the DOM node keeps it across moves);
-   * dataset/id come from it directly, and geometry from its backend element
-   * when the backend exposes layout (the empty test backend does not).
-   */
-  const renderEventTarget = (
-    target: unknown,
-    resolvedSemantic?: ReturnType<typeof semanticGlassTarget>,
-  ): RenderEventTarget | undefined => {
-    const semantic = resolvedSemantic ?? semanticGlassTarget(target)
-    const glass = (semantic?.node ?? (
-      typeof (target as { getBackendElement?: unknown })?.getBackendElement === 'function'
-      && typeof (target as { getAttribute?: unknown })?.getAttribute === 'function'
-        ? target
-        : undefined
-    )) as {
-      id?: unknown
-      dataset?: Record<string, unknown>
-      getAttribute?: (name: string) => string | null
-      getBackendElement?: () => unknown
-    } | undefined
-    const backend = glass ? backendElementOf(glass) : backendElementOf(target)
-    if (!glass && !backend) return undefined
-    const dataset = plainDataset(glass?.dataset ?? (backend as { dataset?: Record<string, unknown> } | null)?.dataset)
-    const rawId = glass?.id ?? glass?.getAttribute?.('id') ?? (backend as { id?: unknown } | null)?.id
-    const id = typeof rawId === 'string' ? rawId : ''
-    const geometry = backend && typeof (backend as { offsetLeft?: unknown }).offsetLeft === 'number'
-      ? {
-          offsetLeft: (backend as { offsetLeft: number }).offsetLeft,
-          offsetTop: (backend as { offsetTop: number }).offsetTop,
-          offsetWidth: (backend as { offsetWidth: number }).offsetWidth,
-          offsetHeight: (backend as { offsetHeight: number }).offsetHeight,
-        }
-      : undefined
-    return {
-      nodeId: stableNodeIdOf((glass ?? backend) as object),
-      ...(id ? { id } : {}),
-      ...(dataset ? { dataset } : {}),
-      ...(geometry ?? {}),
-    }
-  }
-
-  /**
-   * A template handler inside an evaluated component: the render thread has no
-   * method table, so report the call and let the service run the real method.
-   */
-  const templateHandler = (handler: string) => function (
-    this: unknown,
-    event: unknown,
-  ): void {
-    if (serviceEventDepth > 0) return
-    const sink = templateEventSink
-    if (!sink) return
-    const source = (event ?? {}) as {
-      type?: string
-      detail?: unknown
-      touches?: unknown[]
-      changedTouches?: unknown[]
-      target?: unknown
-      currentTarget?: unknown
-    }
-    const name = String(source.type ?? '')
-    const original = (event as { getOriginalEvent?: () => unknown }).getOriginalEvent?.()
-    if (!shouldForwardGlassEvent(name, original)) return
-    const detail = plainEventDetail(source.detail)
-    const self = this as {
-      __tinyNodeId?: string
-      getBackendElement?: () => { getAttribute?: (name: string) => string | null } | null
-    }
-    const componentId = self.__tinyNodeId
-      ?? self.getBackendElement?.()?.getAttribute?.(TINY_ENGINE_NAMING.nodeIdAttribute)
-      ?? ''
-    const element = source.currentTarget as {
-      id?: string
-      getAttribute?: (name: string) => string | null
-      dataset?: Record<string, unknown>
-      offsetLeft?: number
-      offsetTop?: number
-      offsetWidth?: number
-      offsetHeight?: number
-    } | null
-    const semanticTarget = semanticGlassTarget(source.target)
-    const targetRender = renderTargetOf(source.target, semanticTarget)
-    const targetNode = renderEventTarget(source.target, semanticTarget)
-    const eventToken = (source as Record<string, unknown>)[EVENT_RETURN_TOKEN_FIELD]
-    const viewId = element?.getAttribute?.(TINY_ENGINE_NAMING.nodeIdAttribute) ?? ''
-    const dataset = plainDataset(element?.dataset)
-    // `mark:` values are collected by glass from the target's ancestor chain
-    // (nearest wins) and live on the event, not on the WXML dataset.
-    const mark = plainDataset((source as { mark?: Record<string, unknown> }).mark)
-    const geometry = element && typeof element.offsetLeft === 'number'
-      ? {
-          viewId,
-          offsetLeft: element.offsetLeft ?? 0,
-          offsetTop: element.offsetTop ?? 0,
-          offsetWidth: element.offsetWidth ?? 0,
-          offsetHeight: element.offsetHeight ?? 0,
-        }
-      : undefined
-    sink({
-      componentId,
-      handler,
-      name,
-      ...(detail !== undefined ? { detail } : {}),
-      // Glass/projection touches are plain arrays; clone them instead of
-      // normalizing so absent fields (radiusX, force, ...) are not turned into
-      // `undefined`, which the bridge serializer rejects.
-      ...(touchListOf(source.touches) ? { touches: touchListOf(source.touches) } : {}),
-      ...(touchListOf(source.changedTouches)
-        ? { changedTouches: touchListOf(source.changedTouches) }
-        : {}),
-      ...(element?.id ? { id: String(element.id) } : {}),
-      ...(dataset ? { dataset } : {}),
-      ...(mark ? { mark } : {}),
-      ...(geometry ? { currentTarget: geometry } : {}),
-      ...(targetRender.identity ? { targetId: targetRender.identity } : {}),
-      ...(targetNode ? { targetNode } : {}),
-      ...(typeof eventToken === 'string' && eventToken
-        ? { eventToken }
-        : {}),
-      ...(targetRender.geometry ? { target: targetRender.geometry } : {}),
-    })
-  }
   const nodes = new Map<string, AnyComponent | glassEasel.TextNode>()
   const eventCleanups = new Map<string, Array<() => void>>()
-  const pageFrameTouchMoveCleanups = new Map<Element, () => void>()
   let eventSink: ((event: GlassRenderEvent) => void) | undefined
   /**
    * Depth of a service-triggered custom event being dispatched in the render
@@ -824,383 +617,9 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
   const wxsStatesById = new Map<string, Record<string, unknown>>()
   const wxsTimers = new Set<ReturnType<typeof setTimeout>>()
   const wxsPropSnapshots = new Map<string, Record<string, unknown>>()
-  const pageFrameWxsPropSnapshots = new WeakMap<Element, Record<string, unknown>>()
-  let pageData: Record<string, unknown> = {}
   let componentData: Record<string, Record<string, unknown>> = {}
-  let pageFrameRoot: AnyComponent | undefined
   let animationObserver: MutationObserver | undefined
-  let pageFramePageId = ''
-  let pageFramePagePath = ''
-  let pageFrameComponents: RenderComponentIdentity[] = []
-  /**
-   * Component instances grouped by their owner (page root or a component host).
-   *
-   * The page tree is maintained incrementally from `componentFlowDelta`; a
-   * component's own list holds its full render-descendant set, which is what
-   * `bindFor` matches positionally. The tab tree keeps using its mount hints
-   * (`tabFrameComponents` + tab node ids) because it is one independent
-   * pageframe that re-mounts on change.
-   */
-  const componentInstancesByOwner = new Map<string, RenderComponentIdentity[]>()
-  /**
-   * Raw `change:prop` bindings per component id, carried on the identity flow.
-   *
-   * The render pageframe owns the WXS runtime, so the binding table must reach
-   * it without the mount element snapshot (the service template that produced
-   * the binding only exists in the service realm).
-   */
-  const wxsPropsByComponent = new Map<string, string>()
-
-  const rememberComponentIdentity = (instance: RenderComponentIdentity): void => {
-    if (instance.wxsProps) wxsPropsByComponent.set(instance.id, instance.wxsProps)
-    else wxsPropsByComponent.delete(instance.id)
-  }
-  let pagePlaceholders: Record<string, string> = {}
-  let pageFrameUnresolvedUsing = new Set<string>()
-  const sameDataPatch = (
-    current: Record<string, unknown> | undefined,
-    patch: Record<string, unknown>,
-  ): boolean => {
-    if (!current) return false
-    for (const [name, value] of Object.entries(patch)) {
-      try {
-        if (JSON.stringify(current[name]) !== JSON.stringify(value)) return false
-      } catch {
-        return false
-      }
-    }
-    return true
-  }
-  const dataPatchBetween = (
-    current: Record<string, unknown>,
-    next: Record<string, unknown>,
-  ): Record<string, unknown> => {
-    const patch: Record<string, unknown> = {}
-    for (const [name, value] of Object.entries(next)) {
-      try {
-        if (JSON.stringify(current[name]) !== JSON.stringify(value)) patch[name] = value
-      } catch {
-        patch[name] = value
-      }
-    }
-    return patch
-  }
-  /** Parents whose instance list already produced a desync diagnostic. */
-  const desyncReported = new Set<string>()
-
-  /**
-   * Drop every render-side trace of one component instance (and, recursively,
-   * of the instances it owned). The glass tree destroys the actual component
-   * during its own template diff; this only clears the identity bookkeeping.
-   */
-  const forgetComponentInstance = (id: string): void => {
-    for (const cleanup of eventCleanups.get(id) ?? []) cleanup()
-    eventCleanups.delete(id)
-    nodes.delete(id)
-    currentTree.delete(id)
-    externalByNode.delete(id)
-    pendingClasses.delete(id)
-    pendingWxsEvents.delete(id)
-    wxsPropSnapshots.delete(id)
-    wxsPropsByComponent.delete(id)
-    desyncReported.delete(id)
-    delete componentData[id]
-    const nested = componentInstancesByOwner.get(id)
-    componentInstancesByOwner.delete(id)
-    for (const child of nested ?? []) forgetComponentInstance(child.id)
-  }
-
-  /**
-   * Rebuild the page-tree owner lists from the mount hints.
-   *
-   * Tab-node owners are preserved: `indexPageFrameHints` keeps tab entries in
-   * `currentTree`, and the tab tree has its own mount/hints lifecycle.
-   */
-  const indexPageComponentOwners = (
-    rootId: string,
-    owners?: ComponentOwnerInstances[],
-  ): void => {
-    for (const ownerId of [...componentInstancesByOwner.keys()]) {
-      if (tabBarNodeIds.has(ownerId)) continue
-      componentInstancesByOwner.delete(ownerId)
-    }
-    if (owners && owners.length > 0) {
-      // Data-only mount: the service sends each owner's ordered instance
-      // list; no element tree is involved.
-      for (const owner of owners) {
-        const instances = owner.instances.map((instance) => ({
-          id: instance.id,
-          path: instance.path,
-          ...(instance.wxsProps ? { wxsProps: instance.wxsProps } : {}),
-        }))
-        componentInstancesByOwner.set(owner.id, instances)
-        for (const instance of instances) rememberComponentIdentity(instance)
-      }
-      return
-    }
-    if (pageFrameComponents.length > 0) {
-      componentInstancesByOwner.set(rootId, [...pageFrameComponents])
-      for (const instance of pageFrameComponents) rememberComponentIdentity(instance)
-    } else {
-      const pageRoot = currentTree.get(rootId)
-      if (pageRoot?.type === 'element') {
-        const instances: RenderComponentIdentity[] = []
-        const visit = (node: RenderNode): void => {
-          if (node.type !== 'element') return
-          if (node.component === true && node.componentPath && node.id) {
-            instances.push({ id: node.id, path: node.componentPath })
-          }
-          for (const child of node.children ?? []) visit(child)
-        }
-        for (const child of pageRoot.children ?? []) visit(child)
-        if (instances.length > 0) componentInstancesByOwner.set(rootId, instances)
-      }
-    }
-    for (const [id, node] of currentTree) {
-      if (tabBarNodeIds.has(id)) continue
-      if (node.type === 'element' && node.component === true && node.componentInstances?.length) {
-        const instances = node.componentInstances.map((instance) => ({
-          id: instance.id,
-          path: instance.path,
-          ...(instance.wxsProps ? { wxsProps: instance.wxsProps } : {}),
-        }))
-        componentInstancesByOwner.set(id, instances)
-        for (const instance of instances) rememberComponentIdentity(instance)
-      }
-    }
-  }
-
-  /**
-   * Apply one incremental component-identity batch.
-   *
-   * Hosts receive `add`/`remove`/`order` per owner; an append is a single
-   * entry regardless of how many instances the page already has. Binding runs
-   * later in `bindNestedComponentInstances`, after the data patch made the
-   * render tree create the matching components.
-   */
-  const applyComponentFlowDelta = (delta: ComponentFlowDelta): void => {
-    for (const owner of delta.owners ?? []) {
-      let next = componentInstancesByOwner.get(owner.id)?.slice() ?? []
-      if (owner.remove?.length) {
-        const removed = new Set(owner.remove)
-        for (const id of removed) forgetComponentInstance(id)
-        next = next.filter((instance) => !removed.has(instance.id))
-      }
-      if (owner.add?.length) {
-        for (const instance of [...owner.add].sort((a, b) => a.index - b.index)) {
-          const at = Math.max(0, Math.min(instance.index, next.length))
-          const identity = {
-            id: instance.id,
-            path: instance.path,
-            ...(instance.wxsProps ? { wxsProps: instance.wxsProps } : {}),
-          }
-          next.splice(at, 0, identity)
-          rememberComponentIdentity(identity)
-        }
-      }
-      if (owner.order?.length) {
-        const byId = new Map(next.map((instance) => [instance.id, instance]))
-        const ordered: RenderComponentIdentity[] = []
-        for (const id of owner.order) {
-          const instance = byId.get(id)
-          if (!instance) continue
-          ordered.push(instance)
-          byId.delete(id)
-        }
-        // Anything the service did not order is stale; keep it appended so a
-        // later batch can still remove it explicitly.
-        for (const instance of byId.values()) ordered.push(instance)
-        next = ordered
-      }
-      if (next.length === 0 && owner.id !== rootId.value) {
-        // A component-owner list that became empty: the owner itself may have
-        // been destroyed by its parent's remove, which already forgot it.
-        componentInstancesByOwner.delete(owner.id)
-      } else {
-        componentInstancesByOwner.set(owner.id, next)
-      }
-    }
-  }
-
-  /**
-   * Match the component instances the render thread created while evaluating a
-   * template to the view ids the logic tree assigned to them, so per-instance
-   * data (lifetimes, observers, parents) reaches the right instance.
-   */
-  const virtualEventTargets = new WeakSet<object>()
-  const bindNestedComponentInstances = (
-    strictHints = false,
-    applyData = true,
-    verifyDesync = false,
-  ): void => {
-    const reportDesync = (parentId: string, message: string, details: unknown): void => {
-      if (desyncReported.has(parentId)) return
-      desyncReported.add(parentId)
-      diagnosticSink?.({
-        severity: 'error',
-        code: DIAGNOSTIC_CODES.TREE_COMPONENT_DESYNC,
-        message,
-        details,
-      })
-    }
-    const bindFor = (
-      parentId: string,
-      instances: Array<{ id: string; path: string }>,
-    ): void => {
-      const parent = nodes.get(parentId) as unknown as {
-        getBackendElement?: () => unknown
-      } | undefined
-      const ownerComponent = nodes.get(parentId)
-      const host = parent?.getBackendElement?.() as HTMLElement | null
-      if (!host || typeof host.querySelectorAll !== 'function') return
-      const tabBinding = parentId === tabFrameRootId
-      const frameRoot = tabBinding ? tabBarRoot : pageFrameRoot
-      const frameRootId = tabBinding ? tabFrameRootId : rootId.value
-      const rootBinding = parentId === frameRootId
-      // Components the render tree actually created while evaluating the
-      // template, in document order. The logic tree walks the same template in
-      // the same order, so the two lists are consumed positionally (this is how
-      // WeChat's view thread consumes `FLOW_CREATE_NODE`); a path mismatch is a
-      // hard desync, not something to paper over by matching on path names.
-      const found: Array<{ component: AnyComponent; path: string }> = []
-      const seenFound = new Set<AnyComponent>()
-      // A `virtualHost` component has no DOM element of its own, so a DOM walk
-      // cannot see it. Its shadow content is reachable from a child's
-      // `ownerShadowRoot`; detect it there (before the first shadow child) and
-      // keep it in the positional list so event binding/data routing works.
-      const addVirtualHost = (glass: unknown): void => {
-        const node = glass as AnyComponent
-        const host = (node?.ownerShadowRoot?.getHostNode?.() ?? null) as AnyComponent | null
-        if (!host || host === ownerComponent) return
-        if (host.getBackendElement?.()) return
-        const path = (host as { is?: unknown }).is
-        if (typeof path !== 'string' || !componentDefinitions.has(path)) return
-        if (seenFound.has(host)) return
-        seenFound.add(host)
-        found.push({ component: host, path })
-      }
-      const walk = (element: Element): void => {
-        const children = element.children
-        for (let index = 0; index < children.length; index += 1) {
-          const child = children[index]!
-          const glass = (child as unknown as { __wxElement?: unknown }).__wxElement as {
-            is?: unknown
-            getBackendElement?: () => unknown
-            ownerShadowRoot?: { getHostNode?: () => unknown } | null
-          } | undefined
-          if (glass) addVirtualHost(glass)
-          const path = typeof glass?.is === 'string' ? glass.is : ''
-          const owner = glass?.ownerShadowRoot?.getHostNode?.()
-          const ownerElement = (owner as { getBackendElement?: () => unknown } | undefined)
-            ?.getBackendElement?.()
-          const ownerMatches = !frameRoot
-            || (rootBinding
-              ? owner === ownerComponent
-              : owner === ownerComponent
-                || Boolean(ownerElement && (
-                  host.contains(ownerElement as Node)
-                  || (ownerElement as Node).contains(host)
-                )))
-          if (
-            path
-            && componentDefinitions.has(path)
-            && glass
-            && ownerMatches
-          ) {
-            found.push({ component: glass as unknown as AnyComponent, path })
-          }
-          walk(child)
-        }
-      }
-      walk(host)
-
-      const result = matchComponentInstances(
-        found.map((item) => item.path),
-        instances,
-        { strictCount: strictHints },
-      )
-      for (const item of result.matched) {
-        const component = found[item.index]!.component
-        ;(component as unknown as { __tinyNodeId?: string }).__tinyNodeId = item.id
-        component.getBackendElement()?.setAttribute?.(TINY_ENGINE_NAMING.nodeIdAttribute, item.id)
-        componentPathByComponent.set(component, found[item.index]!.path)
-        const definition = componentDefinitions.get(found[item.index]!.path)
-        if (definition?.options?.virtualHost && !virtualEventTargets.has(component as object)) {
-          const flowNode = currentTree.get(item.id)
-          if (flowNode?.type === 'element' && (flowNode.events?.length ?? 0) > 0) {
-            virtualEventTargets.add(component as object)
-            attachEvents(flowNode, component)
-          }
-        }
-        nodes.set(item.id, component)
-        idByComponent.set(component, item.id)
-        const data = componentData[item.id]
-        if (applyData && data && !sameDataPatch(
-          (component as unknown as { data?: Record<string, unknown> }).data,
-          data,
-        )) {
-          ;(component as unknown as { setData?: (next: Record<string, unknown>) => void })
-            .setData?.(data)
-        }
-      }
-      if (result.desync) {
-        const desync = result.desync
-        if (verifyDesync) {
-          reportDesync(
-            parentId,
-            desync.kind === 'order'
-              ? `component instance #${desync.index} is ${desync.actual} in the render tree but ${desync.expected} in the logic tree`
-              : `render tree created ${desync.created.length} component(s) but the logic tree has ${desync.expected.length}`,
-            { parentId, ...desync },
-          )
-        } else if (!desyncReported.has(parentId)) {
-          scheduleDesyncVerification()
-        }
-      }
-    }
-    if (pageFrameRoot) {
-      const pageInstances = componentInstancesByOwner.get(rootId.value) ?? pageFrameComponents
-      if (pageInstances.length > 0) {
-        bindFor(rootId.value, pageInstances)
-      } else {
-        const pageRoot = currentTree.get(rootId.value)
-        if (pageRoot?.type !== 'element') return
-        const instances: Array<{ id: string; path: string }> = []
-        const visit = (node: RenderNode): void => {
-          if (node.type !== 'element') return
-          if (node.component === true && node.componentPath && node.id) {
-            instances.push({ id: node.id, path: node.componentPath })
-          }
-          for (const child of node.children ?? []) visit(child)
-        }
-        for (const child of pageRoot.children ?? []) visit(child)
-        if (instances.length > 0) bindFor(rootId.value, instances)
-      }
-    }
-    if (tabFrameRootId && tabFrameComponents.length > 0) {
-      bindFor(tabFrameRootId, tabFrameComponents)
-    }
-    for (const [ownerId, instances] of componentInstancesByOwner) {
-      if (ownerId === rootId.value || ownerId === tabFrameRootId) continue
-      if (instances.length === 0) continue
-      bindFor(ownerId, instances)
-    }
-    for (const [id, node] of currentTree) {
-      // Tab-frame components still arrive with their mount hints.
-      if (!tabBarNodeIds.has(id)) continue
-      if (node.type !== 'element' || !node.componentInstances) continue
-      bindFor(id, node.componentInstances)
-    }
-  }
-  let desyncVerificationTimer: ReturnType<typeof setTimeout> | undefined
-  const scheduleDesyncVerification = (): void => {
-    if (desyncVerificationTimer !== undefined) clearTimeout(desyncVerificationTimer)
-    desyncVerificationTimer = setTimeout(() => {
-      desyncVerificationTimer = undefined
-      bindNestedComponentInstances(true, true, true)
-    }, 0)
-  }
-  /** Push service-side component data into the render instances (templates). */
+  /** Push service-side component data into the render shells (for WXS `change:prop`). */
   const applyComponentDataToNodes = (data: Record<string, Record<string, unknown>>): void => {
     for (const [id, patch] of Object.entries(data)) {
       const component = nodes.get(id) as unknown as {
@@ -1210,25 +629,15 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
       component?.setData?.(patch)
       // A custom component's WXS prop observers read the component's data, not
       // the node attributes: drive them from the same patch the template sees.
-      // The binding table comes from the component identity flow; the mount
-      // snapshot is only the legacy fallback for hosts that still send one.
       const snapshotNode = currentTree.get(id)
-      const wxsProps = wxsPropsByComponent.get(id) ?? (
-        snapshotNode?.type === 'element'
-          ? snapshotNode.props?.[WXS_PROPS_PROP]
-          : undefined
-      )
+      const wxsProps = snapshotNode?.type === 'element'
+        ? snapshotNode.props?.[WXS_PROPS_PROP]
+        : undefined
       if (typeof wxsProps === 'string' && wxsProps.length > 0 && component) {
-        const node = snapshotNode?.type === 'element'
-          && snapshotNode.props?.[WXS_PROPS_PROP] === wxsProps
-          ? snapshotNode
-          : {
-              type: 'element' as const,
-              id,
-              tag: 'component',
-              props: { [WXS_PROPS_PROP]: wxsProps },
-            }
-        applyWxsProps(node, component as never, wxsPropSnapshots.get(id), component.data)
+        applyWxsProps(snapshotNode as RenderElement, component as never, wxsPropSnapshots.get(id), {
+          ...(snapshotNode!.type === 'element' ? snapshotNode!.props ?? {} : {}),
+          ...(component.data ?? {}),
+        })
       }
     }
   }
@@ -1337,8 +746,11 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
   const componentDefinition = (
     tag: string,
     componentPath?: string,
+    serviceOwned = false,
   ): glassEasel.GeneralComponentDefinition => {
-    const key = componentPath ? `path:${componentPath}` : `tag:${tag}`
+    const key = componentPath
+      ? `${serviceOwned ? 'service-path' : 'path'}:${componentPath}`
+      : `${serviceOwned ? 'service-tag' : 'tag'}:${tag}`
     const existing = containers.get(key)
     if (existing) return existing
     const payload = componentPath ? componentDefinitions.get(componentPath) : undefined
@@ -1413,27 +825,7 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
         : {}),
       ...(behaviors.length > 0 ? { behaviors } : {}),
       ...(generics && Object.keys(generics).length > 0 ? { generics } : {}),
-      ...(payload?.methods && payload.methods.length > 0
-        ? {
-            methods: Object.fromEntries(
-              payload.methods.map((name) => [name, templateHandler(name)]),
-            ) as never,
-          }
-        : {}),
       ...(using && Object.keys(using).length > 0 ? { using } : {}),
-      ...(templates && componentPath
-        ? {
-            template: {
-              groupList: templates.groupList,
-              content: (name = '') => templates!.content(componentPath, name),
-              // WeChat's pageframe diffs the evaluated WXML instead of using
-              // glass's per-field binding-map fast path. WXS module state is
-              // outside component data, so only a full template pass can
-              // refresh calls such as `{{state.peek()}}`.
-              updateMode: 'virtualTree',
-            } as never,
-          }
-        : {}),
     }).general()
     if (componentPath) resolvingComponents.delete(componentPath)
     containers.set(key, definition)
@@ -1473,42 +865,19 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
   let tabFrameRootId = ''
   let tabFramePageId = ''
   let tabFramePagePath = ''
-  let tabFrameComponents: RenderComponentIdentity[] = []
   let mounted = false
   let pageScopeName = ''
-  let pageUsing: Record<string, string> = {}
   let behaviorScheme = DEFAULT_BEHAVIOR_SCHEME
   let rootDirty = false
 
-  const pageUsingDefinitions = (): Record<string, glassEasel.GeneralComponentDefinition> => {
-    const using = usingDefinitions(undefined)
-    for (const [tag, path] of Object.entries(pageUsing)) {
-      if (!tag || !path || resolvingComponents.has(path)) continue
-      const placeholder = pagePlaceholders[path] ?? pagePlaceholders[`/${path}`]
-      if (!componentDefinitions.has(path) && placeholder) {
-        const definition = definitions[placeholder as BuiltinComponentTag]
-        if (definition) {
-          using[tag] = definition
-          continue
-        }
-      }
-      using[tag] = componentDefinition(tag, path)
-    }
-    return using
-  }
-
   /**
-   * Rebuild the root with the page facts known before mount: the style scope
-   * (`~class`) and the page's `usingComponents` (needed to resolve
-   * `generic:alias` targets declared on page-level components). Deferred to the
-   * start of `mount` so both facts apply in a single rebuild.
+   * Rebuild the root with the page style scope (`~class`) known before mount.
    */
   const rebuildRoot = (): void => {
     if (mounted || !rootDirty) return
     rootDirty = false
-    const using = pageUsingDefinitions()
     const previous = root
-    root = createRoot(pageScopeName || undefined, using)
+    root = createRoot(pageScopeName || undefined, usingDefinitions(undefined))
     rootElement = root.getBackendElement() as unknown as HTMLElement | null
     if (rootElement && options.container) options.container.replaceChildren(rootElement)
     ;(previous as unknown as { destroy?: () => void }).destroy?.()
@@ -1518,13 +887,6 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
   const setPageScope = (name: string): void => {
     if (!name || mounted || name === pageScopeName) return
     pageScopeName = name
-    rootDirty = true
-  }
-
-  /** Page-level `usingComponents`, installed before the first mount. */
-  const setPageUsing = (using: Record<string, string>): void => {
-    if (!using || mounted) return
-    pageUsing = using
     rootDirty = true
   }
 
@@ -1618,18 +980,22 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
   }
 
   let localIdCounter = 0
-  /** Elements carry no service id; the render tree owns their identity. */
+  /** Fallback id for synthetic nodes in direct `mount()` unit tests. */
   const ensureNodeId = (node: RenderNode): string => {
     if (!node.id) {
       localIdCounter += 1
-      node.id = `${RENDER_LOCAL_ID_PREFIX}${localIdCounter}`
+      node.id = `host:${localIdCounter}`
     }
     return node.id ?? null
   }
 
-  const createText = (node: RenderText, owner: AnyComponent): glassEasel.TextNode => {
+  const createText = (
+    node: RenderText,
+    owner: AnyComponent,
+    creationShadow?: ShadowLike,
+  ): glassEasel.TextNode => {
     ensureNodeId(node)
-    const text = lightShadow(owner).createTextNode(node.text)
+    const text = (creationShadow ?? lightShadow(owner)).createTextNode(node.text)
     nodes.set(node.id!, text)
     currentTree.set(node.id!, node)
     return text
@@ -1796,10 +1162,22 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
     target: unknown,
     resolvedSemantic?: ReturnType<typeof semanticGlassTarget>,
   ): { identity?: string; geometry?: RenderEventGeometry } => {
+    if (target && typeof target === 'object') {
+      const directId = idByComponent.get(target)
+      if (directId) {
+        const backend = backendElementOf(target)
+        return {
+          identity: directId,
+          ...(backend ? { geometry: geometryOf(backend, directId) } : {}),
+        }
+      }
+    }
     const semantic = resolvedSemantic ?? semanticGlassTarget(target)
     if (semantic) {
       const backend = backendElementOf(semantic.node)
-      const componentId = backend?.getAttribute(TINY_ENGINE_NAMING.nodeIdAttribute) ?? ''
+      const componentId = idByComponent.get(semantic.node as object)
+        ?? backend?.getAttribute(TINY_ENGINE_NAMING.nodeIdAttribute)
+        ?? ''
       const identity = componentId || glassTargetLocator(semantic)
       return {
         ...(identity ? { identity } : {}),
@@ -1884,7 +1262,12 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
   const renderIdentityOfViewId = (id: string | undefined): string | undefined => {
     if (!id) return undefined
     const node = currentTree.get(id)
-    if (node?.type === 'element' && node.component === true) return id
+    if (
+      node?.type === 'element'
+      && (node.component === true || (node as ServiceOwnedRenderNode).serviceOwned === true)
+    ) {
+      return id
+    }
     return locatorOfNodeId(id)
   }
 
@@ -1905,8 +1288,11 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
     const targetGeometry = renderTarget.geometry
     const targetId = renderTarget.identity
     const eventToken = (event as unknown as Record<string, unknown>)[EVENT_RETURN_TOKEN_FIELD]
+    const serviceOwned = (node as ServiceOwnedRenderNode).serviceOwned === true
     const payload: GlassRenderEvent = {
-      id: node.component === true ? node.id! : locatorOfNodeId(node.id!) ?? node.id!,
+      id: node.component === true || serviceOwned
+        ? node.id!
+        : locatorOfNodeId(node.id!) ?? node.id!,
       name,
       ...(currentTarget ? { currentTarget } : {}),
       ...(targetId ? { targetId } : {}),
@@ -2012,38 +1398,6 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
     cleanups.push(() => {
       element.removeEventListener('touchstart', collect, { capture: true })
       element.removeEventListener('touchmove', guard, { capture: false })
-    })
-  }
-
-  const clearPageFrameTouchMoveGuards = (): void => {
-    for (const cleanup of pageFrameTouchMoveCleanups.values()) cleanup()
-    pageFrameTouchMoveCleanups.clear()
-  }
-
-  const queuePageFrameTouchMoveGuards = (): void => {
-    if (!pageFrameRoot) return
-    queueMicrotask(() => {
-      if (
-        !pageFrameRoot
-        || !rootElement
-        || typeof (rootElement as { querySelectorAll?: unknown }).querySelectorAll !== 'function'
-      ) return
-      const marked = new Set(
-        Array.from(rootElement.querySelectorAll(`[${TINY_ENGINE_NAMING.catchTouchMoveAttribute}]`)),
-      )
-      for (const [element, cleanup] of pageFrameTouchMoveCleanups) {
-        if (marked.has(element) && element.isConnected) continue
-        cleanup()
-        pageFrameTouchMoveCleanups.delete(element)
-      }
-      for (const element of marked) {
-        if (pageFrameTouchMoveCleanups.has(element)) continue
-        const cleanups: Array<() => void> = []
-        attachTouchMoveGuard(element as HTMLElement, cleanups)
-        pageFrameTouchMoveCleanups.set(element, () => {
-          for (const cleanup of cleanups) cleanup()
-        })
-      }
     })
   }
 
@@ -2512,6 +1866,81 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
     if (cleanups.length > 0) eventCleanups.set(node.id!, cleanups)
   }
 
+  const attachServiceWxsEvents = (
+    node: RenderElement,
+    component: AnyComponent,
+    bindings: WxsHandlerBinding[],
+  ): void => {
+    if (bindings.length === 0) return
+    const element = component.getBackendElement() as unknown as HTMLElement | null
+    if (!element) {
+      const previous = pendingWxsEvents.get(node.id!)
+      pendingWxsEvents.set(node.id!, () => {
+        previous?.()
+        attachServiceWxsEvents(node, component, bindings)
+      })
+      return
+    }
+    const cleanups = eventCleanups.get(node.id!) ?? []
+    for (const binding of bindings) {
+      const listener = (event: glassEasel.Event<unknown> & {
+        touches?: unknown
+        changedTouches?: unknown
+        native?: Record<string, unknown>
+      }): void => {
+        const original = (event as unknown as { getOriginalEvent?: () => unknown })
+          .getOriginalEvent?.()
+        if (serviceEventDepth === 0) {
+          if (original && binding.name.startsWith('touch') && isHandledNativeEvent(original)) return
+          if (!shouldForwardGlassEvent(binding.name, original)) return
+        }
+        const payload = buildRenderEventPayload(
+          node,
+          element,
+          binding.name,
+          event,
+          original,
+        ) as unknown as Record<string, unknown>
+        if (payload.currentTarget && node.dataset) {
+          const dataset = plainDataset(node.dataset)
+          payload.currentTarget = {
+            ...(payload.currentTarget as Record<string, unknown>),
+            ...(dataset ? { dataset } : {}),
+          }
+        }
+        const targetNode = payload.target && (payload.target as { viewId?: string }).viewId
+          ? currentTree.get((payload.target as { viewId: string }).viewId)
+          : undefined
+        if (payload.target && targetNode?.type === 'element' && targetNode.dataset) {
+          const dataset = plainDataset(targetNode.dataset)
+          payload.target = {
+            ...(payload.target as Record<string, unknown>),
+            ...(dataset ? { dataset } : {}),
+          }
+        }
+        dispatchWxs(binding, node, element, payload, () => {
+          event.preventDefault()
+          event.stopPropagation()
+          if (binding.name !== 'touchmove') {
+            ;(original as { preventDefault?: () => void } | undefined)?.preventDefault?.()
+          }
+        })
+      }
+      component.addListener(binding.name, listener as never, {
+        capture: binding.capture === true,
+        final: binding.catch === true,
+        mutated: binding.mutated === true,
+      })
+      cleanups.push(() => component.removeListener(binding.name, listener as never, {
+        capture: binding.capture === true,
+      }))
+      if (binding.catch === true && binding.name === 'touchmove') {
+        attachTouchMoveGuard(element, cleanups)
+      }
+    }
+    if (cleanups.length > 0) eventCleanups.set(node.id!, cleanups)
+  }
+
   const flushPendingWxsEvents = (): void => {
     for (const [id, attach] of pendingWxsEvents) {
       const component = nodes.get(id)
@@ -2524,123 +1953,99 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
 
   const flushAllWxsProps = (): void => {
     for (const [id, node] of currentTree) {
-      if (node.type !== 'element' || node.component === true || parseWxsProps(node.props).length === 0) continue
+      if (node.type !== 'element' || parseWxsProps(node.props).length === 0) continue
+      const serviceOwned = (node as ServiceOwnedRenderNode).serviceOwned === true
+      if (node.component === true && !serviceOwned) continue
       const component = nodes.get(id)
       if (!component || glassEasel.TextNode.isTextNode(component)) continue
-      applyWxsProps(node, component, wxsPropSnapshots.get(id))
+      const values = node.component === true
+        ? {
+            ...(node.props ?? {}),
+            ...((component as unknown as { data?: Record<string, unknown> }).data ?? {}),
+          }
+        : undefined
+      applyWxsProps(node, component, wxsPropSnapshots.get(id), values)
     }
   }
 
-  const queuePageFrameWxsProps = (): void => {
-    if (!pageFrameRoot) return
-    queueMicrotask(() => {
-      const rootNode = rootElement
-      if (!rootNode || typeof rootNode.querySelectorAll !== 'function') return
-      const nodes: HTMLElement[] = Array.from(
-        rootNode.querySelectorAll(`[${WXS_PROPS_PROP}]`),
-      )
-      if (rootNode.hasAttribute(WXS_PROPS_PROP)) nodes.unshift(rootNode)
-      for (const element of nodes) {
-        const raw = element.getAttribute(WXS_PROPS_PROP) ?? ''
-        const bindings = parseWxsProps({ [WXS_PROPS_PROP]: raw })
-        if (bindings.length === 0) continue
-        const component = (element as unknown as { __wxElement?: unknown }).__wxElement
-        const values = (component as { data?: Record<string, unknown> } | undefined)?.data
-        if (!values) continue
-        const currentValues = { ...values }
-        const owner = element.hasAttribute(TINY_ENGINE_NAMING.nodeIdAttribute)
-          ? element
-          : wxsOwnerElement(element)
-        const descriptor = wxsDescriptorFor(element, owner)
-        const previous = pageFrameWxsPropSnapshots.get(element) ?? {}
-        const next: Record<string, unknown> = {}
-        for (const binding of bindings) {
-          const nextValue = Object.hasOwn(currentValues, binding.prop)
-            ? currentValues[binding.prop]
-            : element.getAttribute(binding.prop)
-          const oldValue = previous[binding.prop]
-          next[binding.prop] = nextValue
-          if (!Object.hasOwn(previous, binding.prop)) {
-            try {
-              wxsRuntime.invoke(
-                binding.moduleId,
-                binding.exportPath,
-                [nextValue, undefined, descriptor],
-              )
-            } catch {
-              // A failing change:prop observer must not break the page.
-            }
-            continue
-          }
-          if (Object.is(nextValue, oldValue)) continue
-          try {
-            wxsRuntime.invoke(
-              binding.moduleId,
-              binding.exportPath,
-              [nextValue, oldValue, descriptor],
-            )
-          } catch {
-            // A failing change:prop observer must not break the page.
-          }
+  type ServiceOwnedRenderNode = RenderElement & {
+    serviceOwned?: boolean
+    serviceShadowChildren?: RenderNode[]
+    serviceWxsBindings?: WxsHandlerBinding[]
+  }
+
+  const attachNodeEvents = (
+    node: RenderElement,
+    component: AnyComponent,
+  ): void => {
+    const serviceWxsBindings = (node as ServiceOwnedRenderNode).serviceWxsBindings
+    const serviceWxsNames = new Set(serviceWxsBindings?.map((binding) => binding.name) ?? [])
+    const dynamicBindings = parseWxsDynamicEvents(node.props)
+      .filter((binding) => !serviceWxsNames.has(binding.name))
+    const dynamicWxsNames = new Set([
+      ...dynamicBindings.map((binding) => binding.name),
+      ...(serviceWxsBindings?.map((binding) => binding.name) ?? []),
+    ])
+    attachEvents(node, component, dynamicWxsNames)
+    attachDynamicWxsEvents(node, component, dynamicBindings)
+    if (serviceWxsBindings && serviceWxsBindings.length > 0) {
+      attachServiceWxsEvents(node, component, serviceWxsBindings)
+    }
+    if (node.props?.[TINY_ENGINE_NAMING.catchTouchMoveAttribute]) {
+      const attachGuard = (): void => {
+        const element = component.getBackendElement() as unknown as HTMLElement | null
+        if (!element) {
+          const previous = pendingWxsEvents.get(node.id!)
+          pendingWxsEvents.set(node.id!, () => {
+            previous?.()
+            attachGuard()
+          })
+          return
         }
-        pageFrameWxsPropSnapshots.set(element, next)
+        const cleanups = eventCleanups.get(node.id!) ?? []
+        attachTouchMoveGuard(element, cleanups)
+        if (cleanups.length > 0) eventCleanups.set(node.id!, cleanups)
       }
-    })
+      attachGuard()
+    }
+  }
+
+  const rebindNodeEvents = (
+    node: RenderElement,
+    component: AnyComponent,
+  ): void => {
+    const id = node.id!
+    for (const cleanup of eventCleanups.get(id) ?? []) cleanup()
+    eventCleanups.delete(id)
+    pendingWxsEvents.delete(id)
+    attachNodeEvents(node, component)
   }
 
   const createElement = (
     node: RenderElement,
     owner: AnyComponent,
     inheritedExternal?: Record<string, string[]>,
+    creationShadow?: ShadowLike,
   ): AnyComponent => {
     ensureNodeId(node)
     const builtin = builtinTags.has(node.tag)
+    const serviceOwned = (node as ServiceOwnedRenderNode).serviceOwned === true
     const definition = builtin
       ? definitions[node.tag as BuiltinComponentTag]
-      : componentDefinition(node.tag, node.componentPath)
+      : componentDefinition(node.tag, node.componentPath, serviceOwned)
     if (!definition) throw new Error(`no render definition for tag: ${node.tag}`)
-    // `generic:alias="tag"` overrides a generic declaration. Glass resolves the
-    // tag against the *owner's* `using` map: the payload map for components,
-    // and the page's `usingComponents` (`pageUsing`) for page-level nodes.
-    const genericTargets: Record<string, string> = {}
-    const genericProps = Object.entries(node.props ?? {})
-      .filter(([key]) => key.startsWith('generic:'))
-    if (genericProps.length > 0) {
-      const ownerPath = componentPathByComponent.get(owner)
-      // The page root has no definition payload; its `usingComponents` table
-      // arrives with the flow (`setPageUsing`).
-      const ownerUsing = ownerPath
-        ? componentDefinitions.get(ownerPath)?.using ?? {}
-        : (owner === root ? pageUsing : {})
-      for (const [key, value] of genericProps) {
-        const alias = key.slice('generic:'.length)
-        const tagName = String(value ?? '')
-        if (alias && ownerUsing[tagName]) {
-          genericTargets[alias] = tagName
-          continue
-        }
-        diagnosticSink?.({
-          severity: 'warning',
-          code: DIAGNOSTIC_CODES.UNSUPPORTED_COMPONENT_GENERIC,
-          message: `generic "${alias}" of ${node.tag} cannot resolve "${tagName}" in the parent render definition`,
-          details: { componentPath: node.componentPath, alias, target: tagName },
-        })
-      }
-    }
     // The definition carries the `tiny-` host prefix (`hostNodeTagName` ends
     // with `*`), so both built-in and user components are created from their
     // WXML tag and glass derives the backend element name.
-    const shadowRoot = lightShadow(owner) as unknown as {
+    const shadowRoot = (creationShadow ?? lightShadow(owner)) as unknown as {
       createComponentByDef: (
         tagName: string,
         componentDef: glassEasel.GeneralComponentDefinition,
-        genericTargets?: Record<string, string>,
       ) => AnyComponent
     }
     const component = shadowRoot.createComponentByDef(
       node.tag,
       definition,
-      Object.keys(genericTargets).length > 0 ? genericTargets : undefined,
     )
     if (node.componentPath) componentPathByComponent.set(component, node.componentPath)
     if (node.slot) {
@@ -2679,9 +2084,7 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
       ;(component as unknown as { setData?: (next: Record<string, unknown>) => void })
         .setData?.(storedData)
     }
-    const dynamicBindings = parseWxsDynamicEvents(node.props)
-    attachEvents(node, component, new Set(dynamicBindings.map((binding) => binding.name)))
-    attachDynamicWxsEvents(node, component, dynamicBindings)
+    attachNodeEvents(node, component)
     if (builtin) {
       const props = node.props ?? {}
       for (const name of ['placeholder-class', 'hover-class']) {
@@ -2708,6 +2111,18 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
       appendChild(component, child.type === 'text'
         ? createText(child, childOwner)
         : createElement(child, childOwner, external))
+    }
+    const shadowChildren = (node as ServiceOwnedRenderNode).serviceShadowChildren
+    if (shadowChildren && shadowChildren.length > 0) {
+      const shadow = component.shadowRoot as unknown as ShadowLike & {
+        appendChild: (child: unknown) => void
+      }
+      for (const child of shadowChildren) {
+        const childNode = child.type === 'text'
+          ? createText(child, component, shadow)
+          : createElement(child, component, external, shadow)
+        shadow.appendChild(childNode)
+      }
     }
     return component
   }
@@ -2897,7 +2312,13 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
     const external = node.externalClasses ?? externalByNode.get(node.id!)
     externalByNode.set(node.id!, external)
     queueElementClass(node, component, external)
-    applyWxsProps(node, component, wxsPropSnapshots.get(node.id!))
+    const wxsValues = node.component === true
+      ? {
+          ...(node.props ?? {}),
+          ...((component as unknown as { data?: Record<string, unknown> }).data ?? {}),
+        }
+      : undefined
+    applyWxsProps(node, component, wxsPropSnapshots.get(node.id!), wxsValues)
   }
 
   const emitPageReRender = (): void => {
@@ -2960,10 +2381,8 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
     // push it into the freshly created instances now, and again after glass has
     // finished the first render pass (a component initializes its data during
     // attach, which would otherwise overwrite an earlier patch).
-    bindNestedComponentInstances()
     applyComponentDataToNodes(componentData)
     queueMicrotask(() => {
-      bindNestedComponentInstances(true)
       applyComponentDataToNodes(componentData)
     })
     emitPageReRender()
@@ -3239,7 +2658,6 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
       eventCleanups.delete(id)
       nodes.delete(id)
       currentTree.delete(id)
-      componentInstancesByOwner.delete(id)
     }
     tabBarNodeIds.clear()
     ;(tabBarRoot as unknown as { destroy?: () => void } | undefined)?.destroy?.()
@@ -3249,188 +2667,759 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
     tabFrameRootId = ''
     tabFramePageId = ''
     tabFramePagePath = ''
-    tabFrameComponents = []
+    serviceTabBarRequest = undefined
     tabBarContainer?.remove()
     tabBarContainer = null
   }
 
-  const indexPageFrameHints = (
-    hints: RenderNode | undefined,
-    rootViewId: string,
-    pagePath: string,
-  ): void => {
-    if (hints?.type !== 'element') return
-    const tabBarEntries = [...currentTree].filter(([id]) => tabBarNodeIds.has(id))
-    currentTree.clear()
-    const visit = (node: RenderNode): void => {
-      if (node.id) currentTree.set(node.id, node)
-      if (node.type !== 'element') return
-      for (const child of node.children ?? []) visit(child)
-    }
-    visit(hints)
-    if (!currentTree.has(rootViewId)) {
-      currentTree.set(rootViewId, {
-        type: 'element',
-        id: rootViewId,
-        tag: pagePath,
-      })
-    }
-    for (const [id, node] of tabBarEntries) currentTree.set(id, node)
+  let serviceNodeTree: NodeOperationMirror | undefined
+  let servicePageRootId = ''
+  let servicePageId = ''
+  let servicePagePath = ''
+  let serviceTabBarRequest: ServicePageMount | undefined
+
+  const nodeOperationProps = (node: MirrorNode): Record<string, unknown> => {
+    const props: Record<string, unknown> = { ...node.attributes }
+    if (node.domId) props.id = node.domId
+    if (node.classes.length > 0) props.class = node.classes.join(' ')
+    if (node.styleText) props.style = node.styleText
+    return props
   }
 
-  const indexTabFrameHints = (
-    hints: RenderNode | undefined,
-    rootViewId: string,
-    pagePath: string,
-  ): void => {
-    for (const id of tabBarNodeIds) {
-      if (id === tabFrameRootId) continue
-      for (const cleanup of eventCleanups.get(id) ?? []) cleanup()
-      eventCleanups.delete(id)
-      nodes.delete(id)
-      currentTree.delete(id)
+  const nodeOperationExternalClasses = (
+    node: MirrorNode,
+  ): Record<string, string[]> | undefined => {
+    const result: Record<string, string[]> = {}
+    for (const [name, targets] of Object.entries(node.classAliases)) {
+      if (targets.length > 0) result[name] = [...targets]
     }
-    tabBarNodeIds.clear()
-    if (hints?.type === 'element') {
-      const visit = (node: RenderNode): void => {
-        if (node.id) {
-          currentTree.set(node.id, node)
-          tabBarNodeIds.add(node.id)
-        }
-        if (node.type !== 'element') return
-        for (const child of node.children ?? []) visit(child)
+    return Object.keys(result).length > 0 ? result : undefined
+  }
+
+  const nodeOperationEvents = (node: MirrorNode): NonNullable<RenderElement['events']> => {
+    const bindings = new Map<
+      string,
+      { name: string; capture?: boolean; catch?: boolean; mutated?: boolean }
+    >()
+    for (const listener of node.listeners) {
+      const key = `${listener.event}\0${listener.capture ? 'capture' : 'bubble'}`
+      const binding = bindings.get(key) ?? {
+        name: listener.event,
+        ...(listener.capture ? { capture: true } : {}),
       }
-      visit(hints)
+      if (listener.mutLevel === 2) binding.catch = true
+      else if (listener.mutLevel === 1) binding.mutated = true
+      bindings.set(key, binding)
     }
-    if (!currentTree.has(rootViewId)) {
-      currentTree.set(rootViewId, {
-        type: 'element',
-        id: rootViewId,
-        tag: pagePath,
-      })
-    }
-    tabBarNodeIds.add(rootViewId)
+    return [...bindings.values()]
   }
 
-  const mountPage = (request: PageFrameMount): void => {
-    if (!templates) throw new Error('pageframe mount requires compiled templates')
-    const rootViewId = request.rootViewId ?? request.pageId
-    const indexHints = (hints: RenderNode | undefined): void => {
-      indexPageFrameHints(hints, rootViewId, request.pagePath)
+  const nodeOperationWxsBindings = (node: MirrorNode): WxsHandlerBinding[] => {
+    const seen = new Set<string>()
+    const result: WxsHandlerBinding[] = []
+    for (const binding of node.wxsBindings) {
+      const key = [
+        binding.event,
+        binding.moduleId,
+        binding.exportPath.join('.'),
+        binding.catch,
+        binding.capture,
+        binding.mutated,
+      ].join('\0')
+      if (seen.has(key)) continue
+      seen.add(key)
+      result.push({
+        name: binding.event,
+        moduleId: binding.moduleId,
+        exportPath: [...binding.exportPath],
+        ...(binding.catch ? { catch: true } : {}),
+        ...(binding.capture ? { capture: true } : {}),
+        ...(binding.mutated ? { mutated: true } : {}),
+      })
     }
-    if (
-      pageFrameRoot
-      && pageFramePageId === request.pageId
-      && pageFramePagePath === request.pagePath
-    ) {
-      const unresolved = new Set(Object.values(request.using ?? {}).filter(
-        (path) => path && !componentDefinitions.has(path),
-      ))
-      const hasPlaceholderState = (
-        Object.keys(pagePlaceholders).length > 0
-        || Object.keys(request.placeholders ?? {}).length > 0
+    return result
+  }
+
+  /**
+   * First service-tree slice: project elements/text that the service already
+   * evaluated into the existing host renderer. Built-in components still use
+   * their own host templates; user components become template-less shells
+   * whose shadow children are supplied by the service tree.
+   */
+  const nodeOperationRenderChildren = (
+    nodes: MirrorNode[],
+    slotContent?: MirrorNode[],
+  ): RenderNode[] => {
+    const result: RenderNode[] = []
+    for (const child of nodes) {
+      if (child.kind === 'virtual') {
+        if (child.tag === 'slot') {
+          const slotName = child.slotName ?? ''
+          const matched = slotContent?.filter(
+            (candidate) => (candidate.slot || '') === slotName,
+          ) ?? []
+          result.push(...nodeOperationRenderChildren(
+            matched.length > 0 ? matched : child.children,
+          ))
+        } else {
+          result.push(...nodeOperationRenderChildren(child.children, slotContent))
+        }
+        continue
+      }
+      if (child.kind === 'fragment') {
+        result.push(...nodeOperationRenderChildren(child.children, slotContent))
+        continue
+      }
+      const converted = nodeOperationRenderNode(child, slotContent)
+      if (converted) result.push(converted)
+    }
+    return result
+  }
+
+  const nodeOperationRenderNode = (
+    node: MirrorNode,
+    slotContent?: MirrorNode[],
+  ): RenderNode | null => {
+    if (node.kind === 'text') {
+      return { type: 'text', id: node.id, text: node.text }
+    }
+    if (node.kind === 'component') {
+      const shadowChildren = nodeOperationRenderChildren(
+        node.shadowRoot?.children ?? [],
+        node.children,
       )
-      const placeholderStateChanged = hasPlaceholderState && (
-        unresolved.size !== pageFrameUnresolvedUsing.size
-        || [...unresolved].some((path) => !pageFrameUnresolvedUsing.has(path))
-      )
-      if (placeholderStateChanged) {
-        pageFrameRoot = undefined
-        pageFramePageId = ''
-        pageFramePagePath = ''
-        pageFrameComponents = []
+      const events = nodeOperationEvents(node)
+      const wxsBindings = nodeOperationWxsBindings(node)
+      const externalClasses = nodeOperationExternalClasses(node)
+      const result: ServiceOwnedRenderNode = {
+        type: 'element',
+        id: node.id,
+        tag: node.tag,
+        component: true,
+        componentPath: node.componentPath,
+        props: nodeOperationProps(node),
+        ...(events.length > 0 ? { events } : {}),
+        ...(wxsBindings.length > 0 ? { serviceWxsBindings: wxsBindings } : {}),
+        ...(externalClasses ? { externalClasses } : {}),
+        serviceOwned: true,
+        ...(node.dataset && Object.keys(node.dataset).length > 0
+          ? { dataset: { ...node.dataset } }
+          : {}),
+        ...(node.scopes.length > 0 ? { scopes: [...node.scopes] } : {}),
+        ...(node.scopeChain.length > 0 ? { scopeChain: [...node.scopeChain] } : {}),
+        ...(node.slot ? { slot: node.slot } : {}),
+        ...(shadowChildren.length > 0 ? { serviceShadowChildren: shadowChildren } : {}),
+      }
+      return result
+    }
+    if (node.kind !== 'element') {
+      throw new Error(`service node tree does not support ${node.kind} nodes yet`)
+    }
+    const children = nodeOperationRenderChildren(node.children, slotContent)
+    const events = nodeOperationEvents(node)
+    const wxsBindings = nodeOperationWxsBindings(node)
+    const externalClasses = nodeOperationExternalClasses(node)
+    const result: ServiceOwnedRenderNode = {
+      type: 'element',
+      id: node.id,
+      tag: node.tag,
+      props: nodeOperationProps(node),
+      serviceOwned: true,
+      ...(events.length > 0 ? { events } : {}),
+      ...(wxsBindings.length > 0 ? { serviceWxsBindings: wxsBindings } : {}),
+      ...(externalClasses ? { externalClasses } : {}),
+      ...(node.dataset && Object.keys(node.dataset).length > 0
+        ? { dataset: { ...node.dataset } }
+        : {}),
+      ...(node.scopes.length > 0 ? { scopes: [...node.scopes] } : {}),
+      ...(node.scopeChain.length > 0 ? { scopeChain: [...node.scopeChain] } : {}),
+      ...(node.slot ? { slot: node.slot } : {}),
+      ...(children.length > 0 ? { children } : {}),
+    }
+    return result
+  }
+
+  const servicePageRenderNode = (): RenderNode | null => {
+    if (!serviceNodeTree || !servicePageRootId) return null
+    const pageRoot = serviceNodeTree.nodes.get(servicePageRootId)
+    if (!pageRoot || pageRoot.kind !== 'component') return null
+    const children = nodeOperationRenderChildren(
+      pageRoot.shadowRoot?.children ?? [],
+      pageRoot.children,
+    )
+    const rootNode: ServiceOwnedRenderNode = {
+      type: 'element',
+      id: pageRoot.id,
+      tag: TINY_ENGINE_NAMING.pageTag,
+      props: nodeOperationProps(pageRoot),
+      serviceOwned: true,
+      ...(pageRoot.dataset && Object.keys(pageRoot.dataset).length > 0
+        ? { dataset: { ...pageRoot.dataset } }
+        : {}),
+      ...(pageRoot.scopes.length > 0 ? { scopes: [...pageRoot.scopes] } : {}),
+      ...(pageRoot.scopeChain.length > 0 ? { scopeChain: [...pageRoot.scopeChain] } : {}),
+      ...(children.length > 0 ? { children } : {}),
+    }
+    return rootNode
+  }
+
+  const INCREMENTAL_NODE_OPERATIONS = new Set([
+    'setText',
+    'setAttribute',
+    'removeAttribute',
+    'setStyle',
+    'addClass',
+    'removeClass',
+    'setClassAlias',
+    'setDataset',
+    'setId',
+    'setListenerStats',
+    'addWxsBinding',
+    'removeWxsBinding',
+  ])
+
+  /**
+   * Common data updates (text, props, classes, style, dataset) change the
+   * existing glass nodes in place. Structural operations still take the
+   * whole-tree projection path until the incremental structural linker lands.
+   */
+  const applyIncrementalNodeOperations = (operations: NodeOperation[]): boolean => {
+    if (!serviceNodeTree) return false
+    if (!operations.every((operation) => INCREMENTAL_NODE_OPERATIONS.has(operation.op))) {
+      return false
+    }
+    const ids = new Set<string>()
+    const listenerIds = new Set<string>()
+    const aliasIds = new Set<string>()
+    for (const operation of operations) {
+      if (!('id' in operation)) return false
+      ids.add(operation.id)
+      if (operation.op === 'setClassAlias') aliasIds.add(operation.id)
+      if (
+        operation.op === 'setListenerStats'
+        || operation.op === 'addWxsBinding'
+        || operation.op === 'removeWxsBinding'
+        || ((operation.op === 'setAttribute' || operation.op === 'removeAttribute')
+          && (operation.name === WXS_DYNAMIC_PROP
+            || operation.name === TINY_ENGINE_NAMING.catchTouchMoveAttribute))
+      ) {
+        listenerIds.add(operation.id)
+      }
+    }
+    const patches: RenderPatch[] = []
+    const removedById = new Map<string, string[]>()
+    for (const id of ids) {
+      const mirrorNode = serviceNodeTree.nodes.get(id)
+      if (!mirrorNode) return false
+      if (mirrorNode.kind === 'text') {
+        patches.push({ type: 'text', target: id, text: mirrorNode.text })
+        continue
+      }
+      if (mirrorNode.kind !== 'element' && mirrorNode.kind !== 'component') return false
+      const current = currentTree.get(id)
+      if (current?.type !== 'element' || !nodes.get(id)) return false
+      const nextExternal = nodeOperationExternalClasses(mirrorNode)
+      if (nextExternal) current.externalClasses = nextExternal
+      else delete current.externalClasses
+      const nextProps = nodeOperationProps(mirrorNode)
+      const removed = Object.keys(current.props ?? {})
+        .filter((name) => !(name in nextProps))
+      patches.push({
+        type: 'props',
+        target: id,
+        props: nextProps,
+        ...(removed.length > 0 ? { removed } : {}),
+      })
+      if (removed.length > 0) removedById.set(id, removed)
+    }
+    applyPatches(patches)
+    for (const id of ids) {
+      const mirrorNode = serviceNodeTree.nodes.get(id)
+      if (!mirrorNode) continue
+      if (mirrorNode.kind === 'text') {
+        const current = currentTree.get(id)
+        if (current?.type === 'text') current.text = mirrorNode.text
+        continue
+      }
+      const current = currentTree.get(id)
+      if (current?.type !== 'element') continue
+      if (mirrorNode.dataset && Object.keys(mirrorNode.dataset).length > 0) {
+        current.dataset = { ...mirrorNode.dataset }
       } else {
-        if (request.using) pageUsing = request.using
-        if (request.scope) pageScopeName = request.scope
-        pageFrameComponents = [...(request.componentFlow ?? pageFrameComponents)]
-        if (request.placeholders) pagePlaceholders = request.placeholders
-        indexHints(request.renderHints)
-        indexPageComponentOwners(rootViewId, request.componentOwners)
-        const next = { ...request.data }
-        if (!sameDataPatch(pageData, next)) {
-          pageData = next
-          ;(pageFrameRoot as unknown as {
-            setData?: (value: Record<string, unknown>) => void
-          }).setData?.(next)
+        delete current.dataset
+      }
+      const removed = removedById.get(id)
+      if (!removed) continue
+      const component = nodes.get(id)
+      const element = component?.getBackendElement?.() as unknown as {
+        removeAttribute?: (name: string) => void
+      } | null
+      for (const name of removed) element?.removeAttribute?.(name)
+    }
+    if (aliasIds.size > 0) {
+      const refreshShadowExternal = (
+        children: RenderNode[] | undefined,
+        external: Record<string, string[]> | undefined,
+      ): void => {
+        for (const child of children ?? []) {
+          if (child.type !== 'element' || !child.id) continue
+          if (child.component === true) continue
+          const host = nodes.get(child.id)
+          externalByNode.set(child.id, external)
+          if (host && !glassEasel.TextNode.isTextNode(host)) {
+            queueElementClass(child, host, external)
+          }
+          refreshShadowExternal(child.children, external)
         }
-        bindNestedComponentInstances(true, false)
-        queuePageFrameWxsProps()
-        queuePageFrameTouchMoveGuards()
-        emitPageReRender()
-        return
+      }
+      for (const id of aliasIds) {
+        const current = currentTree.get(id)
+        if (current?.type !== 'element') continue
+        const nextExternal = current.externalClasses
+        externalByNode.set(id, nextExternal)
+        refreshShadowExternal(
+          (current as ServiceOwnedRenderNode).serviceShadowChildren,
+          nextExternal,
+        )
+      }
+      flushPendingClasses()
+    }
+    if (listenerIds.size > 0) {
+      for (const id of listenerIds) {
+        const mirrorNode = serviceNodeTree.nodes.get(id)
+        const current = currentTree.get(id)
+        const component = nodes.get(id)
+        if (
+          !mirrorNode
+          || (mirrorNode.kind !== 'element' && mirrorNode.kind !== 'component')
+          || current?.type !== 'element'
+          || !component
+          || glassEasel.TextNode.isTextNode(component)
+        ) continue
+        const events = nodeOperationEvents(mirrorNode)
+        if (events.length > 0) current.events = events
+        else delete current.events
+        const wxsBindings = nodeOperationWxsBindings(mirrorNode)
+        if (wxsBindings.length > 0) {
+          ;(current as ServiceOwnedRenderNode).serviceWxsBindings = wxsBindings
+        } else {
+          delete (current as ServiceOwnedRenderNode).serviceWxsBindings
+        }
+        rebindNodeEvents(current, component)
+      }
+      flushPendingWxsEvents()
+    }
+    return true
+  }
+
+  type ServiceHostChildContainer = {
+    childNodes: ArrayLike<unknown>
+    insertBefore: (child: unknown, reference: unknown) => void
+    removeChild: (child: unknown) => void
+  }
+
+  const serviceStructuralParent = (parentId: string): MirrorNode | undefined => {
+    let parent = serviceNodeTree?.nodes.get(parentId)
+    while (parent && (parent.kind === 'virtual' || parent.kind === 'fragment')) {
+      parent = parent.parentNode ?? undefined
+    }
+    return parent
+  }
+
+  const serviceSlotContentFor = (node: MirrorNode): MirrorNode[] | undefined => {
+    let current: MirrorNode | null = node
+    while (current) {
+      if (current.kind === 'shadow') return current.shadowHost?.children
+      current = current.parentNode
+    }
+    return undefined
+  }
+
+  const collectServiceSubtreeIds = (
+    node: RenderNode | undefined,
+    ids: Set<string>,
+  ): void => {
+    if (!node) return
+    if (node.id) ids.add(node.id)
+    if (node.type !== 'element') return
+    for (const child of node.children ?? []) collectServiceSubtreeIds(child, ids)
+    for (const child of (node as ServiceOwnedRenderNode).serviceShadowChildren ?? []) {
+      collectServiceSubtreeIds(child, ids)
+    }
+  }
+
+  const releaseServiceNode = (id: string): void => {
+    const snapshot = currentTree.get(id)
+    const host = nodes.get(id)
+    if (!snapshot && !host) return
+    const ids = new Set<string>()
+    collectServiceSubtreeIds(snapshot, ids)
+    for (const nodeId of ids) {
+      for (const cleanup of eventCleanups.get(nodeId) ?? []) cleanup()
+      eventCleanups.delete(nodeId)
+      pendingClasses.delete(nodeId)
+      pendingWxsEvents.delete(nodeId)
+      wxsPropSnapshots.delete(nodeId)
+      externalByNode.delete(nodeId)
+      nodes.delete(nodeId)
+      currentTree.delete(nodeId)
+    }
+    if (!host) return
+    const parent = (host as unknown as {
+      parentNode?: { removeChild?: (child: unknown) => void }
+    }).parentNode
+    parent?.removeChild?.(host)
+    destroyComponent(host)
+  }
+
+  const reconcileServiceParent = (parent: MirrorNode): boolean => {
+    if (!serviceNodeTree) return false
+    let hostContainer: ServiceHostChildContainer
+    let hostOwner: AnyComponent
+    let creationShadow: ShadowLike | undefined
+    let inheritedExternal: Record<string, string[]> | undefined
+    if (parent.kind === 'shadow') {
+      const shadowHost = parent.shadowHost
+      if (!shadowHost) return false
+      const hostComponent = nodes.get(shadowHost.id)
+      if (!hostComponent || glassEasel.TextNode.isTextNode(hostComponent)) return false
+      hostOwner = hostComponent
+      inheritedExternal = externalByNode.get(shadowHost.id)
+      const shadow = hostComponent.shadowRoot as unknown as ShadowLike | undefined
+      if (!shadow) return false
+      creationShadow = shadow
+      hostContainer = shadow as unknown as ServiceHostChildContainer
+    } else if (parent.kind === 'element') {
+      const hostComponent = nodes.get(parent.id)
+      if (!hostComponent || glassEasel.TextNode.isTextNode(hostComponent)) return false
+      hostOwner = hostComponent
+      inheritedExternal = externalByNode.get(parent.id)
+      const container = parentChildren(parent.id)
+      if (!container) return false
+      hostContainer = container as unknown as ServiceHostChildContainer
+    } else {
+      return false
+    }
+
+    const desired = nodeOperationRenderChildren(
+      parent.children,
+      serviceSlotContentFor(parent),
+    )
+    for (const child of desired) {
+      const id = child.id
+      if (!id) return false
+      if (nodes.has(id)) continue
+      if (child.type === 'text') {
+        createText(child, hostOwner, creationShadow)
+      } else {
+        createElement(child, hostOwner, inheritedExternal, creationShadow)
       }
     }
-    if (request.using) pageUsing = request.using
-    if (request.scope) pageScopeName = request.scope
-    pagePlaceholders = request.placeholders ?? {}
-    pageFrameComponents = [...(request.componentFlow ?? [])]
-    pageFrameUnresolvedUsing = new Set(Object.values(pageUsing).filter(
-      (path) => path && !componentDefinitions.has(path),
+    for (let index = 0; index < desired.length; index += 1) {
+      const id = desired[index]!.id
+      if (!id) return false
+      const hostChild = nodes.get(id)
+      if (!hostChild) return false
+      if (hostContainer.childNodes[index] !== hostChild) {
+        hostContainer.insertBefore(hostChild, hostContainer.childNodes[index] ?? null)
+      }
+    }
+    while (hostContainer.childNodes.length > desired.length) {
+      hostContainer.removeChild(hostContainer.childNodes[desired.length])
+    }
+
+    if (parent.kind === 'shadow') {
+      const shadowHost = parent.shadowHost!
+      const snapshot = currentTree.get(shadowHost.id)
+      if (!snapshot || snapshot.type !== 'element') return false
+      if (shadowHost.id === servicePageRootId) {
+        snapshot.children = desired
+      } else {
+        ;(snapshot as ServiceOwnedRenderNode).serviceShadowChildren = desired
+      }
+    } else {
+      const snapshot = currentTree.get(parent.id)
+      if (!snapshot || snapshot.type !== 'element') return false
+      snapshot.children = desired
+    }
+    for (const child of desired) {
+      if (child.id) currentTree.set(child.id, child)
+    }
+    return true
+  }
+
+  const collectSlotContainerParents = (
+    node: MirrorNode,
+    targets: Set<MirrorNode>,
+  ): boolean => {
+    for (const child of node.children) {
+      if (child.kind === 'virtual' && child.tag === 'slot') {
+        const hostParent = serviceStructuralParent(node.id)
+        if (!hostParent || (hostParent.kind !== 'element' && hostParent.kind !== 'shadow')) {
+          return false
+        }
+        targets.add(hostParent)
+        continue
+      }
+      if (child.kind === 'element' || child.kind === 'virtual' || child.kind === 'fragment') {
+        if (!collectSlotContainerParents(child, targets)) return false
+        continue
+      }
+      if (child.kind === 'component') {
+        // Forwarded slots inside a nested component's light children still fall
+        // back to a remount so both shadow trees redistribute consistently.
+        const hasForwardedSlot = (candidate: MirrorNode): boolean => (
+          candidate.children.some((entry) => (
+            (entry.kind === 'virtual' && entry.tag === 'slot')
+            || hasForwardedSlot(entry)
+          ))
+        )
+        if (hasForwardedSlot(child)) return false
+      }
+    }
+    return true
+  }
+
+  const STRUCTURAL_PARENT_OPERATIONS = new Set([
+    'appendChild',
+    'insertBefore',
+    'removeChild',
+    'replaceChild',
+    'spliceChildren',
+  ])
+
+  const STRUCTURAL_NODE_OPERATIONS = new Set([
+    'createElement',
+    'createText',
+    'createComponent',
+    'createVirtual',
+    'createFragment',
+    ...STRUCTURAL_PARENT_OPERATIONS,
+    'release',
+  ])
+
+  /**
+   * Reconcile every directly affected host parent from the service mirror.
+   * This covers create/append/insert/remove/replace/splice in one pass without
+   * interpreting the backend's intermediate mutation sequence. Operations
+   * that change a component's light children still fall back to a remount for
+   * now, because they require slot redistribution across its shadow tree.
+   */
+  const applyStructuralNodeOperations = (operations: NodeOperation[]): boolean => {
+    if (!serviceNodeTree) return false
+    if (!operations.some((operation) => STRUCTURAL_NODE_OPERATIONS.has(operation.op))) {
+      return false
+    }
+    const existing = new Set(nodes.keys())
+    const parentIds = new Set<string>()
+    const releases = new Set<string>()
+    const dataOperations: NodeOperation[] = []
+    for (const operation of operations) {
+      if (STRUCTURAL_PARENT_OPERATIONS.has(operation.op)) {
+        if (!('parent' in operation)) return false
+        parentIds.add(operation.parent)
+        continue
+      }
+      switch (operation.op) {
+        case 'createElement':
+        case 'createText':
+        case 'createComponent':
+        case 'createVirtual':
+        case 'createFragment':
+          continue
+        case 'release':
+          releases.add(operation.id)
+          continue
+        case 'setComponentPath':
+        case 'setInheritSlots':
+        case 'setSlot':
+        case 'setSlotName':
+        case 'setSlotElement':
+          if (existing.has(operation.id)) return false
+          continue
+        case 'setListenerStats':
+        case 'addWxsBinding':
+        case 'removeWxsBinding':
+          if (existing.has(operation.id)) dataOperations.push(operation)
+          continue
+        case 'setModelBindingStat':
+          return false
+        default:
+          if (INCREMENTAL_NODE_OPERATIONS.has(operation.op)) {
+            dataOperations.push(operation)
+            continue
+          }
+          return false
+      }
+    }
+    if (releases.has(servicePageRootId) || (tabFrameRootId && releases.has(tabFrameRootId))) {
+      return false
+    }
+    const parents = new Set<MirrorNode>()
+    for (const parentId of parentIds) {
+      const parent = serviceStructuralParent(parentId)
+      if (!parent) return false
+      if (parent.kind === 'component') {
+        if (!parent.shadowRoot) return false
+        if (!collectSlotContainerParents(parent.shadowRoot, parents)) return false
+        continue
+      }
+      if (parent.kind !== 'element' && parent.kind !== 'shadow') return false
+      parents.add(parent)
+    }
+    for (const parent of parents) {
+      if (parent.kind === 'shadow') {
+        const shadowHost = parent.shadowHost
+        if (!shadowHost) return false
+        if (!nodes.has(shadowHost.id)) continue
+      } else if (!nodes.has(parent.id)) {
+        continue
+      }
+      if (!reconcileServiceParent(parent)) return false
+    }
+    const existingDataOperations = dataOperations.filter((operation) => (
+      'id' in operation
+      && existing.has(operation.id)
+      && !releases.has(operation.id)
+      && nodes.has(operation.id)
     ))
-    pageData = { ...request.data }
-    clearPageFrameTouchMoveGuards()
+    if (existingDataOperations.length > 0
+      && !applyIncrementalNodeOperations(existingDataOperations)) {
+      return false
+    }
+    for (const id of releases) releaseServiceNode(id)
+    applyPatches([])
+    return true
+  }
+
+  const mountServiceTabBar = (request: ServicePageMount): boolean => {
+    if (!serviceNodeTree) return false
+    const rootViewId = request.rootViewId ?? request.pageId
+    const serviceTabNode = serviceNodeTree.nodes.get(rootViewId)
+    if (!serviceTabNode || serviceTabNode.kind !== 'component') return false
+    if (
+      tabBarRoot
+      && tabFramePageId === request.pageId
+      && tabFramePagePath === request.pagePath
+      && tabFrameRootId === rootViewId
+    ) {
+      serviceTabBarRequest = request
+      emitPageReRender()
+      return true
+    }
     clearTabBar()
+    const converted = nodeOperationRenderNode(serviceTabNode)
+    if (!converted || converted.type !== 'element') return false
+    const ownerDocument = options.container?.ownerDocument
+      ?? (typeof document === 'undefined' ? undefined : document)
+    if (ownerDocument?.body) {
+      tabBarContainer = ownerDocument.createElement('div')
+      tabBarContainer.setAttribute('data-tiny-tabbar-root', '')
+      tabBarContainer.style.cssText = [
+        'position:fixed',
+        'left:0',
+        'right:0',
+        'bottom:0',
+        'z-index:1000',
+        'pointer-events:none',
+      ].join(';')
+      ;(options.container ?? ownerDocument.body).appendChild(tabBarContainer)
+    }
+    tabBarRoot = createRoot(request.scope || pageScopeName || undefined)
+    tabBarRootElement = tabBarRoot.getBackendElement() as unknown as HTMLElement | null
+    if (tabBarRootElement) {
+      const style = (tabBarRootElement as unknown as {
+        style?: { pointerEvents?: string }
+      }).style
+      if (style) style.pointerEvents = 'auto'
+      tabBarContainer?.replaceChildren(tabBarRootElement)
+    }
+    const shadow = tabBarRoot.shadowRoot as unknown as {
+      appendChild: (child: unknown) => void
+      childNodes: ArrayLike<unknown>
+      removeChild: (child: unknown) => void
+    }
+    while (shadow.childNodes.length > 0) shadow.removeChild(shadow.childNodes[0])
+    const component = createElement(converted, tabBarRoot)
+    shadow.appendChild(component)
+    tabBarRootId = `tab-bar-root:${rootViewId}`
+    tabFrameRootId = rootViewId
+    tabFramePageId = request.pageId
+    tabFramePagePath = request.pagePath
+    serviceTabBarRequest = request
+    nodes.set(tabBarRootId, tabBarRoot)
+    collectServiceSubtreeIds(converted, tabBarNodeIds)
+    tabBarNodeIds.add(tabBarRootId)
+    if (tabBarRootElement && typeof tabBarRootElement.setAttribute === 'function') {
+      tabBarRootElement.setAttribute(TINY_ENGINE_NAMING.nodeIdAttribute, tabBarRootId)
+    }
+    if (options.attach !== false) glassEasel.Element.pretendAttached(tabBarRoot)
+    flushPendingClasses()
+    flushPendingWxsEvents()
+    flushAllWxsProps()
+    emitPageReRender()
+    return true
+  }
+
+  const mountRenderTree = (
+    node: RenderNode,
+    mountOptions: { preserveStyles?: boolean; preserveTabBar?: boolean } = {},
+  ): void => {
+    if (!mountOptions.preserveTabBar) clearTabBar()
+    rebuildRoot()
     for (const cleanups of eventCleanups.values()) {
       for (const cleanup of cleanups) cleanup()
     }
     eventCleanups.clear()
     nodes.clear()
     currentTree.clear()
-    indexHints(request.renderHints)
-    indexPageComponentOwners(rootViewId, request.componentOwners)
-    const definition = space.defineComponent({
-      is: request.pagePath,
-      options: {
-        hostNodeTagName: TINY_ENGINE_NAMING.renderRootTag,
-        reflectToAttributes: true,
-        writeIdToDOM: true,
-        ...(pageScopeName ? { styleScope: styleScopeManager.register(pageScopeName) } : {}),
-        extraStyleScope: glassEasel.StyleScopeManager.globalScope(),
-      },
-      data: request.data,
-      using: pageUsingDefinitions(),
-      ...(request.methods && request.methods.length > 0
-        ? {
-            methods: Object.fromEntries(
-              request.methods.map((name) => [name, templateHandler(name)]),
-            ) as never,
-          }
-        : {}),
-      template: {
-        groupList: templates.groupList,
-        content: (name = '') => templates!.content(request.pagePath, name),
-        updateMode: 'virtualTree',
-      } as never,
-    }).general()
-    const page = glassEasel.Component.createWithContext(
-      TINY_ENGINE_NAMING.renderRootTag,
-      definition,
-      backend,
-    )
-    const previous = root
-    root = page
-    rootElement = page.getBackendElement() as unknown as HTMLElement | null
-    if (rootElement && options.container) options.container.replaceChildren(rootElement)
-    ;(previous as unknown as { destroy?: () => void }).destroy?.()
-    componentPathByComponent.set(page, request.pagePath)
-    ;(page as unknown as { __tinyNodeId?: string }).__tinyNodeId = rootViewId
-    pageFrameRoot = page
-    pageFramePageId = request.pageId
-    pageFramePagePath = request.pagePath
-    rootId.value = rootViewId
-    nodes.set(rootViewId, page)
-    rootElement?.setAttribute(TINY_ENGINE_NAMING.nodeIdAttribute, rootViewId)
-    rootElement?.classList?.add(TINY_ENGINE_NAMING.scopeMarkerClass)
-    if (options.attach !== false) glassEasel.Element.pretendAttached(page)
+    if (!mountOptions.preserveStyles) {
+      styleElement?.remove()
+      styleElement = undefined
+    }
+    const shadow = root.shadowRoot as unknown as {
+      appendChild: (child: unknown) => void
+      childNodes: ArrayLike<unknown>
+      removeChild: (child: unknown) => void
+    }
+    while (shadow.childNodes.length > 0) {
+      shadow.removeChild(shadow.childNodes[0])
+    }
+    const children = node.type === 'element' ? node.children ?? [] : []
+    for (const child of children) {
+      shadow.appendChild(child.type === 'text'
+        ? createText(child, root)
+        : createElement(child, root))
+    }
+    if (node.type === 'element') {
+      const rootNodeId = node.id!
+      rootId.value = rootNodeId
+      nodes.set(rootNodeId, root)
+      currentTree.set(rootNodeId, node)
+      pageScopes = node.scopes ?? []
+      rootElement?.setAttribute(TINY_ENGINE_NAMING.nodeIdAttribute, node.id!)
+      applyHostProps(root, node.props)
+      applyClassProps(rootElement, node.props, node.scopes, node.scopeChain, undefined, pageScopes)
+    }
+    if (options.attach !== false) glassEasel.Element.pretendAttached(root)
+    flushPendingAnimations()
+    replayReplacedAnimations()
+    flushPendingClasses()
+    flushPendingWxsEvents()
+    flushAllWxsProps()
+    // The flow carries the initial component data before any node exists, so
+    // push it into the freshly created shells now.
+    applyComponentDataToNodes(componentData)
+    queueMicrotask(() => {
+      applyComponentDataToNodes(componentData)
+    })
     mounted = true
-    // `animation="{{...}}"` is serialized to a host attribute by the template
-    // runtime; run its action sequence when it appears and for the initial tree.
+    // `animation="{{...}}"` values arrive as serialized attributes from the
+    // template runtime; observe them on the page frame subtree and run the
+    // WeChat action sequence. The initial scan covers nodes created before
+    // the observer was attached.
     animationObserver?.disconnect()
-    if (
-      rootElement
-      && typeof MutationObserver !== 'undefined'
-      && typeof (rootElement as { querySelectorAll?: unknown }).querySelectorAll === 'function'
-    ) {
+    if (rootElement && typeof MutationObserver !== 'undefined') {
       animationObserver = new MutationObserver((records) => {
         for (const record of records) {
           if (record.attributeName !== ANIMATION_ATTRIBUTE) continue
@@ -3444,14 +3433,10 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
         attributes: true,
         attributeFilter: [ANIMATION_ATTRIBUTE],
       })
+      queueMicrotask(() => {
+        if (rootElement) scanAnimationElements(rootElement)
+      })
     }
-    bindNestedComponentInstances(false, false)
-    queueMicrotask(() => {
-      bindNestedComponentInstances(true, false)
-      queuePageFrameWxsProps()
-      queuePageFrameTouchMoveGuards()
-      if (rootElement) scanAnimationElements(rootElement)
-    })
     emitPageReRender()
   }
 
@@ -3462,9 +3447,53 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
     get rootElement() {
       return rootElement
     },
-    mountPage,
+    mountServicePage(request) {
+      const existing = Boolean(serviceNodeTree && servicePageId === request.pageId)
+      if (!existing) {
+        serviceNodeTree = new NodeOperationMirror()
+        servicePageRootId = ''
+      }
+      if (!existing && !mounted) {
+        if (request.scope) setPageScope(request.scope)
+        rebuildRoot()
+      }
+      if (request.nodeOps.length > 0) serviceNodeTree!.applyAll(request.nodeOps)
+      if (!servicePageRootId) {
+        servicePageRootId = request.rootViewId
+          ?? serviceNodeTree!.findComponent(request.pagePath)?.id
+          ?? ''
+      }
+      if (existing && request.nodeOps.length === 0) {
+        return
+      }
+      const node = servicePageRenderNode()
+      if (!node) {
+        throw new Error(`service page tree has no page root: ${request.pagePath}`)
+      }
+      // Legacy `mount` assigns pageScopes only after it has already created
+      // the page children, which is too late for `~` page-escape classes in
+      // the service-owned tree. Seed it before the mount.
+      pageScopes = (node as ServiceOwnedRenderNode).scopes ?? []
+      mountRenderTree(node, { preserveStyles: existing, preserveTabBar: existing })
+      servicePageId = request.pageId
+      servicePagePath = request.pagePath
+    },
+    applyNodeOperations(operations) {
+      if (!serviceNodeTree) return
+      serviceNodeTree.applyAll(operations)
+      if (applyIncrementalNodeOperations(operations)) return
+      if (applyStructuralNodeOperations(operations)) return
+      const node = servicePageRenderNode()
+      if (!node) return
+      const savedTabBar = serviceTabBarRequest
+      pageScopes = (node as ServiceOwnedRenderNode).scopes ?? []
+      mountRenderTree(node, { preserveStyles: true })
+      if (savedTabBar) mountServiceTabBar(savedTabBar)
+    },
     whenRendered: (pageId) => new Promise<void>((resolve) => {
-      const target = (pageId ? nodes.get(pageId) : undefined) ?? pageFrameRoot
+      const target = (pageId ? nodes.get(pageId) : undefined)
+        ?? (serviceNodeTree ? root : undefined)
+        ?? root
       if (!target) {
         resolve()
         return
@@ -3476,7 +3505,6 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
       }
     }),
     setPageScope,
-    setPageUsing,
     setBehaviorScheme,
     setEventSink: (sink) => {
       eventSink = sink
@@ -3514,69 +3542,12 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
     applyEventReturn: (request) => {
       applyKeyboardReturn(request.eventToken, request.result)
     },
-    setPageFrameHints: (root) => {
-      if (!pageFrameRoot || !rootId.value) return
-      indexPageFrameHints(root, rootId.value, pageFramePagePath)
-      indexPageComponentOwners(rootId.value)
-    },
-    setPageFrameComponents: (components) => {
-      pageFrameComponents = [...components]
-      if (rootId.value) componentInstancesByOwner.set(rootId.value, [...pageFrameComponents])
-      for (const instance of pageFrameComponents) rememberComponentIdentity(instance)
-    },
-    applyComponentFlowDelta,
-    setPageData: (data) => {
-      const next = { ...data }
-      const changed = !sameDataPatch(pageData, next)
-      const patch = changed ? dataPatchBetween(pageData, next) : {}
-      pageData = next
-      if (pageFrameRoot && changed) {
-        ;(pageFrameRoot as unknown as {
-          setData?: (next: Record<string, unknown>) => void
-        }).setData?.(patch)
-        queuePageFrameWxsProps()
-        queuePageFrameTouchMoveGuards()
-        queueMicrotask(() => bindNestedComponentInstances(true))
-      }
-    },
-    applyPageDataPatches: (patches) => {
-      if (!pageFrameRoot || patches.length === 0) return
-      for (const patch of patches) {
-        ;(pageFrameRoot as unknown as {
-          setData?: (next: Record<string, unknown>) => void
-        }).setData?.(patch)
-      }
-      pageData = {
-        ...((pageFrameRoot as unknown as { data?: Record<string, unknown> }).data ?? pageData),
-      }
-      queuePageFrameWxsProps()
-      queuePageFrameTouchMoveGuards()
-      queueMicrotask(() => bindNestedComponentInstances(true))
-    },
     setComponentData: (data) => {
-      // The service sends a component-scoped patch after the initial snapshot,
-      // so merge each instance's fields instead of replacing its earlier data.
-      // A late-created component can bind after multiple patches have arrived;
-      // dropping an earlier field such as Vant's month `days` leaves the render
-      // template with only the most recent observer output.
       componentData = { ...componentData }
       for (const [id, patch] of Object.entries(data)) {
         componentData[id] = { ...(componentData[id] ?? {}), ...patch }
       }
-      if (pageFrameRoot) {
-        // The pageframe template already applied the props that created each
-        // component. Re-pushing unchanged data makes glass re-run WXS-only
-        // expression slots (for example `PEEK: {{state.peek()}}`) against a
-        // later module state, while WeChat keeps the value from the render that
-        // produced the component. Only write data that actually changed.
-        bindNestedComponentInstances()
-        queueMicrotask(() => bindNestedComponentInstances(true))
-        queuePageFrameWxsProps()
-        queuePageFrameTouchMoveGuards()
-      } else {
-        bindNestedComponentInstances()
-        applyComponentDataToNodes(data)
-      }
+      applyComponentDataToNodes(data)
     },
     invokeComponent: (request) => {
       if (typeof document === 'undefined' || !rootElement) return { status: 'not-found' }
@@ -3806,191 +3777,14 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
     },
     clearTabBar,
     mountTabBarPage(request) {
-      const rootViewId = request.rootViewId ?? request.pageId
-      if (
-        tabBarRoot
-        && tabFramePageId === request.pageId
-        && tabFramePagePath === request.pagePath
-      ) {
-        if (request.renderHints) {
-          indexTabFrameHints(request.renderHints, rootViewId, request.pagePath)
-        }
-        tabFrameComponents = [...(request.componentFlow ?? tabFrameComponents)]
-        const current = nodes.get(tabFrameRootId)
-        if (current && !glassEasel.TextNode.isTextNode(current)) {
-          current.setData(request.data)
-        }
-        bindNestedComponentInstances()
-        applyComponentDataToNodes(componentData)
-        queuePageFrameWxsProps()
-        queueMicrotask(() => {
-          bindNestedComponentInstances(true)
-          applyComponentDataToNodes(componentData)
-        })
-        emitPageReRender()
-        return
-      }
-      clearTabBar()
-      const ownerDocument = options.container?.ownerDocument
-        ?? (typeof document === 'undefined' ? undefined : document)
-      if (ownerDocument?.body) {
-        tabBarContainer = ownerDocument.createElement('div')
-        tabBarContainer.setAttribute('data-tiny-tabbar-root', '')
-        tabBarContainer.style.cssText = [
-          'position:fixed',
-          'left:0',
-          'right:0',
-          'bottom:0',
-          'z-index:1000',
-          'pointer-events:none',
-        ].join(';')
-        ;(options.container ?? ownerDocument.body).appendChild(tabBarContainer)
-      }
-      tabBarRoot = createRoot(
-        request.scope || pageScopeName || undefined,
-        pageUsingDefinitions(),
-      )
-      tabBarRootElement = tabBarRoot.getBackendElement() as unknown as HTMLElement | null
-      if (tabBarRootElement) {
-        const style = (tabBarRootElement as unknown as {
-          style?: { pointerEvents?: string }
-        }).style
-        if (style) style.pointerEvents = 'auto'
-        tabBarContainer?.replaceChildren(tabBarRootElement)
-      }
-      const shadow = tabBarRoot.shadowRoot as unknown as {
-        appendChild: (child: unknown) => void
-        childNodes: ArrayLike<unknown>
-        removeChild: (child: unknown) => void
-      }
-      while (shadow.childNodes.length > 0) shadow.removeChild(shadow.childNodes[0])
-      const tabBarNode: RenderElement = {
-        type: 'element',
-        id: rootViewId,
-        tag: 'custom-tab-bar',
-        component: true,
-        componentPath: request.pagePath,
-        props: {},
-        children: [],
-      }
-      const component = createElement(tabBarNode, tabBarRoot)
-      shadow.appendChild(component)
-      if (request.data && Object.keys(request.data).length > 0) {
-        component.setData(request.data)
-      }
-      tabBarRootId = `tab-bar-root:${rootViewId}`
-      tabFrameRootId = rootViewId
-      tabFramePageId = request.pageId
-      tabFramePagePath = request.pagePath
-      tabFrameComponents = [...(request.componentFlow ?? [])]
-      nodes.set(tabBarRootId, tabBarRoot)
-      indexTabFrameHints(request.renderHints, rootViewId, request.pagePath)
-      if (tabBarRootElement) {
-        if (typeof tabBarRootElement?.setAttribute === 'function') {
-          tabBarRootElement.setAttribute(TINY_ENGINE_NAMING.nodeIdAttribute, tabBarRootId)
-        }
-        applyHostProps(tabBarRoot, tabBarNode.props)
-        applyClassProps(
-          tabBarRootElement,
-          tabBarNode.props,
-          tabBarNode.scopes,
-          tabBarNode.scopeChain,
-          undefined,
-          tabBarNode.scopes ?? [],
-        )
-      }
-      if (options.attach !== false) glassEasel.Element.pretendAttached(tabBarRoot)
-      bindNestedComponentInstances()
-      applyComponentDataToNodes(componentData)
-      flushPendingWxsEvents()
-      flushAllWxsProps()
-      queueMicrotask(() => {
-        bindNestedComponentInstances(true)
-        applyComponentDataToNodes(componentData)
-      })
-      emitPageReRender()
+      mountServiceTabBar(request)
     },
     mount(node) {
-      clearTabBar()
-      rebuildRoot()
-      pageFrameRoot = undefined
-      pageFramePageId = ''
-      pageFramePagePath = ''
-      pageFrameComponents = []
-      componentInstancesByOwner.clear()
-      clearPageFrameTouchMoveGuards()
-      for (const cleanups of eventCleanups.values()) {
-        for (const cleanup of cleanups) cleanup()
-      }
-      eventCleanups.clear()
-      nodes.clear()
-      currentTree.clear()
-      styleElement?.remove()
-      styleElement = undefined
-      const shadow = root.shadowRoot as unknown as {
-        appendChild: (child: unknown) => void
-        childNodes: ArrayLike<unknown>
-        removeChild: (child: unknown) => void
-      }
-      while (shadow.childNodes.length > 0) {
-        shadow.removeChild(shadow.childNodes[0])
-      }
-      const children = node.type === 'element' ? node.children ?? [] : []
-      for (const child of children) {
-        shadow.appendChild(child.type === 'text'
-          ? createText(child, root)
-          : createElement(child, root))
-      }
-      if (node.type === 'element') {
-        const rootNodeId = node.id!
-        rootId.value = rootNodeId
-        nodes.set(rootNodeId, root)
-        currentTree.set(rootNodeId, node)
-        pageScopes = node.scopes ?? []
-        rootElement?.setAttribute(TINY_ENGINE_NAMING.nodeIdAttribute, node.id!)
-        applyHostProps(root, node.props)
-        applyClassProps(rootElement, node.props, node.scopes, node.scopeChain, undefined, pageScopes)
-      }
-      if (options.attach !== false) glassEasel.Element.pretendAttached(root)
-      flushPendingAnimations()
-      replayReplacedAnimations()
-      flushPendingClasses()
-      flushPendingWxsEvents()
-      flushAllWxsProps()
-      // The flow carries the initial component data before any node exists, so
-      // push it into the freshly created instances now, and again after glass
-      // has finished the first render pass.
-      bindNestedComponentInstances()
-      applyComponentDataToNodes(componentData)
-      queueMicrotask(() => {
-        bindNestedComponentInstances(true)
-        applyComponentDataToNodes(componentData)
-      })
-      mounted = true
-      // `animation="{{...}}"` values arrive as serialized attributes from the
-      // template runtime; observe them on the page frame subtree and run the
-      // WeChat action sequence. The initial scan covers nodes created before
-      // the observer was attached.
-      animationObserver?.disconnect()
-      if (rootElement && typeof MutationObserver !== 'undefined') {
-        animationObserver = new MutationObserver((records) => {
-          for (const record of records) {
-            if (record.attributeName !== ANIMATION_ATTRIBUTE) continue
-            const target = record.target as Element
-            if (typeof target.getAttribute !== 'function') continue
-            applyAnimationIfChanged(target, target.getAttribute(ANIMATION_ATTRIBUTE) ?? '')
-          }
-        })
-        animationObserver.observe(rootElement, {
-          subtree: true,
-          attributes: true,
-          attributeFilter: [ANIMATION_ATTRIBUTE],
-        })
-        queueMicrotask(() => {
-          if (rootElement) scanAnimationElements(rootElement)
-        })
-      }
-      emitPageReRender()
+      serviceNodeTree = undefined
+      servicePageRootId = ''
+      servicePageId = ''
+      servicePagePath = ''
+      mountRenderTree(node)
     },
     applyPatches,
     setComponentDefinitions(next) {
@@ -3998,24 +3792,17 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
         componentDefinitions.set(path, payload)
       }
     },
-    setTemplates(next) {
-      templates = next
-    },
-    setTemplateEventSink(next) {
-      templateEventSink = next
-    },
     getNode(id) {
       return nodes.get(id)
     },
     destroy() {
-      if (desyncVerificationTimer !== undefined) clearTimeout(desyncVerificationTimer)
-      desyncVerificationTimer = undefined
       clearTabBar()
-      pageFrameRoot = undefined
-      pageFramePageId = ''
-      pageFramePagePath = ''
-      pageFrameComponents = []
-      clearPageFrameTouchMoveGuards()
+      serviceNodeTree = undefined
+      servicePageRootId = ''
+      servicePageId = ''
+      servicePagePath = ''
+      styleElement?.remove()
+      styleElement = undefined
       detachWxsEventHost()
       detachCompositor()
       for (const cleanups of eventCleanups.values()) {
@@ -4024,7 +3811,6 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
       eventCleanups.clear()
       nodes.clear()
       currentTree.clear()
-      componentInstancesByOwner.clear()
       externalByNode.clear()
       pendingClasses.clear()
       pendingWxsEvents.clear()

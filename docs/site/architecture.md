@@ -102,10 +102,10 @@ canvas 和 `resolveAssetUrl` 只进入 `@tiny/api` 的 context；同步调用由
                           tree.event / query.* return through the same link
 ```
 
-首屏由 `tree.flow` 发送 `define`（组件定义）、`ready` 和组件身份（`componentFlow` / `componentOwners`）；pageframe 用编译模板挂载页面，身份列表用于绑定组件实例。默认不发元素快照（`renderHints: 'mount-only'` 可回滚）；组件带共享 id，元素不带 id（渲染侧分配本地 id）。后续更新由 `tree.patch` 发送原始 `pageDataPatches`、`componentData` 和结构变化时的 `componentFlowDelta`（按 owner 的 `add`/`remove`/`order`），不再发送元素树；pageframe 用本地模板求值完成 DOM diff。custom tabBar 由独立 `tabFrame` 以 pageframe 组件根挂载。
+按 ADR-0035，service 侧的 glass-easel 逻辑树是用户页面与组件 WXML 的唯一权威树；render 侧不再加载或求值用户模板。首屏 `tree.flow` 发送 `define`（无模板组件壳定义）、`ready` 和 `nodeOps`（节点操作流，每个 service 可见节点带共享 id），可选带独立 `tabFrame` 元数据、样式和 `wxsModules`。后续更新 `tree.patch` 只发增量 `nodeOps`、新出现的组件壳 `definitions`（懒分包场景）与用于 WXS `change:prop`/诊断的 `componentData`。custom tabBar 同样通过 service 节点操作流挂载与增量更新。
 
 :::callout{title="为什么要拆成两棵树"}
-render pageframe 是页面和组件 WXML 的执行者；属性、dataset、函数、observer 和 relations 仍然只在 service 里产生和消费。service 的模板求值只服务逻辑树、查询和身份索引，不再生成 pageframe 的最终 DOM。拆开之后，类型和语义留在 service，render 负责“怎么画”；组件 id 是两侧唯一的共享身份，元素 id 不跨线程。
+service glass-easel 拥有页面与组件 WXML 求值、属性、dataset、observer、relations 和生命周期，按后端模式产出操作（WebView 为 Shadow 通道 `NodeOperation` 流，预留未来 Skyline 的 Composed 原生后端）；render 侧是无用户模板的节点镜像与宿主，负责内置组件、DOM/原生绘制、样式、手势合成、WXS 事件处理、布局测量与动画。
 :::
 
 ## glass-easel 提供组件框架，Tiny 补齐应用层 {#glass-easel kicker="运行时内核" nav="与 glass-easel 的分工"}
@@ -114,7 +114,7 @@ glass-easel 不是完整的小程序 SDK。它负责组件、模板、数据绑�
 
 | 能力 | 由谁提供 | 在 Tiny 中如何使用 |
 | --- | --- | --- |
-| 组件定义、properties、data、methods、模板 | glass-easel（service 逻辑树 + render pageframe） | `defineWithMethodCaller` / `defineComponent`；service 实例化逻辑树，render pageframe 求值页面和组件 WXML |
+| 组件定义、properties、data、methods、模板 | glass-easel（service 权威树；render 仅无模板组件壳） | `defineWithMethodCaller` / `defineComponent`；service 求值用户 WXML 并产出 `nodeOps`，render 镜像内置组件与组件壳 |
 | WXML 运行时数据绑定与更新 | glass-easel | 编译器把 WXML 编成 ProcGen，运行时只传 groupList/content |
 | 事件捕获与冒泡、slot、shadow 边界 | glass-easel（两侧各自） | 逻辑树分发事件，渲染树处理真实 DOM 事件 |
 | created/attached/ready/moved/detached 生命周期 | glass-easel（service） | 组件实例和 relations 都在逻辑树 |
@@ -238,7 +238,7 @@ fixtures    tests/apps/*, tests/e2e/*  -> 只有源码，编译后交给宿主
 ```text
 转发（event，host 重新封装后立即发给另一侧）
   service ── tree.flow / tree.patch / tree.animate ────────────────► host ──► render
-  service ◄── tree.event / tree.templateEvent / tree.wxsEffect ────── host ◄── render
+  service ◄── tree.event / tree.wxsEffect ─────────────────────────── host ◄── render
   service ◄── page.scroll / reachBottom / pullDownRefresh ──────────── host ◄── render
 
 代理（call/control，host 等渲染树回包后再回 service）
@@ -257,11 +257,9 @@ fixtures    tests/apps/*, tests/e2e/*  -> 只有源码，编译后交给宿主
 
 | 消息 | 路径 | 宿主处理 | 用途 |
 | --- | --- | --- | --- |
-| `tree.flow` · `tree.patch` | service → host → render | 按 pageId 转发；目标页还没打开时先入队 | 首屏 component flow、页面/组件数据补丁与身份 hints |
+| `tree.flow` · `tree.patch` | service → host → render | 按 pageId 转发；目标页还没打开时先入队 | 首屏组件壳定义与初始 `nodeOps`，后续增量 `nodeOps`、新 `definitions` 与 `componentData` |
 | `tree.animate` · `tree.clearAnimate` | service → host → render | 按 pageId 转发 | `this.animate` / `clearAnimate` 的关键帧 |
-| `tree.wxsBinding` | service → host → render | 按 pageId 转发 | 动态 WXS 事件绑定决策 |
-| `tree.event` | render → host → service | 按 pageId 转发 | 事件带组件 id 或元素 locator、name、detail、native、touches 和 target/currentTarget 几何 |
-| `tree.templateEvent` | render → host → service | 按 pageId 转发 | render 求值的组件模板把方法调用交回 service |
+| `tree.event` | render → host → service | 按 pageId 转发 | 事件带共享节点 id / `targetId`、name、detail、touches 和 target/currentTarget 几何 |
 | `tree.wxsEffect` | render → host → service | 按 pageId 转发 | WXS `callMethod` / `triggerEvent` 的跨线程副作用 |
 | `tree.hostAction` · `tree.hostRequest` | render → host | 宿主直接处理 | 内置组件的导航、picker 等宿主动作 |
 | `tree.ready` | host → service | render bootstrap 完成后由宿主发送 | 请求逻辑树重发首屏 flow |

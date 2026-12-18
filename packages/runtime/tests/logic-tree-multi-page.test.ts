@@ -159,16 +159,12 @@ describe('logic tree with multiple mounted pages', () => {
     tree.mountPage(SECOND_PAGE, { value: 'second' }, 'page-2')
     await tree.glass.whenRendered()
 
-    const first = tree.snapshotRenderTree('page-1') as unknown as RenderView | null
-    const probe = findById(first, 'probe')
-    expect(probe).toBeDefined()
+    const [probe] = tree.query('page-1', '#probe', false)
+    expect(probe?.viewId).toBeTruthy()
 
     changes.length = 0
-    // Element ids stay render-local (R2); the pageframe reports the owning
-    // component (here the page root) plus the handler name.
-    expect(tree.dispatchTemplateHandler({
-      componentId: first!.id!,
-      handler: 'onTap',
+    expect(tree.dispatchViewEvent({
+      viewId: probe!.viewId!,
       name: 'tap',
       pageId: 'page-1',
       detail: { x: 1, y: 1 },

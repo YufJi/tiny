@@ -111,26 +111,30 @@ final class NativeRenderSurface: NSObject, WKScriptMessageHandler, WKNavigationD
       pendingFrames.append(frame)
       return
     }
-    webView.callAsyncJavaScript(
+    // Call the Objective-C selector directly instead of the Swift overlay: on
+    // Xcode 16.4 with iOS < 18.4 deployment targets, the overlay strongly links
+    // `/usr/lib/swift/libswiftWebKit.dylib` via `$ld$previous$`, which fails to
+    // dlopen on the iOS 18.5 simulator runtime where that dylib was removed.
+    webView.__callAsyncJavaScript(
       "window.__tinyRenderReceive(frame)",
       arguments: ["frame": frame],
-      in: nil,
+      inFrame: nil,
       in: .page
-    ) { result in
-      if case .failure(let error) = result {
+    ) { _, error in
+      if let error {
         print("[tiny native render] frame delivery failed: \(error.localizedDescription)")
       }
     }
   }
 
   func receiveCanvas(payload: String) {
-    webView.callAsyncJavaScript(
+    webView.__callAsyncJavaScript(
       "window.__tinyNativeCanvasCommand(payload)",
       arguments: ["payload": payload],
-      in: nil,
+      inFrame: nil,
       in: .page
-    ) { result in
-      if case .failure(let error) = result {
+    ) { _, error in
+      if let error {
         print("[tiny native canvas] command delivery failed: \(error.localizedDescription)")
       }
     }
@@ -220,13 +224,13 @@ final class NativeRenderSurface: NSObject, WKScriptMessageHandler, WKNavigationD
   }
 
   private func deliverHostEvent(_ event: [String: Any]) {
-    webView.callAsyncJavaScript(
+    webView.__callAsyncJavaScript(
       "window.__tinyRenderHostEvent?.(event)",
       arguments: ["event": event],
-      in: nil,
+      inFrame: nil,
       in: .page
-    ) { result in
-      if case .failure(let error) = result {
+    ) { _, error in
+      if let error {
         print("[tiny native render] host event delivery failed: \(error.localizedDescription)")
       }
     }

@@ -12,5 +12,6 @@
   "componentFramework": "glass-easel",
   "renderer": "webview",
   "sitemapLocation": "sitemap.json",
-  "subPackages": []
+  "subPackages": [],
+  "glassEaselWebview": true
 }

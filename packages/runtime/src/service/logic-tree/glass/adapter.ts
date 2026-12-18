@@ -44,8 +44,25 @@ export type { PageComponentOptions } from './definitions'
 
 export type { LogicFrameworkContext } from './framework'
 
+export type PageRendererKind = 'webview' | 'skyline'
+
+/**
+ * Per-page glass-easel backend factory.
+ *
+ * WebView pages default to the Shadow/channel backend (`mode = 1`); a future
+ * Skyline host supplies a `BackendMode.Composed` (`mode = 2`) native backend
+ * here without moving user WXML template ownership out of the service tree.
+ */
+export type PageBackendSelector = (context: {
+  pageId: string
+  path: string
+  renderer: PageRendererKind
+}) => glassEasel.GeneralBackendContext | undefined
+
 export type GlassEaselAdapterOptions = {
   backend: glassEasel.GeneralBackendContext
+  /** Optional per-page backend factory (WebView Shadow vs Skyline Composed). */
+  selectBackend?: PageBackendSelector
   manifest: Manifest
   templates: TemplateRegistry
   /** Host hook mapping compiler-normalized app-root `url(...)` values to loadable URLs. */
@@ -57,6 +74,8 @@ export type GlassEaselAdapterOptions = {
   onDiagnostic?: (diagnostic: import('../../../shared/diagnostics').RuntimeDiagnostic) => void
   /** Page/component JavaScript options for the service-side logic tree. */
   logicPageOptions?: ReadonlyMap<string, { methods?: Record<string, (...args: unknown[]) => unknown> }>
+  /** Fields of the actual page runtime instance assigned by page lifecycle code. */
+  pageFields?: (pageId: string) => Record<string, unknown> | undefined
   logicComponentDefinitions?: ReadonlyMap<string, NormalizedComponentDefinition>
   /** Logic-layer selector query factory used by `this.createSelectorQuery()`. */
   logicQueryFactory?: (component: glassEasel.GeneralComponent) => unknown
@@ -92,6 +111,9 @@ export type GlassEaselAdapterOptions = {
    * back to glass-easel's own render pass.
    */
   afterRender?: (pageId: string, callback: () => void) => void
+  /** Mark the synchronous template-evaluation period of a component `setData`. */
+  beginPageUpdate?: (pageId: string) => void
+  endPageUpdate?: (pageId: string) => void
   /** Router / opener-channel hooks for page and component instances. */
   frameworkContext?: LogicFrameworkContext
   /** `this.animate` / `this.clearAnimate` for logic components. */
@@ -137,6 +159,10 @@ export class GlassEaselRuntimeAdapter {
   private readonly styles: GlassStyleRegistry
   private readonly mountedComponents = new Map<string, glassEasel.GeneralComponent>()
   private readonly pageTrees = new Map<string, GlassPageTreeManager>()
+  private readonly pageBackends = new Map<string, glassEasel.GeneralBackendContext>()
+  private readonly pageRenderers = new Map<string, PageRendererKind>()
+  private readonly selectBackend?: PageBackendSelector
+  private readonly appRenderer: PageRendererKind
   private readonly definitions: GlassDefinitionRegistry
   private readonly componentSchemas = new Map<string, MiniProgramComponentSchema>()
   private readonly unscopedInstances = new Map<string, glassEasel.GeneralComponent>()
@@ -150,6 +176,9 @@ export class GlassEaselRuntimeAdapter {
   private readonly componentHandleFactory?: GlassEaselAdapterOptions['componentHandleFactory']
   private readonly onLogicDataChange?: GlassEaselAdapterOptions['onLogicDataChange']
   private readonly onPageDataPatch?: GlassEaselAdapterOptions['onPageDataPatch']
+  private readonly pageFields?: GlassEaselAdapterOptions['pageFields']
+  private readonly beginPageUpdate?: GlassEaselAdapterOptions['beginPageUpdate']
+  private readonly endPageUpdate?: GlassEaselAdapterOptions['endPageUpdate']
   private readonly pageIdsByComponent = new WeakMap<object, string>()
   /**
    * Page-root relations. glass-easel links relations through the light tree;
@@ -170,10 +199,18 @@ export class GlassEaselRuntimeAdapter {
 
   constructor(options: GlassEaselAdapterOptions) {
     this.backend = options.backend
+    this.selectBackend = options.selectBackend
+    const appConfig = options.manifest.app?.configuration?.effective as
+      | Record<string, unknown>
+      | undefined
+    this.appRenderer = appConfig?.renderer === 'skyline' ? 'skyline' : 'webview'
     this.logicComponentDefinitions = options.logicComponentDefinitions
     this.componentHandleFactory = options.componentHandleFactory
     this.onLogicDataChange = options.onLogicDataChange
     this.onPageDataPatch = options.onPageDataPatch
+    this.pageFields = options.pageFields
+    this.beginPageUpdate = options.beginPageUpdate
+    this.endPageUpdate = options.endPageUpdate
     this.onCustomEvent = options.onCustomEvent
     this.afterRender = options.afterRender
     this.frameworkProperties = new GlassFrameworkProperties({
@@ -358,6 +395,8 @@ export class GlassEaselRuntimeAdapter {
   unmountPage(pageId: string): void {
     const pageTree = this.pageTrees.get(pageId)
     this.pageTrees.delete(pageId)
+    this.pageBackends.delete(pageId)
+    this.pageRenderers.delete(pageId)
     const component = pageTree?.component
     const tabBarComponent = pageTree?.tabBarComponent
     pageTree?.clear()
@@ -555,14 +594,14 @@ export class GlassEaselRuntimeAdapter {
   }
 
   /**
-   * WeChat's operation flow fires one `ready` callback for each component
-   * created by the update. Component creation walks the shadow tree before the
-   * host is attached, then its light/slot children follow the host:
+   * WeChat 3.17.5 glass-easel fires one `ready` callback for each component
+   * created by the update in host-first order, then its shadow tree and its
+   * light/slot children:
    *
-   *   shadow descendants -> component -> light descendants
+   *   component -> shadow descendants -> light descendants
    *
    * This is observable when a slot child and a host-template child are both
-   * present (`child(inner)`, host, `child(slot)`).
+   * present (host, `child(inner)`, `child(slot)`).
    */
   private resolvedReadyOrder(pageId: string): glassEasel.GeneralComponent[] {
     const root = this.pageTrees.get(pageId)?.component
@@ -610,6 +649,18 @@ export class GlassEaselRuntimeAdapter {
     }
     const pageTree = pageId ? new GlassPageTreeManager(pageId, path) : undefined
     if (pageId && pageTree) this.pageTrees.set(pageId, pageTree)
+    const pageConfig = page.configuration?.effective as Record<string, unknown> | undefined
+    const renderer: PageRendererKind = pageConfig?.renderer === 'skyline'
+      ? 'skyline'
+      : pageConfig?.renderer === 'webview'
+        ? 'webview'
+        : this.appRenderer
+    const pageBackend = (pageId ? this.selectBackend?.({ pageId, path, renderer }) : undefined)
+      ?? this.backend
+    if (pageId) {
+      this.pageBackends.set(pageId, pageBackend)
+      this.pageRenderers.set(pageId, renderer)
+    }
     const previousPageId = this.constructingPageId
     this.constructingPageId = pageId ?? null
     let component: glassEasel.GeneralComponent
@@ -617,10 +668,14 @@ export class GlassEaselRuntimeAdapter {
       component = glassEasel.Component.createWithContext(
         'page',
         this.registerPage(page, data),
-        this.backend,
+        pageBackend,
       )
     } catch (error) {
-      if (pageId) this.pageTrees.delete(pageId)
+      if (pageId) {
+        this.pageTrees.delete(pageId)
+        this.pageBackends.delete(pageId)
+        this.pageRenderers.delete(pageId)
+      }
       throw error
     } finally {
       this.constructingPageId = previousPageId
@@ -669,7 +724,8 @@ export class GlassEaselRuntimeAdapter {
     this.constructingPageId = pageId
     let component: glassEasel.GeneralComponent
     try {
-      component = glassEasel.Component.createWithContext('custom-tab-bar', definition, this.backend)
+      const pageBackend = this.pageBackends.get(pageId) ?? this.backend
+      component = glassEasel.Component.createWithContext('custom-tab-bar', definition, pageBackend)
     } catch (error) {
       this.constructingPageId = previousPageId
       throw error
@@ -700,6 +756,14 @@ export class GlassEaselRuntimeAdapter {
 
   getMountedComponent(path: string): glassEasel.GeneralComponent | undefined {
     return this.mountedComponents.get(path)
+  }
+
+  pageBackend(pageId: string): glassEasel.GeneralBackendContext | undefined {
+    return this.pageBackends.get(pageId)
+  }
+
+  pageRenderer(pageId: string): PageRendererKind {
+    return this.pageRenderers.get(pageId) ?? this.appRenderer
   }
 
   inspectTree(pageId?: string): InspectNode | null {
@@ -797,7 +861,13 @@ export class GlassEaselRuntimeAdapter {
       // from here on, so a caller mutating its object afterwards must not
       // change the rendered tree. Dates/functions survive this clone.
       const cloned = cloneDataValue(data)
-      original(cloned)
+      const updatePageId = this.pageIdOf(component)
+      if (updatePageId) this.beginPageUpdate?.(updatePageId)
+      try {
+        original(cloned)
+      } finally {
+        if (updatePageId) this.endPageUpdate?.(updatePageId)
+      }
       if (pageRoot) {
         const pageId = this.pageIdOf(component)
         if (pageId) {
@@ -854,6 +924,9 @@ export class GlassEaselRuntimeAdapter {
     if (component && framework) this.frameworkProperties.install(component, framework)
     if (component) this.definitions.installTraitAPI(component)
     const adapter = this
+    const pageInstance = framework?.pageRoot && component
+      ? this.pageFields?.(this.pageIdOf(component) ?? '')
+      : undefined
     const selectComponents = (selector: string, all: boolean): unknown[] => {
       if (!component) return []
       const element = (component as unknown as {
@@ -889,10 +962,17 @@ export class GlassEaselRuntimeAdapter {
             return typeof value === 'function' ? value.bind(methodCaller) : value
           }
         }
+        if (pageInstance && property in pageInstance) {
+          const value = pageInstance[property]
+          return typeof value === 'function' ? value.bind(pageInstance) : value
+        }
         return undefined
       },
       set(target, property, value) {
-        if (typeof property === 'string') target[property] = value
+        if (typeof property === 'string') {
+          target[property] = value
+          if (pageInstance && property in pageInstance) pageInstance[property] = value
+        }
         return true
       },
     })

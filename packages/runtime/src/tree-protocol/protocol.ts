@@ -14,6 +14,7 @@ export {
 } from './controls'
 export * from './messages'
 export * from './nodes'
+export * from './node-ops'
 export * from './components'
 export * from './events'
 export * from './patches'

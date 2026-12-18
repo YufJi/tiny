@@ -107,11 +107,14 @@ async function capturePatch(): Promise<Record<string, unknown>> {
   return (patch?.payload ?? {}) as Record<string, unknown>
 }
 
-describe('service pageframe projection', () => {
-  test('omits virtual-node patches when the render pageframe owns the diff', async () => {
+describe('service-owned node-op projection', () => {
+  test('emits incremental node operations without pageData or snapshot patches', async () => {
     const payload = await capturePatch()
     expect(payload).not.toHaveProperty('patches')
     expect(payload).not.toHaveProperty('pageData')
-    expect(payload.pageDataPatches).toEqual([{ label: 'after' }])
+    expect(payload).not.toHaveProperty('pageDataPatches')
+    expect(payload.nodeOps).toEqual([
+      expect.objectContaining({ op: 'setText', text: 'after' }),
+    ])
   })
 })

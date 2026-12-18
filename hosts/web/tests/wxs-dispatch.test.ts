@@ -59,7 +59,7 @@ describe('WXS render-side dispatch', () => {
     expect(observations).toEqual([['2', undefined], ['5', '2']])
   })
 
-  test('drives custom-component change:prop observers from the identity payload', () => {
+  test('drives custom-component change:prop observers on service-owned shells', () => {
     const observations: unknown[] = []
     ;(globalThis as unknown as Record<string, unknown>).__tinyWxsObservations = observations
     const tree = createGlassRenderTree({ backend: new glassEasel.EmptyBackendContext() })
@@ -70,29 +70,28 @@ describe('WXS render-side dispatch', () => {
         code: 'module.exports = { observe: function (next, previous) { globalThis.__tinyWxsObservations.push([next, previous]) } }',
       }],
     })
-    // No mount snapshot: the component node is created from the legacy flow
-    // without WXS props, exactly like a pageframe-created component.
-    tree.mount({
-      type: 'element',
-      id: 'root',
-      tag: 'view',
-      children: [componentNode()],
-    })
-    tree.applyComponentFlowDelta?.({
-      owners: [{
-        id: 'root',
-        add: [{
+    tree.setComponentData?.({ probe: { label: 2 } })
+    tree.mountServicePage({
+      pageId: 'page-1',
+      rootViewId: 'page-root',
+      pagePath: 'pages/index/index',
+      nodeOps: [
+        { op: 'createComponent', id: 'page-root', shadowId: 'page-shadow', tag: 'page' },
+        { op: 'setComponentPath', id: 'page-root', path: 'pages/index/index' },
+        { op: 'createComponent', id: 'probe', shadowId: 'probe-shadow', tag: 'probe' },
+        { op: 'setComponentPath', id: 'probe', path: 'components/probe/probe' },
+        {
+          op: 'setAttribute',
           id: 'probe',
-          path: 'components/probe/probe',
-          index: 0,
-          wxsProps: JSON.stringify([
+          name: TINY_ENGINE_NAMING.wxsPropsAttribute,
+          value: JSON.stringify([
             { prop: 'label', moduleId: 'pages/index/index.wxs', exportPath: ['observe'] },
           ]),
-        }],
-      }],
+        },
+        { op: 'appendChild', parent: 'page-shadow', child: 'probe' },
+      ],
     })
 
-    tree.setComponentData?.({ probe: { label: 2 } })
     tree.setComponentData?.({ probe: { label: 5 } })
 
     expect(observations).toEqual([['2', undefined], ['5', '2']])

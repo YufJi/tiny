@@ -20,5 +20,6 @@
     "navigationBarTitleText": "API Probe"
   },
   "componentFramework": "glass-easel",
-  "renderer": "webview"
+  "renderer": "webview",
+  "glassEaselWebview": true
 }

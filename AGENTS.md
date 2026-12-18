@@ -196,11 +196,15 @@ Reuse a running host with
 - `tests/apps/*` and `tests/e2e/*` are complete mini-program fixtures; `tests/apps/todo`
   is the Taro 3 compatibility target and `tests/apps/echarts` is historical reference
   only. Fixtures that only serve local e2e live under `tests/e2e/`.
-- Every fixture in both roots must declare `renderer: "webview"` and
-  `componentFramework: "glass-easel"` in `app.json`, must not override the renderer
-  to Skyline in page/component configs, and must use `libVersion: "3.17.5"` in
-  `project.config.json`. Run `pnpm check:fixture-platform`; the acceptance gate runs
-  it before building.
+- Every fixture in both roots must declare `renderer: "webview"`,
+  `componentFramework: "glass-easel"` and `glassEaselWebview: true` in `app.json`,
+  must enable `setting.useGlassEaselForWxml: true` in `project.config.json`, must
+  not override the renderer to Skyline in page/component configs, and must use
+  `libVersion: "3.17.5"`. On WeChat 3.17.5 WebView, `componentFramework` alone
+  selects the glass-easel WXML compiler but not the glass-easel runtime;
+  `glassEaselWebview` is required for the runtime, and the DevTools WXML compiler
+  setting is needed for its simulator to switch frameworks. Run
+  `pnpm check:fixture-platform`; the acceptance gate runs it before building.
 - Site page content lives in `docs/site/*.md` (contract:
   `docs/site/CONTEXT.md`). The filename is the route, `name`/`order` drive the
   navigation, and the build fails on syntax outside the contract; do not add

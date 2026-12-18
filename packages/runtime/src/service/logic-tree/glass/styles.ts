@@ -281,11 +281,31 @@ export class GlassStyleRegistry {
     if (page.style) paths.add(page.style.outputPath)
     const using = new Map(schemas.map((schema) => [schema.path, schema.using]))
     const components = new Map(manifest.components.map((component) => [component.path, component]))
-    for (const componentPath of this.host.collectUsedComponentPaths(
+    const used = new Set(this.host.collectUsedComponentPaths(
       page.path,
       page.configuration,
       using,
-    )) {
+    ))
+    const appConfig = manifest.app?.configuration?.effective as
+      | { tabBar?: { custom?: boolean; list?: Array<{ pagePath?: string }> } }
+      | undefined
+    if (appConfig?.tabBar?.custom === true && Array.isArray(appConfig.tabBar.list)) {
+      const isTabPage = appConfig.tabBar.list.some((item) => (
+        typeof item?.pagePath === 'string' && item.pagePath.replace(/^\/+/, '') === page.path
+      ))
+      const customTab = isTabPage ? components.get('custom-tab-bar/index') : undefined
+      if (customTab) {
+        used.add(customTab.path)
+        for (const nested of this.host.collectUsedComponentPaths(
+          customTab.path,
+          customTab.configuration,
+          using,
+        )) {
+          used.add(nested)
+        }
+      }
+    }
+    for (const componentPath of used) {
       const style = components.get(componentPath)?.style
       if (style) paths.add(style.outputPath)
     }

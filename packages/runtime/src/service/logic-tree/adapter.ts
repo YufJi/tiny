@@ -1,15 +1,15 @@
 import { TINY_ENGINE_NAMING } from '@tiny/manifest'
 import { DIAGNOSTIC_CODES, type Manifest, type PageArtifact } from '@tiny/manifest'
 import type {
-  ComponentFlowDelta,
   RenderAnimationRequest,
   RenderClearAnimationRequest,
   RenderEventGeometry,
   RenderNode,
   RenderPatch,
+  NodeOperationSink,
+  NodeOperation,
 } from '../../tree-protocol/protocol'
 import { diffRenderTree } from '../../tree-protocol/diff'
-import { diffComponentOwners } from '../../tree-protocol/flow'
 import type { AssetUrlResolver, ProtocolRelativeUrlResolver } from '../../shared/assets'
 import { normalizeAnimationFrames, animationTimingOptions } from '../../tree-protocol/animation'
 import * as glassEasel from 'glass-easel'
@@ -18,8 +18,13 @@ import type { QueryNodeSnapshot } from './query'
 import type { TemplateRegistry } from '../../shared/template'
 import type { NormalizedComponentDefinition } from '../../component/definition/types'
 import { wxsPageScopeKey, type WxsRuntime } from '@tiny/wxs-runtime'
-import { GlassEaselRuntimeAdapter } from './glass/adapter'
-import type { LogicFrameworkContext } from './glass/adapter'
+import {
+  GlassEaselRuntimeAdapter,
+  type LogicFrameworkContext,
+  type PageBackendSelector,
+  type PageRendererKind,
+} from './glass/adapter'
+import { NodeOperationLedger } from './node-operation-ledger'
 import {
   LogicBackendContext,
   LogicBackendElement,
@@ -88,12 +93,12 @@ export type LogicTreeAdapterOptions = {
     detail: unknown,
     options?: { bubbles?: boolean; composed?: boolean },
   ) => void
-  /** Invoke a Page/Component-as-page method on the actual page runtime. */
-  dispatchPageMethod?: (
-    pageId: string,
-    handler: string,
-    event: unknown,
-  ) => { handled: boolean; result?: unknown }
+  /**
+   * Fields of the actual page runtime instance. Page lifecycle methods may
+   * assign custom fields (`this.lines = []`); template event handlers run on
+   * the logic-tree method caller, so those reads need this fallback.
+   */
+  pageFields?: (pageId: string) => Record<string, unknown> | undefined
   /** Render-thread animation commands issued by `this.animate`/`clearAnimate`. */
   viewAnimation?: {
     play: (request: RenderAnimationRequest & { pageId: string }) => void
@@ -101,6 +106,27 @@ export type LogicTreeAdapterOptions = {
   }
   /** Page-scoped WXS module state for service-side template evaluation. */
   wxsRuntime?: WxsRuntime
+  /**
+   * Scope of the service-side WXS module instances. WeChat 3.17.5
+   * glass-easel keeps one module table per service thread (shared across
+   * pages/instances); the legacy pageframe path keeps the old per-page scope.
+   */
+  wxsScope?: 'page' | 'thread'
+  /**
+   * Prototype/test hook for the service-owned node-operation protocol.
+   *
+   * Production wiring is still on the legacy snapshot/projection path until
+   * the render mirror is implemented; the sink lets the service glass tree
+   * emit the new protocol for in-memory parity tests.
+   */
+  nodeOperations?: NodeOperationSink
+  /**
+   * Per-page attribution for node operations. When present the backend sink
+   * records every operation under the page currently evaluating its template.
+   */
+  nodeOperationLedger?: NodeOperationLedger
+  /** Per-page glass-easel backend factory (WebView Shadow vs Skyline Composed). */
+  selectBackend?: PageBackendSelector
 }
 
 /**
@@ -133,11 +159,12 @@ export class LogicTreeAdapter {
   private readonly customTabBarPath?: string
   private readonly tabBarPagePaths = new Set<string>()
   private readonly onDiagnostic?: LogicTreeAdapterOptions['onDiagnostic']
-  private readonly dispatchPageMethod?: LogicTreeAdapterOptions['dispatchPageMethod']
   private readonly reportedPages = new Set<string>()
   private readonly viewIntersection?: LogicTreeAdapterOptions['viewIntersection']
   private readonly viewAnimation?: LogicTreeAdapterOptions['viewAnimation']
   private readonly wxsRuntime?: WxsRuntime
+  private readonly wxsThreadScope: boolean
+  private readonly nodeOperationLedger?: NodeOperationLedger
   private readonly intersectionObservers = new Map<string, {
     callbacks: Map<string, (entry: Record<string, unknown>) => void>
     selectorByViewId: Map<string, string>
@@ -146,7 +173,17 @@ export class LogicTreeAdapter {
   private intersectionObserverCounter = 0
 
   constructor(options: LogicTreeAdapterOptions) {
-    this.backend = new LogicBackendContext()
+    this.nodeOperationLedger = options.nodeOperationLedger
+    this.backend = new LogicBackendContext({
+      ...(options.nodeOperations || options.nodeOperationLedger
+        ? {
+          nodeOperations: (operation: NodeOperation) => {
+            this.nodeOperationLedger?.record(operation)
+            options.nodeOperations?.(operation)
+          },
+        }
+        : {}),
+    })
     this.componentDefinitions = options.componentDefinitions
     this.manifest = options.manifest
     this.loadStyle = options.loadStyle ?? (() => '')
@@ -158,8 +195,8 @@ export class LogicTreeAdapter {
     this.viewIntersection = options.viewIntersection
     this.viewAnimation = options.viewAnimation
     this.wxsRuntime = options.wxsRuntime
+    this.wxsThreadScope = options.wxsScope === 'thread'
     this.onDiagnostic = options.onDiagnostic
-    this.dispatchPageMethod = options.dispatchPageMethod
     const appConfig = options.manifest.app?.configuration?.effective as
       | Record<string, unknown>
       | undefined
@@ -184,6 +221,7 @@ export class LogicTreeAdapter {
     this.afterRender = options.afterRender
     this.glass = new GlassEaselRuntimeAdapter({
       backend: this.backend as unknown as glassEasel.GeneralBackendContext,
+      ...(options.selectBackend ? { selectBackend: options.selectBackend } : {}),
       manifest: options.manifest,
       templates: options.templates,
       ...(options.resolveAssetUrl ? { resolveAssetUrl: options.resolveAssetUrl } : {}),
@@ -199,6 +237,13 @@ export class LogicTreeAdapter {
       onLogicDataChange: options.onDataChange,
       ...(options.onPageDataPatch ? { onPageDataPatch: options.onPageDataPatch } : {}),
       ...(options.afterRender ? { afterRender: options.afterRender } : {}),
+      ...(options.pageFields ? { pageFields: options.pageFields } : {}),
+      ...(this.nodeOperationLedger
+        ? {
+          beginPageUpdate: (pageId: string) => this.nodeOperationLedger?.begin(pageId),
+          endPageUpdate: (pageId: string) => this.nodeOperationLedger?.end(pageId),
+        }
+        : {}),
       logicTouchState: () => this.getActiveTouches(),
       logicIntersectionFactory: (component, observerOptions) => (
         this.createIntersectionObserverFor(component, observerOptions)
@@ -268,7 +313,13 @@ export class LogicTreeAdapter {
     this.activePageId = pageId
     // `data` is the page instance's own copy (P0-10); glass must receive that
     // same object because its data factory may be evaluated more than once.
-    const page = this.glass.mountPage(path, data, pageId)
+    let page: glassEasel.GeneralComponent
+    this.nodeOperationLedger?.begin(pageId)
+    try {
+      page = this.glass.mountPage(path, data, pageId)
+    } finally {
+      this.nodeOperationLedger?.end(pageId)
+    }
     this.reportMissingComponents(path)
     if (styleStart !== undefined) {
       this.pageStyleEntries.set(path, this.backend.styleEntriesSince(styleStart))
@@ -279,11 +330,21 @@ export class LogicTreeAdapter {
     const pageTree = new PageTreeManager(pageId, path, backendElement)
     this.pageTrees.set(pageId, pageTree)
     pageTree.components.replace(this.visibleSchemasFor(path))
-    this.mountCustomTabBarRoot(pageId, path, pageTree)
-    const renderTree = this.snapshotRenderTree(pageId)
-    if (renderTree) pageTree.recordRenderTree(renderTree)
-    const tabBarTree = this.snapshotTabBarTree(pageId)
-    if (tabBarTree) pageTree.recordTabBarRenderTree(tabBarTree)
+    this.nodeOperationLedger?.begin(pageId)
+    try {
+      this.mountCustomTabBarRoot(pageId, path, pageTree)
+    } finally {
+      this.nodeOperationLedger?.end(pageId)
+    }
+    let renderTree: RenderNode | null = null
+    const usesShadowLogicBackend = this.glass.pageBackend(pageId)
+      === (this.backend as unknown as glassEasel.GeneralBackendContext)
+    if (!this.nodeOperationLedger && usesShadowLogicBackend) {
+      renderTree = this.snapshotRenderTree(pageId)
+      if (renderTree) pageTree.recordRenderTree(renderTree)
+      const tabBarTree = this.snapshotTabBarTree(pageId)
+      if (tabBarTree) pageTree.recordTabBarRenderTree(tabBarTree)
+    }
     // With a render bridge, component `ready` waits for the pageframe's mount
     // acknowledgement (`tree.ready`), i.e. the first render. A standalone
     // logic tree has no frame, so it keeps the synchronous path.
@@ -299,6 +360,7 @@ export class LogicTreeAdapter {
   /** Tear down a page root and its render/relation state. */
   unmountPage(pageId: string): void {
     try {
+      this.nodeOperationLedger?.drop(pageId)
       this.pageTrees.get(pageId)?.clear()
       this.pageTrees.delete(pageId)
       this.glass.unmountPage(pageId)
@@ -321,9 +383,19 @@ export class LogicTreeAdapter {
   applyPageData(pageId: string, patch: Record<string, unknown>): void {
     const page = this.glass.getMountedComponentByPageId(pageId)
     if (!page) throw new Error(`logic page is not mounted: ${pageId}`)
-    page.setData(patch)
-    this.glass.resolvePageRelations(pageId)
-    this.glass.schedulePendingReady(pageId)
+    this.nodeOperationLedger?.begin(pageId)
+    try {
+      page.setData(patch)
+      this.glass.resolvePageRelations(pageId)
+      this.glass.schedulePendingReady(pageId)
+    } finally {
+      this.nodeOperationLedger?.end(pageId)
+    }
+  }
+
+  /** Take and clear the node operations attributed to a page. */
+  takeNodeOperations(pageId: string): NodeOperation[] | undefined {
+    return this.nodeOperationLedger?.take(pageId)
   }
 
   /** Runtime-registered stylesheets (shared/page scopes) for the render tree. */
@@ -343,6 +415,28 @@ export class LogicTreeAdapter {
     return this.pageTrees.get(pageId)?.path ?? ''
   }
 
+  /** Shared view id of the mounted page root (O(1), no tree snapshot). */
+  pageRootId(pageId: string): string | undefined {
+    const root = this.pageTrees.get(pageId)?.root
+    return root ? this.backend.ensureViewId(root) : undefined
+  }
+
+  /** Shared view id of the mounted custom tabBar root, when the page has one. */
+  tabBarRootId(pageId: string): string | undefined {
+    const root = this.pageTrees.get(pageId)?.getTabBarRoot()
+    return root ? this.backend.ensureViewId(root) : undefined
+  }
+
+  /** Backend context selected for one mounted page (Shadow or Composed). */
+  pageBackend(pageId: string): glassEasel.GeneralBackendContext | undefined {
+    return this.glass.pageBackend(pageId)
+  }
+
+  /** Renderer kind resolved for one mounted page (`webview` or `skyline`). */
+  pageRenderer(pageId: string): PageRendererKind {
+    return this.glass.pageRenderer(pageId)
+  }
+
   /** Component paths whose definitions are visible to one page tree. */
   componentPathsForPage(pageId: string): string[] {
     return this.pageTrees.get(pageId)?.components.paths() ?? []
@@ -354,6 +448,7 @@ export class LogicTreeAdapter {
   }
 
   private wxsScopeForRenderer(renderer: unknown): string | undefined {
+    if (this.wxsThreadScope) return 'thread:service'
     const shadowRoot = (renderer as {
       shadowRoot?: { getHostNode?: () => unknown; _$host?: unknown }
     } | undefined)?.shadowRoot
@@ -622,6 +717,12 @@ export class LogicTreeAdapter {
   snapshotRenderTree(pageId: string): RenderNode | null {
     const pageTree = this.pageTrees.get(pageId)
     if (!pageTree) throw new Error(`logic page is not mounted: ${pageId}`)
+    if (
+      this.glass.pageBackend(pageId)
+      !== (this.backend as unknown as glassEasel.GeneralBackendContext)
+    ) {
+      return null
+    }
     return this.backend.snapshotRenderTree(pageId, pageTree.root)
   }
 
@@ -651,27 +752,6 @@ export class LogicTreeAdapter {
     if (!snapshot) throw new Error(`logic page is not mounted: ${pageId}`)
     const previous = pageTree.advanceRenderTree(snapshot)
     return { snapshot, patches: previous ? diffRenderTree(previous, snapshot) : [] }
-  }
-
-  /**
-   * Advance the render snapshot and project only the component identities that
-   * changed since the previous batch.
-   *
-   * This is the hot path for `setData`: the pageframe re-evaluates its own
-   * template from the data patch, so the service only owes it (a) the data and
-   * (b) the identity of any component the pageframe is about to create or
-   * destroy. The element tree itself never crosses the bridge.
-   */
-  updateComponentFlow(pageId: string): {
-    snapshot: RenderNode
-    delta: ComponentFlowDelta | undefined
-  } {
-    const pageTree = this.pageTrees.get(pageId)
-    if (!pageTree) throw new Error(`logic page is not mounted: ${pageId}`)
-    const snapshot = this.snapshotRenderTree(pageId)
-    if (!snapshot) throw new Error(`logic page is not mounted: ${pageId}`)
-    const previous = pageTree.advanceRenderTree(snapshot)
-    return { snapshot, delta: diffComponentOwners(previous, snapshot) }
   }
 
   /** Diff the independent tabBar root against its previous snapshot. */
@@ -984,115 +1064,6 @@ export class LogicTreeAdapter {
   }
 
   /** Dispatch a projected DOM event through the glass-easel logic tree. */
-  /**
-   * Run a template handler reported by the render thread.
-   *
-   * The component's shadow tree was evaluated in the render thread, so its DOM
-   * listeners have no method table there. The render side reports the handler
-   * name and this adapter runs the real method from the normalized definition.
-   */
-  dispatchTemplateHandler(payload: {
-    pageId?: string
-    componentId: string
-    handler: string
-    name: string
-    detail?: unknown
-    touches?: unknown[]
-    changedTouches?: unknown[]
-    id?: string
-    dataset?: Record<string, unknown>
-    mark?: Record<string, unknown>
-    targetId?: string
-    /** Render-resolved target node; preferred over the `targetId` lookup. */
-    targetNode?: {
-      nodeId?: string
-      id?: string
-      dataset?: Record<string, unknown>
-      offsetLeft?: number
-      offsetTop?: number
-      offsetWidth?: number
-      offsetHeight?: number
-    }
-    currentTarget?: { offsetLeft?: number; offsetTop?: number; offsetWidth?: number; offsetHeight?: number }
-    target?: { offsetLeft?: number; offsetTop?: number; offsetWidth?: number; offsetHeight?: number }
-  }, onListenerReturn?: (result: unknown) => void): boolean {
-    const node = this.backend.findByViewId(payload.componentId)
-    const element = node?.__wxElement
-    if (!element) return false
-    const component = (element as unknown as {
-      asGeneralComponent?: () => unknown
-    }).asGeneralComponent?.() ?? element
-    const path = (component as { is?: unknown }).is
-    const geometry = payload.currentTarget
-    const currentTargetShape = {
-      id: payload.id ?? '',
-      dataset: payload.dataset ?? {},
-      offsetLeft: geometry?.offsetLeft ?? 0,
-      offsetTop: geometry?.offsetTop ?? 0,
-      offsetWidth: geometry?.offsetWidth ?? 0,
-      offsetHeight: geometry?.offsetHeight ?? 0,
-    }
-    const targetNode = payload.targetId
-      ? this.backend.findByViewId(payload.targetId)
-      : undefined
-    const targetGeometry = payload.target
-    // The render thread resolved the target itself (id/dataset/geometry).
-    // `targetId` is only a legacy fallback for hosts that still send it.
-    const renderedTarget = payload.targetNode
-    const targetShape = renderedTarget
-      ? {
-          id: renderedTarget.id ?? '',
-          dataset: renderedTarget.dataset ?? {},
-          offsetLeft: renderedTarget.offsetLeft ?? 0,
-          offsetTop: renderedTarget.offsetTop ?? 0,
-          offsetWidth: renderedTarget.offsetWidth ?? 0,
-          offsetHeight: renderedTarget.offsetHeight ?? 0,
-        }
-      : targetNode
-        ? {
-            id: targetNode.id,
-            dataset: Object.fromEntries(targetNode.dataset),
-            offsetLeft: targetGeometry?.offsetLeft ?? 0,
-            offsetTop: targetGeometry?.offsetTop ?? 0,
-            offsetWidth: targetGeometry?.offsetWidth ?? 0,
-            offsetHeight: targetGeometry?.offsetHeight ?? 0,
-          }
-        : currentTargetShape
-    const event = {
-      type: payload.name,
-      timeStamp: Date.now(),
-      detail: payload.detail ?? {},
-      // `mark:` values of the target's ancestor chain; WeChat exposes the same
-      // object on every event before the listener runs.
-      mark: payload.mark ?? {},
-      target: targetShape,
-      currentTarget: currentTargetShape,
-      touches: payload.touches ?? [],
-      changedTouches: payload.changedTouches ?? [],
-    }
-    if (
-      typeof path === 'string'
-      && this.manifest.pages.some((page) => page.path === path)
-      && payload.pageId
-    ) {
-      const dispatched = this.dispatchPageMethod?.(payload.pageId, payload.handler, event)
-      if (dispatched?.handled) {
-        onListenerReturn?.(dispatched.result)
-        return true
-      }
-    }
-    const method = typeof path === 'string'
-      ? this.componentDefinitions?.get(path)?.methods.get(payload.handler)
-        ?? this.glass.pageTemplateMethod(path, payload.handler)
-      : undefined
-    if (typeof method !== 'function') return false
-    const caller = (component as { getMethodCaller?: () => unknown }).getMethodCaller?.()
-      ?? component
-    const result = method.call(caller, event)
-    onListenerReturn?.(result)
-    return true
-  }
-
   dispatchViewEvent(
     payload: ViewEventPayload,
     onListenerReturn?: (result: unknown) => void,

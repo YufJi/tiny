@@ -89,18 +89,22 @@ type Rendered = {
  */
 function createRecordingRenderer(rendered: Rendered) {
   return {
-    mountPage(request: { data?: Record<string, unknown> }) {
-      if (typeof request.data?.label === 'string') rendered.pageText = request.data.label
-    },
-    setPageData(data: Record<string, unknown>) {
-      if (typeof data.label === 'string') rendered.pageText = data.label
-      rendered.log.push(`render:${rendered.pageText}`)
-    },
-    applyPageDataPatches(patches: Array<Record<string, unknown>>) {
-      for (const patch of patches) {
-        if (typeof patch.label === 'string') rendered.pageText = patch.label
+    mountServicePage(request: { nodeOps: Array<{ op: string; text?: string }> }) {
+      for (const op of request.nodeOps) {
+        if (op.op === 'createText' && typeof op.text === 'string' && !rendered.pageText) {
+          rendered.pageText = op.text
+        }
       }
-      rendered.log.push(`render:${rendered.pageText}`)
+    },
+    applyNodeOperations(ops: Array<{ op: string; text?: string }>) {
+      let textChanged = false
+      for (const op of ops) {
+        if (op.op === 'setText' && typeof op.text === 'string') {
+          rendered.pageText = op.text
+          textChanged = true
+        }
+      }
+      if (textChanged) rendered.log.push(`render:${rendered.pageText}`)
     },
     setComponentData(data: Record<string, Record<string, unknown>>) {
       for (const value of Object.values(data)) {
@@ -216,9 +220,9 @@ describe('setData completion ordering', () => {
     // `setData` completion still waits for the render-side data patch.
     expect(rendered.log).toEqual([
       'after-setData-call',
-      'render:before',
       'component-data:fired',
       'render:before',
+      'render:fired',
       'callback:fired',
     ])
     await host.close()
@@ -308,9 +312,9 @@ describe('setData completion ordering', () => {
     const rendered: Rendered = { pageText: '', componentText: '', log: [] }
     let failRender = false
     const { service, connector, host } = setup(rendered, {
-      applyPageDataPatches(patches: Array<Record<string, unknown>>) {
-        for (const patch of patches) {
-          if (typeof patch.label === 'string') rendered.pageText = patch.label
+      applyNodeOperations(ops: Array<{ op: string; text?: string }>) {
+        for (const op of ops) {
+          if (op.op === 'setText' && typeof op.text === 'string') rendered.pageText = op.text
         }
         if (!failRender) return
         rendered.log.push('render-throw')

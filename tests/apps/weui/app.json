@@ -75,5 +75,6 @@
   "style": "v2",
   "debug": true,
   "componentFramework": "glass-easel",
-  "renderer": "webview"
+  "renderer": "webview",
+  "glassEaselWebview": true
 }

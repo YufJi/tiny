@@ -13,7 +13,8 @@
 			"disablePlugins": [],
 			"outputPath": ""
 		},
-		"ignoreUploadUnusedFiles": true
+		"ignoreUploadUnusedFiles": true,
+		"useGlassEaselForWxml": true
 	},
 	"condition": {},
 	"editorSetting": {

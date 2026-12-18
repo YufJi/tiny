@@ -10,17 +10,9 @@ import {
 import { cloneJsonSafe } from '../../shared/data'
 import type { StyleLoader } from '../../shared/template'
 import {
-  buildComponentFlow,
-  collectComponentIdentities,
-  collectComponentOwners,
-} from '../../tree-protocol/flow'
-import {
-  TREE_PROTOCOL,
   type ComponentDefinitionPayload,
-  type ComponentFlowDelta,
-  type PageFrameMount,
-  type RenderComponentIdentity,
-  type RenderNode,
+  type NodeOperation,
+  type ServicePageMount,
   type TreePatchPayload,
 } from '../../tree-protocol/protocol'
 import type { LogicTreeAdapter } from '../logic-tree/adapter'
@@ -45,28 +37,8 @@ export type RenderProjectionOptions = {
   resolveProtocolRelativeUrl?: ProtocolRelativeUrlResolver
 }
 
-const PAGE_LIFECYCLE_METHODS = new Set([
-  'onLoad',
-  'onShow',
-  'onReady',
-  'onHide',
-  'onUnload',
-  'onPullDownRefresh',
-  'onReachBottom',
-  'onShareAppMessage',
-  'onShareTimeline',
-  'onPageScroll',
-  'onResize',
-  'onTabItemTap',
-  'onAddToFavorites',
-  'onSaveExitState',
-])
-
 export class RenderProjection {
   private componentSchemas: MiniProgramComponentSchema[] = []
-  /** Compiler-resolved `component path -> built-in placeholder tag`. */
-  private readonly placeholders: Record<string, string> = {}
-  private readonly hasPlaceholders: boolean
   private definitionPayloads: Map<string, ComponentDefinitionPayload> | null = null
   private readonly pageDefinitionPayloads = new Map<
     string,
@@ -83,12 +55,6 @@ export class RenderProjection {
     private readonly options: RenderProjectionOptions,
     private readonly getLogicTree: () => LogicTreeAdapter | null,
   ) {
-    for (const artifact of [...options.manifest.pages, ...options.manifest.components]) {
-      const declared = artifact.configuration?.placeholders
-      if (!declared) continue
-      Object.assign(this.placeholders, declared)
-    }
-    this.hasPlaceholders = Object.keys(this.placeholders).length > 0
   }
 
   initialize(): MiniProgramComponentSchema[] {
@@ -133,49 +99,57 @@ export class RenderProjection {
     return result
   }
 
-  buildFlow(
+  /**
+   * Build a service-owned initial mount flow without snapshotting the tree or
+   * shipping render-side template evaluation inputs (`pageData`, `pageUsing`,
+   * `componentFlow`, `componentOwners`).
+   */
+  buildServiceFlow(
     pageId: string,
     ack: string[] | undefined,
     wxsModules: WxsModuleTable | undefined,
-    pageData: Record<string, unknown> | undefined,
-    options: { includeTree?: boolean } = {},
+    nodeOps: NodeOperation[],
   ): Record<string, unknown> | null {
     const logicTree = this.getLogicTree()
     if (!logicTree) return null
-    const root = logicTree.snapshotRenderTree(pageId)
-    if (!root) return null
-    const includeTree = options.includeTree !== false
-    const tabRoot = logicTree.snapshotTabBarTree(pageId)
-    const tabFrame = tabRoot ? this.tabBarFrame(pageId, tabRoot) : undefined
+    const rootViewId = logicTree.pageRootId(pageId)
+    if (!rootViewId) return null
     const pagePath = logicTree.pagePathFor(pageId)
-    const messages = cloneJsonSafe(this.treeFlow(root, pageId, includeTree))
+    const definitions = this.renderDefinitions(pageId)
+    const messages: Array<
+      | { type: 'define'; path: string; definition: ComponentDefinitionPayload }
+      | { type: 'ready' }
+    > = []
+    for (const [path, definition] of definitions) {
+      messages.push({ type: 'define', path, definition })
+    }
+    messages.push({ type: 'ready' })
     this.markDefinitionsSent(pageId)
-    const componentOwners = includeTree
-      ? undefined
-      : [...collectComponentOwners(root)].map(([id, instances]) => ({ id, instances }))
+    const tabBarRootId = logicTree.tabBarRootId(pageId)
+    const tabBarPath = tabBarRootId ? logicTree.tabBarPagePath(pageId) : undefined
+    const tabScope = tabBarPath
+      ? definitions.get(tabBarPath)?.styleScope ?? logicTree.pageScopeName(pageId)
+      : undefined
+    const tabFrame: ServicePageMount | undefined = tabBarRootId && tabBarPath
+      ? {
+          pageId,
+          rootViewId: tabBarRootId,
+          pagePath: tabBarPath,
+          ...(tabScope ? { scope: tabScope } : {}),
+        }
+      : undefined
     return {
       pageId,
       pagePath,
-      pageFrame: {
-        methods: this.pageMethodNames(pagePath),
-        ...(root.id ? { rootViewId: root.id } : {}),
-      },
+      pageFrame: { rootViewId },
       ...(logicTree.pageScopeName(pageId)
         ? { pageScope: logicTree.pageScopeName(pageId) }
         : {}),
-      ...(Object.keys(logicTree.pageUsingComponents(pageId)).length > 0
-        ? { pageUsing: logicTree.pageUsingComponents(pageId) }
-        : {}),
       behaviorScheme: this.options.behaviorScheme,
-      ...(this.hasPlaceholders
-        ? { placeholders: cloneJsonSafe(this.placeholders) }
-        : {}),
-      messages,
-      componentFlow: cloneJsonSafe(collectComponentIdentities(root)),
-      ...(componentOwners ? { componentOwners: cloneJsonSafe(componentOwners) } : {}),
+      messages: cloneJsonSafe(messages),
+      ...(nodeOps.length > 0 ? { nodeOps: cloneJsonSafe(nodeOps) } : {}),
       ...(tabFrame ? { tabFrame: cloneJsonSafe(tabFrame) } : {}),
       ...(wxsModules ? { wxsModules: cloneJsonSafe(wxsModules) } : {}),
-      ...(pageData ? { pageData: cloneJsonSafe(pageData) } : {}),
       componentData: cloneJsonSafe(logicTree.snapshotComponentData(pageId)),
       ...this.styles(pageId),
       ...(ack ? { ack } : {}),
@@ -183,78 +157,59 @@ export class RenderProjection {
   }
 
   /**
-   * Build one data-only update batch.
-   *
-   * `delta` is the component-identity change for this batch; the element tree
-   * is never part of the payload. `hints`/`componentFlow` exist only for the
-   * `renderHints: 'always'` compatibility mode used by the byte benchmark and
-   * as a rollback switch.
+   * Collect newly visible component shell definitions referenced by an
+   * incremental batch of service node operations (e.g. after lazy package load).
+   */
+  newDefinitionsForNodeOps(
+    pageId: string,
+    operations: readonly NodeOperation[],
+  ): ComponentDefinitionPayload[] {
+    const paths = new Set<string>()
+    for (const operation of operations) {
+      if (operation.op === 'setComponentPath') paths.add(operation.path)
+    }
+    if (paths.size === 0) return []
+    const definitions = this.renderDefinitions(pageId)
+    let sent = this.sentDefinitions.get(pageId)
+    if (!sent) {
+      sent = new Set()
+      this.sentDefinitions.set(pageId, sent)
+    }
+    const define: ComponentDefinitionPayload[] = []
+    for (const path of paths) {
+      const definition = definitions.get(path)
+      if (!definition || sent.has(path)) continue
+      sent.add(path)
+      define.push(definition)
+    }
+    return define
+  }
+
+  /**
+   * Build one service-owned incremental update batch.
    */
   buildPatch(
     pageId: string,
     options: {
-      delta?: ComponentFlowDelta
-      hints?: RenderNode
+      definitions?: ComponentDefinitionPayload[]
+      nodeOps?: NodeOperation[]
       componentData?: Record<string, Record<string, unknown>>
-      tabFrame?: PageFrameMount
-      pageData?: Record<string, unknown>
-      pageDataPatches?: Array<Record<string, unknown>>
       ack?: string[]
     },
   ): TreePatchPayload {
-    const delta = this.withNewDefinitions(pageId, options.delta)
     const componentData = options.componentData ?? {}
-    const pageDataPatches = options.pageDataPatches
-    const pageData = options.pageData
-    const hints = options.hints
     return {
       pageId,
-      ...(hints
-        ? {
-          renderHints: cloneJsonSafe(hints),
-          componentFlow: cloneJsonSafe(collectComponentIdentities(hints)),
-        }
+      ...(options.nodeOps && options.nodeOps.length > 0
+        ? { nodeOps: cloneJsonSafe(options.nodeOps) }
         : {}),
-      ...(delta ? { componentFlowDelta: cloneJsonSafe(delta) } : {}),
-      ...(!pageDataPatches?.length && pageData
-        ? { pageData: cloneJsonSafe(pageData) }
+      ...(options.definitions && options.definitions.length > 0
+        ? { definitions: cloneJsonSafe(options.definitions) }
         : {}),
       ...(Object.keys(componentData).length > 0
         ? { componentData: cloneJsonSafe(componentData) }
         : {}),
-      ...(pageDataPatches?.length
-        ? { pageDataPatches: cloneJsonSafe(pageDataPatches) }
-        : {}),
-      ...(options.tabFrame ? { tabFrame: cloneJsonSafe(options.tabFrame) } : {}),
       ...(options.ack ? { ack: options.ack } : {}),
-    }
-  }
-
-  tabBarFrame(pageId: string, root: RenderNode): PageFrameMount | null {
-    const logicTree = this.getLogicTree()
-    if (!logicTree) return null
-    const pagePath = logicTree.tabBarPagePath(pageId)
-    if (!pagePath) return null
-    const componentData = logicTree.snapshotComponentData(pageId)
-    const definition = this.renderDefinitions(pageId).get(pagePath)
-    const methods = new Set(definition?.methods ?? [])
-    const component = this.options.componentDefinitions.get(pagePath)
-    for (const name of component?.methods.keys() ?? []) methods.add(name)
-    const scope = definition?.styleScope ?? logicTree.pageScopeName(pageId)
-    return {
-      pageId,
-      ...(root.id ? { rootViewId: root.id } : {}),
-      pagePath,
-      data: root.id ? componentData[root.id] ?? {} : {},
-      ...(definition?.using ? { using: definition.using } : {}),
-      ...(scope ? { scope } : {}),
-      ...(this.hasPlaceholders
-        ? { placeholders: cloneJsonSafe(this.placeholders) }
-        : {}),
-      ...(methods.size > 0 ? { methods: [...methods] } : {}),
-      renderHints: root,
-      componentFlow: collectComponentIdentities(root)
-        .filter((identity) => identity.id !== root.id),
     }
   }
 
@@ -301,76 +256,9 @@ export class RenderProjection {
     return pageDefinitions
   }
 
-  private treeFlow(
-    root: RenderNode,
-    pageId?: string,
-    includeTree = true,
-  ): ReturnType<typeof buildComponentFlow> {
-    return buildComponentFlow(root, this.renderDefinitions(pageId), { includeTree })
-  }
-
   /** The mount flow carries every page-visible definition. */
   private markDefinitionsSent(pageId: string): void {
     this.sentDefinitions.set(pageId, new Set(this.renderDefinitions(pageId).keys()))
-  }
-
-  /**
-   * Attach definitions the render thread has not installed yet.
-   *
-   * A newly created component can belong to a definition the pageframe never
-   * received: a lazily loaded package, or a component whose first instance is
-   * created by a later `setData`. The render side merges by path, so each path
-   * crosses at most once per page.
-   */
-  private withNewDefinitions(
-    pageId: string,
-    delta: ComponentFlowDelta | undefined,
-  ): ComponentFlowDelta | undefined {
-    if (!delta?.owners?.length) return delta
-    const paths: string[] = []
-    for (const owner of delta.owners) {
-      for (const instance of owner.add ?? []) paths.push(instance.path)
-    }
-    if (paths.length === 0) return delta
-    const definitions = this.renderDefinitions(pageId)
-    let sent = this.sentDefinitions.get(pageId)
-    if (!sent) {
-      sent = new Set()
-      this.sentDefinitions.set(pageId, sent)
-    }
-    const define: ComponentDefinitionPayload[] = []
-    for (const path of new Set(paths)) {
-      const definition = definitions.get(path)
-      if (!definition || sent.has(path)) continue
-      sent.add(path)
-      define.push(definition)
-    }
-    return define.length > 0 ? { ...delta, define } : delta
-  }
-
-  private pageMethodNames(pagePath: string): string[] {
-    const names = new Set<string>()
-    const options = this.options.pageOptions.get(pagePath) as Record<string, unknown> | undefined
-    const explicit = options?.methods as Record<string, unknown> | undefined
-    if (explicit && typeof explicit === 'object') {
-      for (const [name, value] of Object.entries(explicit)) {
-        if (typeof value === 'function') names.add(name)
-      }
-    }
-    if (options) {
-      for (const [name, value] of Object.entries(options)) {
-        if (name === 'data' || name === 'methods' || name === 'options' || name === 'behaviors') {
-          continue
-        }
-        if (PAGE_LIFECYCLE_METHODS.has(name)) continue
-        if (typeof value === 'function') names.add(name)
-      }
-    }
-    const component = this.options.componentDefinitions.get(pagePath)
-    if (component) {
-      for (const name of component.methods.keys()) names.add(name)
-    }
-    return [...names]
   }
 
   private isIndependentPage(pageId: string): boolean {

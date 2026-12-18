@@ -8,7 +8,6 @@ import type {
 import {
   QUERY_CONTROL,
   TREE_PROTOCOL,
-  type RenderEventTarget,
 } from '../../tree-protocol/protocol'
 
 export type RenderWxsEffect = {
@@ -44,9 +43,9 @@ export type RenderInboundHost = {
  * Route render-thread events back into the service logic tree.
  *
  * This module is deliberately outbound-free: all messages here originate from
- * the render thread (`tree.event`, `tree.templateEvent`, `tree.wxsEffect`,
- * `tree.ready`, `query.intersection`). The bridge keeps the outbound flow/patch
- * projection; this file keeps the inbound protocol details.
+ * the render thread (`tree.event`, `tree.wxsEffect`, `tree.ready`,
+ * `tree.pageReady`, `tree.ack`, `query.intersection`). The bridge keeps the
+ * outbound flow/patch projection; this file keeps the inbound protocol details.
  */
 export function attachRenderInbound(
   connection: BridgeConnection,
@@ -60,10 +59,6 @@ export function attachRenderInbound(
     const tree = host.getLogicTree()
     if (!tree || !payload.observerId || !payload.entries) return
     tree.handleViewIntersection(payload.observerId, payload.entries)
-  })
-
-  connection.onEvent(TREE_PROTOCOL.domain, TREE_PROTOCOL.templateEvent, (message) => {
-    handleTemplateEvent(connection, host, message)
   })
 
   connection.onEvent(TREE_PROTOCOL.domain, TREE_PROTOCOL.event, (message) => {
@@ -94,94 +89,6 @@ export function attachRenderInbound(
     if (tokens.length === 0) return
     host.acknowledgeRenders(tokens)
   })
-}
-
-function handleTemplateEvent(
-  connection: BridgeConnection,
-  host: RenderInboundHost,
-  message: ProtocolMessage,
-): void {
-  const tree = host.getLogicTree()
-  if (!tree) return
-  const payload = (message.payload ?? {}) as {
-    pageId?: string
-    componentId?: string
-    handler?: string
-    name?: string
-    detail?: unknown
-    touches?: unknown[]
-    changedTouches?: unknown[]
-    id?: string
-    dataset?: Record<string, unknown>
-    mark?: Record<string, unknown>
-    targetId?: string
-    targetNode?: RenderEventTarget
-    eventToken?: string
-    currentTarget?: {
-      offsetLeft?: number
-      offsetTop?: number
-      offsetWidth?: number
-      offsetHeight?: number
-    }
-    target?: {
-      offsetLeft?: number
-      offsetTop?: number
-      offsetWidth?: number
-      offsetHeight?: number
-    }
-  }
-  if (!payload.componentId || !payload.handler) return
-  try {
-    const handled = tree.dispatchTemplateHandler({
-      pageId: message.pageId ?? payload.pageId,
-      componentId: payload.componentId,
-      handler: payload.handler,
-      name: payload.name ?? '',
-      ...(payload.detail !== undefined ? { detail: payload.detail } : {}),
-      ...(payload.touches ? { touches: payload.touches } : {}),
-      ...(payload.changedTouches ? { changedTouches: payload.changedTouches } : {}),
-      ...(payload.id ? { id: payload.id } : {}),
-      ...(payload.dataset ? { dataset: payload.dataset } : {}),
-      ...(payload.mark ? { mark: payload.mark } : {}),
-      ...(payload.targetId ? { targetId: payload.targetId } : {}),
-      ...(payload.targetNode ? { targetNode: payload.targetNode } : {}),
-      ...(payload.currentTarget ? { currentTarget: payload.currentTarget } : {}),
-      ...(payload.target ? { target: payload.target } : {}),
-    }, (result) => {
-      if (
-        !payload.eventToken
-        || result === undefined
-        || result === null
-      ) return
-      connection.sendEvent(
-        TREE_PROTOCOL.domain,
-        TREE_PROTOCOL.eventReturn,
-        {
-          eventToken: payload.eventToken,
-          result,
-          ...(message.pageId ? { pageId: message.pageId } : {}),
-        },
-        message.pageId ? { pageId: message.pageId } : {},
-      )
-    })
-    if (!handled) {
-      connection.sendDiagnostic('warn', {
-        code: DIAGNOSTIC_CODES.EVENT_HANDLER_MISSING,
-        message: `template handler is not registered: ${payload.handler}`,
-        details: {
-          componentId: payload.componentId,
-          handler: payload.handler,
-          event: payload.name ?? '',
-        },
-      }, message.pageId)
-    }
-  } catch (error) {
-    connection.sendDiagnostic('warn', {
-      code: DIAGNOSTIC_CODES.EVENT_HANDLER_ERROR,
-      message: error instanceof Error ? error.message : String(error),
-      details: { handler: payload.handler, componentId: payload.componentId },
-    }, message.pageId)
-  }
 }
 
 function handleViewEvent(

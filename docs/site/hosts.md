@@ -436,11 +436,11 @@ service iframe 只是视觉上隐藏，没有 sandbox 属性，仍然可以访�
 :::
 
 :::card{tag="flow" title="增量统一走 patch"}
-首屏用 define/tree/ready 对齐组件树（身份快照作为嵌套树发送，元素不带 id）；pageframe 从模板挂载页面并本地 diff。custom tabBar 通过可选 `tabFrame` 挂载，后续更新也走 `tabFrame`。
+首屏用 `define`/`ready` 与 `nodeOps` 挂载页面（render 不加载或求值用户模板）；后续更新统一走 `tree.patch` 增量 `nodeOps`。custom tabBar 通过 `tabFrame` 元数据与同一 `nodeOps` 流挂载和更新。
 :::
 
 :::card{tag="event" tone="good" title="target 语义已对齐"}
-`tree.event` 和 `tree.templateEvent` 会携带最内层 target locator；页级和组件 shadow 内的嵌套元素都能解析出正确的 `event.target` 与 `currentTarget`。
+`tree.event` 携带共享节点 id 与最内层 `targetId`；页级和组件 shadow 内的嵌套元素都能解析出正确的 `event.target` 与 `currentTarget`。
 :::
 
 :::card{tag="capability" tone="warn" title="没有能力协商"}

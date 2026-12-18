@@ -141,7 +141,7 @@ upload/download、真实登录/账号、媒体、文件系统、位置和 WebSoc
 :::
 
 :::card{tag="P1" title="事件目标语义已对齐"}
-`tree.event` 和 `tree.templateEvent` 都携带最内层 target locator；页级及组件 shadow 内的嵌套元素可以区分 `target` 与 `currentTarget`，并保留各自 offset 几何。
+`tree.event` 携带共享节点 id 与最内层 `targetId`；页级及组件 shadow 内的嵌套元素可以区分 `target` 与 `currentTarget`，并保留各自 offset 几何。
 :::
 
 :::card{tag="P0" title="宿主加固"}

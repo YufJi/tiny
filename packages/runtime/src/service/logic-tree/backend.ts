@@ -4,7 +4,12 @@ import {
   RENDER_FRAGMENT_TAG,
   RENDER_PAGE_TAG,
 } from '../../tree-protocol/protocol'
-import type { RenderElement, RenderNode } from '../../tree-protocol/protocol'
+import type {
+  NodeOperation,
+  NodeOperationSink,
+  RenderElement,
+  RenderNode,
+} from '../../tree-protocol/protocol'
 
 type LogicNodeType = 'element' | 'text' | 'component' | 'virtual' | 'fragment' | 'root'
 
@@ -27,6 +32,20 @@ function componentPathOf(node: LogicBackendElement): string {
   return typeof element?.is === 'string' && element.is.length > 0 ? element.is : ''
 }
 
+type LogicNodeOperationHost = {
+  emit: (operation: NodeOperation) => void
+  idFor: (node: LogicBackendElement) => string
+}
+
+export type LogicWxsBinding = {
+  event: string
+  moduleId: string
+  exportPath: string[]
+  catch: boolean
+  capture: boolean
+  mutated: boolean
+}
+
 /**
  * A host-independent backend that records the tree glass-easel produces.
  *
@@ -45,6 +64,7 @@ export class LogicBackendElement {
   inheritSlots = false
   readonly attributes = new Map<string, unknown>()
   readonly classes: string[] = []
+  readonly classAliases = new Map<string, string[]>()
   styleText = ''
   readonly dataset = new Map<string, unknown>()
   virtualName = ''
@@ -60,13 +80,15 @@ export class LogicBackendElement {
   /** Set on shadow-root nodes: the component/page element they belong to. */
   host: LogicBackendElement | null = null
   readonly listeners: Array<{ type: string; capture: boolean; mutLevel: unknown }> = []
+  readonly wxsBindings: LogicWxsBinding[] = []
   released = false
   viewId: string | null = null
+  private componentPath = ''
 
-  constructor(nodeType: LogicNodeType) {
+  constructor(nodeType: LogicNodeType, protected readonly nodeOperationHost?: LogicNodeOperationHost) {
     this.nodeType = nodeType
     if (nodeType === 'component') {
-      const shadowRoot = new LogicBackendShadowRoot()
+      const shadowRoot = new LogicBackendShadowRoot(this.nodeOperationHost)
       // Template nodes live in the page/component shadow tree, so an
       // element-to-element walk needs a way back from the shadow root to the
       // component that owns it (descriptor roots, selector scopes).
@@ -75,8 +97,19 @@ export class LogicBackendElement {
     }
   }
 
+  protected operationId(): string | undefined {
+    if (!this.nodeOperationHost) return undefined
+    return this.nodeOperationHost.idFor(this)
+  }
+
+  protected emitOperation(operation: NodeOperation): void {
+    this.nodeOperationHost?.emit(operation)
+  }
+
   release(): void {
     this.released = true
+    const id = this.operationId()
+    if (id) this.emitOperation({ op: 'release', id })
   }
 
   associateValue(value: glassEasel.Element): void {
@@ -88,6 +121,14 @@ export class LogicBackendElement {
     // queries, intersection observers, `this.animate` and the WXS `ins`
     // descriptor all depend on it.
     logicNodesByElement.set(value as unknown as object, this)
+    if (this.nodeType === 'component') {
+      const path = (value as unknown as { is?: unknown }).is
+      if (typeof path === 'string' && path.length > 0 && path !== this.componentPath) {
+        this.componentPath = path
+        const id = this.operationId()
+        if (id) this.emitOperation({ op: 'setComponentPath', id, path })
+      }
+    }
   }
 
   getShadowRoot(): LogicBackendElement | undefined {
@@ -98,19 +139,32 @@ export class LogicBackendElement {
     if (child.parentNode) child.parentNode.removeChild(child)
     child.parentNode = this
     this.children.push(child)
+    const parentId = this.operationId()
+    const childId = child.operationId()
+    if (parentId && childId) {
+      this.emitOperation({ op: 'appendChild', parent: parentId, child: childId })
+    }
   }
 
   removeChild(child: LogicBackendElement, index?: number): void {
+    const parentId = this.operationId()
+    const childId = child.operationId()
     const at = index ?? this.children.indexOf(child)
     if (at < 0 || this.children[at] !== child) {
       const fallback = this.children.indexOf(child)
       if (fallback < 0) return
       this.children.splice(fallback, 1)
       child.parentNode = null
+      if (parentId && childId) {
+        this.emitOperation({ op: 'removeChild', parent: parentId, child: childId })
+      }
       return
     }
     this.children.splice(at, 1)
     child.parentNode = null
+    if (parentId && childId) {
+      this.emitOperation({ op: 'removeChild', parent: parentId, child: childId })
+    }
   }
 
   insertBefore(child: LogicBackendElement, before: LogicBackendElement | null, index?: number): void {
@@ -119,6 +173,16 @@ export class LogicBackendElement {
     if (!Number.isInteger(at) || at < 0) at = this.children.length
     child.parentNode = this
     this.children.splice(at, 0, child)
+    const parentId = this.operationId()
+    const childId = child.operationId()
+    if (parentId && childId) {
+      this.emitOperation({
+        op: 'insertBefore',
+        parent: parentId,
+        child: childId,
+        before: before ? before.operationId() ?? null : null,
+      })
+    }
   }
 
   replaceChild(child: LogicBackendElement, oldChild: LogicBackendElement | null, index?: number): void {
@@ -132,129 +196,327 @@ export class LogicBackendElement {
     replaced.parentNode = null
     child.parentNode = this
     this.children.splice(at, 1, child)
+    const parentId = this.operationId()
+    const childId = child.operationId()
+    const oldChildId = replaced.operationId()
+    if (parentId && childId && oldChildId) {
+      this.emitOperation({
+        op: 'replaceChild',
+        parent: parentId,
+        child: childId,
+        oldChild: oldChildId,
+      })
+    }
   }
 
   spliceBefore(before: LogicBackendElement, deleteCount: number, list: LogicBackendElement): void {
     const at = Math.max(0, this.children.indexOf(before))
-    this.children.splice(at, deleteCount)
+    const parentId = this.operationId()
+    const beforeId = before.operationId() ?? null
     const moving = list.children.slice()
+    const childIds = moving.map((child) => child.operationId() ?? '')
+    this.children.splice(at, deleteCount)
     list.children.length = 0
     for (const child of moving) {
       child.parentNode = this
       this.children.splice(at, 0, child)
     }
+    if (parentId && (childIds.length > 0 || deleteCount > 0)) {
+      this.emitOperation({
+        op: 'spliceChildren',
+        parent: parentId,
+        before: beforeId,
+        deleteCount,
+        children: childIds,
+      })
+    }
   }
 
   spliceAppend(list: LogicBackendElement): void {
+    const parentId = this.operationId()
     const moving = list.children.slice()
+    const childIds = moving.map((child) => child.operationId() ?? '')
     list.children.length = 0
     for (const child of moving) {
       child.parentNode = this
       this.children.push(child)
     }
+    if (parentId && childIds.length > 0) {
+      this.emitOperation({
+        op: 'spliceChildren',
+        parent: parentId,
+        before: null,
+        deleteCount: 0,
+        children: childIds,
+      })
+    }
   }
 
   spliceRemove(before: LogicBackendElement, deleteCount: number): void {
+    const parentId = this.operationId()
+    const beforeId = before.operationId() ?? null
     const at = Math.max(0, this.children.indexOf(before))
     for (const child of this.children.splice(at, deleteCount)) child.parentNode = null
+    if (parentId) {
+      this.emitOperation({
+        op: 'spliceChildren',
+        parent: parentId,
+        before: beforeId,
+        deleteCount,
+        children: [],
+      })
+    }
   }
 
   setId(id: string): void {
     this.id = id
+    const nodeId = this.operationId()
+    if (nodeId) this.emitOperation({ op: 'setId', id: nodeId, value: id })
   }
 
   setSlot(name: string): void {
     this.slot = name
+    const nodeId = this.operationId()
+    if (nodeId) this.emitOperation({ op: 'setSlot', id: nodeId, value: name })
   }
 
   setSlotName(name: string): void {
     this.slotName = name
+    const nodeId = this.operationId()
+    if (nodeId) this.emitOperation({ op: 'setSlotName', id: nodeId, value: name })
   }
 
   setSlotElement(slot: LogicBackendElement | null): void {
     this.slotElement = slot
+    const nodeId = this.operationId()
+    if (nodeId) {
+      this.emitOperation({
+        op: 'setSlotElement',
+        id: nodeId,
+        value: slot?.operationId() ?? null,
+      })
+    }
   }
 
   setInheritSlots(): void {
     this.inheritSlots = true
+    const nodeId = this.operationId()
+    if (nodeId) this.emitOperation({ op: 'setInheritSlots', id: nodeId })
   }
 
   setStyle(styleText: string): void {
     this.styleText = styleText
+    const nodeId = this.operationId()
+    if (nodeId) this.emitOperation({ op: 'setStyle', id: nodeId, value: styleText })
   }
 
   addClass(className: string): void {
-    if (!this.classes.includes(className)) this.classes.push(className)
+    if (this.classes.includes(className)) return
+    this.classes.push(className)
+    const nodeId = this.operationId()
+    if (nodeId) this.emitOperation({ op: 'addClass', id: nodeId, value: className })
   }
 
   removeClass(className: string): void {
     const at = this.classes.indexOf(className)
-    if (at >= 0) this.classes.splice(at, 1)
+    if (at < 0) return
+    this.classes.splice(at, 1)
+    const nodeId = this.operationId()
+    if (nodeId) this.emitOperation({ op: 'removeClass', id: nodeId, value: className })
   }
 
-  setClassAlias(_className: string, _target: string[]): void {
-    // Style scoping aliases are not part of the view description yet.
+  setClassAlias(className: string, target: string[]): void {
+    const previous = this.classAliases.get(className)
+    if (
+      previous
+      && previous.length === target.length
+      && previous.every((value, index) => value === target[index])
+    ) return
+    if (target.length === 0) this.classAliases.delete(className)
+    else this.classAliases.set(className, [...target])
+    const nodeId = this.operationId()
+    if (nodeId) {
+      this.emitOperation({
+        op: 'setClassAlias',
+        id: nodeId,
+        name: className,
+        targets: [...target],
+      })
+    }
   }
 
   setAttribute(name: string, value: unknown): void {
     this.attributes.set(name, value)
+    const nodeId = this.operationId()
+    if (nodeId) this.emitOperation({
+      op: 'setAttribute',
+      id: nodeId,
+      name,
+      value,
+    })
   }
 
   removeAttribute(name: string): void {
     this.attributes.delete(name)
+    const nodeId = this.operationId()
+    if (nodeId) this.emitOperation({ op: 'removeAttribute', id: nodeId, name })
   }
 
   setDataset(name: string, value: unknown): void {
     this.dataset.set(name, value)
+    const nodeId = this.operationId()
+    if (nodeId) this.emitOperation({ op: 'setDataset', id: nodeId, name, value })
   }
 
   setText(content: string): void {
     this.text = content
+    const nodeId = this.operationId()
+    if (nodeId) this.emitOperation({ op: 'setText', id: nodeId, text: content })
   }
 
   setListenerStats(type: string, capture: boolean, mutLevel: unknown): void {
     this.listeners.push({ type, capture, mutLevel })
+    const nodeId = this.operationId()
+    if (nodeId) {
+      this.emitOperation({
+        op: 'setListenerStats',
+        id: nodeId,
+        event: type,
+        capture,
+        mutLevel: Number(mutLevel) || 0,
+      })
+    }
+  }
+
+  /**
+   * Record a static WXS event binding found by the compiled template.
+   *
+   * The service does not run the WXS handler; the render mirror uses the
+   * origin to attach the corresponding function from its WXS module table.
+   */
+  recordWxsBinding(
+    event: string,
+    moduleId: string,
+    exportPath: string[],
+    flags: { catch: boolean; capture: boolean; mutated: boolean },
+  ): void {
+    const binding: LogicWxsBinding = {
+      event,
+      moduleId,
+      exportPath: [...exportPath],
+      catch: flags.catch,
+      capture: flags.capture,
+      mutated: flags.mutated,
+    }
+    const sameBinding = (existing: LogicWxsBinding): boolean => (
+      existing.event === binding.event
+      && existing.moduleId === binding.moduleId
+      && existing.catch === binding.catch
+      && existing.capture === binding.capture
+      && existing.mutated === binding.mutated
+      && existing.exportPath.length === binding.exportPath.length
+      && existing.exportPath.every((part, index) => part === binding.exportPath[index])
+    )
+    // glass-easel may re-register the same template event binding on a
+    // template update. The render mirror has already attached this handler;
+    // emitting another addWxsBinding would attach it twice.
+    const matching = this.wxsBindings.filter((existing) => (
+      existing.event === binding.event && existing.capture === binding.capture
+    ))
+    if (matching.length === 1 && sameBinding(matching[0]!)) return
+    // A dynamic handler expression may switch from one WXS function to
+    // another (or to a JS method). The element has one binding per
+    // event/capture slot, so replace the previous binding rather than stacking
+    // a second listener on the render mirror.
+    if (matching.length > 0) this.clearWxsBinding(event, flags.capture)
+    this.wxsBindings.push(binding)
+    const nodeId = this.operationId()
+    if (nodeId) {
+      this.emitOperation({
+        op: 'addWxsBinding',
+        id: nodeId,
+        ...binding,
+      })
+    }
+  }
+
+  clearWxsBinding(event: string, capture: boolean): void {
+    let changed = false
+    for (let index = this.wxsBindings.length - 1; index >= 0; index -= 1) {
+      const existing = this.wxsBindings[index]!
+      if (existing.event === event && existing.capture === capture) {
+        this.wxsBindings.splice(index, 1)
+        changed = true
+      }
+    }
+    if (!changed) return
+    const nodeId = this.operationId()
+    if (nodeId) this.emitOperation({ op: 'removeWxsBinding', id: nodeId, event, capture })
   }
 
   setModelBindingStat(
-    _attributeName: string,
-    _listener: ((newValue: unknown) => void) | null,
+    attributeName: string,
+    listener: ((newValue: unknown) => void) | null,
   ): void {
     // Model bindings are resolved by glass-easel; the view only needs events.
+    const nodeId = this.operationId()
+    if (nodeId) {
+      this.emitOperation({
+        op: 'setModelBindingStat',
+        id: nodeId,
+        attribute: attributeName,
+        enabled: typeof listener === 'function',
+      })
+    }
   }
 }
 
 export class LogicBackendShadowRoot extends LogicBackendElement {
-  constructor() {
-    super('root')
+  constructor(nodeOperationHost?: LogicNodeOperationHost) {
+    super('root', nodeOperationHost)
   }
 
-  createElement(logicalName: string, _stylingName: string): LogicBackendElement {
-    const element = new LogicBackendElement('element')
+  createElement(logicalName: string, stylingName: string): LogicBackendElement {
+    const element = new LogicBackendElement('element', this.nodeOperationHost)
     element.tagName = logicalName
     element.scopeNames = this.scopeNames
     element.scopeChain = this.scopeChain
     element.scopeNameResolver = this.scopeNameResolver
+    const id = this.nodeOperationHost?.idFor(element)
+    if (id) {
+      this.nodeOperationHost!.emit({
+        op: 'createElement',
+        id,
+        tag: logicalName,
+        ...(stylingName ? { stylingName } : {}),
+        scopes: [...element.scopeNames],
+        ...(element.scopeChain.length > 0 ? { scopeChain: [...element.scopeChain] } : {}),
+      })
+    }
     return element
   }
 
   createTextNode(content: string): LogicBackendElement {
-    const node = new LogicBackendElement('text')
+    const node = new LogicBackendElement('text', this.nodeOperationHost)
     node.text = content
+    const id = this.nodeOperationHost?.idFor(node)
+    if (id) {
+      this.nodeOperationHost!.emit({ op: 'createText', id, text: content })
+    }
     return node
   }
 
   createComponent(
     tagName: string,
-    _external: boolean,
-    _virtualHost: boolean,
+    external: boolean,
+    virtualHost: boolean,
     styleScope: number,
     extraStyleScope: number | null,
-    _externalClasses: string[] | undefined,
-    _slotMode: unknown,
-    _writeIdToDOM: boolean,
+    externalClasses: string[] | undefined,
+    slotMode: unknown,
+    writeIdToDOM: boolean,
   ): LogicBackendElement {
-    const node = new LogicBackendElement('component')
+    const node = new LogicBackendElement('component', this.nodeOperationHost)
     node.tagName = tagName
     // An isolated component must not inherit the page/owner class scopes.
     const childScopes = extraStyleScope ? [...this.scopeNames] : []
@@ -274,15 +536,52 @@ export class LogicBackendShadowRoot extends LogicBackendElement {
       node.shadowRoot.scopeChain = [...childScopes, ...this.scopeChain]
       node.shadowRoot.scopeNameResolver = this.scopeNameResolver
     }
+    const id = this.nodeOperationHost?.idFor(node)
+    const shadowId = node.shadowRoot
+      ? this.nodeOperationHost?.idFor(node.shadowRoot)
+      : undefined
+    if (id && shadowId) {
+      const resolvedExtraStyleScope = extraStyleScope
+        ? this.scopeNameResolver?.(extraStyleScope) ?? null
+        : null
+      this.nodeOperationHost!.emit({
+        op: 'createComponent',
+        id,
+        shadowId,
+        tag: tagName,
+        ...(external ? { external: true } : {}),
+        ...(virtualHost ? { virtualHost: true } : {}),
+        ...(node.hostScopeName ? { styleScope: node.hostScopeName } : {}),
+        ...(resolvedExtraStyleScope !== null
+          ? { extraStyleScope: resolvedExtraStyleScope }
+          : {}),
+        ...(externalClasses && externalClasses.length > 0
+          ? { externalClasses: [...externalClasses] }
+          : {}),
+        ...(typeof slotMode === 'number' ? { slotMode } : {}),
+        writeIdToDOM,
+        scopes: [...node.scopeNames],
+        ...(node.scopeChain.length > 0 ? { scopeChain: [...node.scopeChain] } : {}),
+      })
+    }
     return node
   }
 
   createVirtualNode(virtualName: string): LogicBackendElement {
-    const node = new LogicBackendElement('virtual')
+    const node = new LogicBackendElement('virtual', this.nodeOperationHost)
     node.tagName = virtualName
     node.virtualName = virtualName
     node.scopeNames = this.scopeNames
     node.scopeNameResolver = this.scopeNameResolver
+    const id = this.nodeOperationHost?.idFor(node)
+    if (id) {
+      this.nodeOperationHost!.emit({
+        op: 'createVirtual',
+        id,
+        name: virtualName,
+        scopes: [...node.scopeNames],
+      })
+    }
     return node
   }
 }
@@ -315,12 +614,25 @@ type AppendedStyleSheet = {
 
 export class LogicBackendContext {
   mode = glassEasel.BackendMode.Shadow
-  private readonly root: LogicBackendShadowRoot = new LogicBackendShadowRoot()
+  private readonly root: LogicBackendShadowRoot
   private readonly nodesByViewId = new Map<string, LogicBackendElement>()
   private viewIdCounter = 0
   private styleSheetCounter = 0
   private readonly styleContents = new Map<string, string>()
   private readonly appendedStyles: AppendedStyleSheet[] = []
+  private readonly nodeOperationHost?: LogicNodeOperationHost
+
+  constructor(options: { nodeOperations?: NodeOperationSink } = {}) {
+    const sink = options.nodeOperations
+    const host: LogicNodeOperationHost | undefined = sink
+      ? {
+        emit: (operation) => sink(operation),
+        idFor: (node) => this.ensureViewId(node),
+      }
+      : undefined
+    this.nodeOperationHost = host
+    this.root = new LogicBackendShadowRoot(host)
+  }
 
   destroy(): void {
     // No host resources.
@@ -415,7 +727,10 @@ export class LogicBackendContext {
   }
 
   createFragment(): LogicBackendElement {
-    return new LogicBackendElement('fragment')
+    const node = new LogicBackendElement('fragment', this.nodeOperationHost)
+    const id = this.nodeOperationHost?.idFor(node)
+    if (id) this.nodeOperationHost!.emit({ op: 'createFragment', id })
+    return node
   }
 
   onEvent(

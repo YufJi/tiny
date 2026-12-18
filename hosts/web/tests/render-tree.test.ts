@@ -1,10 +1,8 @@
 import { describe, expect, test } from 'vitest'
 import * as glassEasel from '@tiny/runtime/glass-easel'
-import { TmplGroup } from '@tiny/template-compiler'
 import {
   applyClassProps,
   createGlassRenderTree,
-  matchComponentInstances,
   plainDataset,
 } from '../src/render/tree'
 
@@ -12,140 +10,7 @@ function element(id: string, tag: string, props: Record<string, unknown> = {}, c
   return { type: 'element', id, tag, props, children }
 }
 
-function templatesForMany(entries: Array<[string, string]>) {
-  const group = TmplGroup.newDev({
-    directivePrefix: 'wx',
-    templateExtension: '.wxml',
-    templateScriptExtension: '.wxs',
-  })
-  for (const [path, source] of entries) group.addTmpl(path, source)
-  const generated = group.getTmplGenObjectGroups()
-  group.free()
-  const groupList = new Function(`return ${generated}`)() as Record<string, (name?: string) => unknown>
-  return {
-    groupList,
-    content: (entry: string, name = '') => groupList[entry]!(name),
-  }
-}
-
-function templatesFor(path: string, source: string) {
-  const group = TmplGroup.newDev({
-    directivePrefix: 'wx',
-    templateExtension: '.wxml',
-    templateScriptExtension: '.wxs',
-  })
-  group.addTmpl(path, source)
-  const generated = group.getTmplGenObjectGroups()
-  group.free()
-  const groupList = new Function(`return ${generated}`)() as Record<string, (name?: string) => unknown>
-  return {
-    groupList,
-    content: (entry: string, name = '') => groupList[entry]!(name),
-  }
-}
-
-function pageTemplatesFor(path: string, source: string, wxsPath: string, wxs: string) {
-  const group = TmplGroup.newDev({
-    directivePrefix: 'wx',
-    templateExtension: '.wxml',
-    templateScriptExtension: '.wxs',
-  })
-  group.addScript(wxsPath, wxs)
-  group.addTmpl(path, source)
-  const generated = group.getTmplGenObjectGroups()
-  group.free()
-  const groupList = new Function(`return ${generated}`)() as Record<string, (name?: string) => unknown>
-  return {
-    groupList,
-    content: (entry: string, name = '') => groupList[entry]!(name),
-  }
-}
-
-function glassText(node: any): string {
-  if (!node) return ''
-  if (typeof node.data === 'string') return node.data
-  if (typeof node.textContent === 'string') return node.textContent
-  return (node.childNodes ?? []).map((child: any) => glassText(child)).join('')
-}
-
 describe('glass render tree', () => {
-  test('mounts a page WXML template in the render pageframe', () => {
-    const path = 'pages/pageframe/pageframe'
-    const tree = createGlassRenderTree({
-      backend: new glassEasel.EmptyBackendContext(),
-    })
-    tree.setTemplates?.(pageTemplatesFor(
-      path,
-      '<wxs module="state" src="/wxs/pageframe.wxs" /><view class="state">{{state.mark("page", "P")}} {{state.bump(title)}}</view>',
-      'wxs/pageframe.wxs',
-      'var seen = {}; var next = 0; var calls = 0; function mark(key, label) { if (!seen[key]) { next += 1; seen[key] = next } return label + ":" + seen[key] } function bump(value) { calls += 1; return "B:" + calls + ":" + value } module.exports = { mark: mark, bump: bump }',
-    ))
-    tree.mountPage?.({
-      pageId: 'page-1',
-      pagePath: path,
-      data: { title: 'first' },
-    })
-
-    expect(tree.root).toBeDefined()
-    expect(tree.root.shadowRoot).toBeDefined()
-    expect(tree.getNode?.('page-1')).toBe(tree.root)
-    expect(
-      (tree.root as any).getComponentOptions().extraStyleScope,
-    ).toBe(glassEasel.StyleScopeManager.globalScope())
-    expect(glassText(tree.root.shadowRoot)).toContain('P:1')
-    expect(glassText(tree.root.shadowRoot)).toContain('B:1:first')
-
-    const root = tree.root
-    tree.mountPage?.({
-      pageId: 'page-1',
-      pagePath: path,
-      data: { title: 'first' },
-    })
-    expect(tree.root).toBe(root)
-    expect(glassText(tree.root.shadowRoot)).toContain('B:1:first')
-
-    tree.applyPageDataPatches?.([{ title: 'second' }])
-    expect(glassText(tree.root.shadowRoot)).toContain('B:2:second')
-  })
-
-  test('mounts and clears an independent tabBar pageframe', () => {
-    const pagePath = 'pages/home/home'
-    const tabBarPath = 'custom-tab-bar/index'
-    const tree = createGlassRenderTree({
-      backend: new glassEasel.EmptyBackendContext(),
-      componentDefinitions: {
-        [tabBarPath]: {
-          path: tabBarPath,
-          properties: {},
-          data: { selected: 0 },
-          methods: [],
-          using: {},
-        },
-      },
-      templates: templatesForMany([
-        [pagePath, '<view id="page-text">home</view>'],
-        [tabBarPath, '<view id="bar">{{selected}}</view>'],
-      ]),
-    })
-    tree.mountPage({
-      pageId: 'page-1',
-      pagePath,
-      data: {},
-    })
-    tree.mountTabBarPage?.({
-      pageId: 'page-1',
-      rootViewId: 'tab-bar',
-      pagePath: tabBarPath,
-      data: { selected: 0 },
-    })
-
-    expect(tree.getNode('page-1')).toBeDefined()
-    expect(tree.getNode('tab-bar')).toBeDefined()
-    tree.clearTabBar?.()
-    expect(tree.getNode('page-1')).toBeDefined()
-    expect(tree.getNode('tab-bar')).toBeUndefined()
-  })
-
   test('composes built-ins into a real ancestor tree', () => {
     const tree = createGlassRenderTree({ backend: new glassEasel.EmptyBackendContext() })
     tree.mount(element('root', 'view', { class: 'page' }, [
@@ -256,10 +121,6 @@ describe('glass render tree', () => {
     const childPath = 'components/child/child'
     const tree = createGlassRenderTree({
       backend: new glassEasel.EmptyBackendContext(),
-      templates: templatesForMany([
-        [parentPath, '<view class="parent"><slot /></view>'],
-        [childPath, '<view class="child">{{label}}</view>'],
-      ]),
       componentDefinitions: {
         [parentPath]: {
           path: parentPath,
@@ -382,41 +243,10 @@ describe('glass render tree', () => {
     expect(card.data.label).toBe('second')
   })
 
-  test('evaluates a component template in the render thread', () => {
-    const templates = templatesFor('components/card/card', '<view id="inner">{{ label }}</view>')
-    const tree = createGlassRenderTree({
-      backend: new glassEasel.EmptyBackendContext(),
-      templates,
-      componentDefinitions: {
-        'components/card/card': {
-          path: 'components/card/card',
-          properties: { label: { type: 'string', value: 'hi' } },
-        },
-      },
-    })
-    tree.mount(element('root', 'view', {}, [{
-      type: 'element',
-      id: 'card',
-      tag: 'card',
-      component: true,
-      componentPath: 'components/card/card',
-    }]))
-
-    const card = tree.getNode('card') as unknown as {
-      getShadowRoot: () => { getElementById: (id: string) => unknown } | null
-    }
-    expect(card.getShadowRoot()?.getElementById('inner')).toBeDefined()
-  })
-
   test('resolves component-relative assets against the owning component path', () => {
-    const templates = templatesFor(
-      'components/card/card',
-      '<image id="image" src="./icon.png" />',
-    )
     const resolved: Array<{ src: string; sourcePath?: string }> = []
     const tree = createGlassRenderTree({
       backend: new glassEasel.EmptyBackendContext(),
-      templates,
       componentDefinitions: {
         'components/card/card': { path: 'components/card/card' },
       },
@@ -425,28 +255,32 @@ describe('glass render tree', () => {
         return `${sourcePath ?? ''}/${src}`
       },
     })
-    tree.mount(element('root', 'view', {}, [{
-      type: 'element',
-      id: 'card',
-      tag: 'card',
-      component: true,
-      componentPath: 'components/card/card',
-    }]))
+    tree.mountServicePage({
+      pageId: 'page-1',
+      rootViewId: 'page-root',
+      pagePath: 'pages/index/index',
+      nodeOps: [
+        { op: 'createComponent', id: 'page-root', shadowId: 'page-shadow', tag: 'page' },
+        { op: 'setComponentPath', id: 'page-root', path: 'pages/index/index' },
+        { op: 'createComponent', id: 'card', shadowId: 'card-shadow', tag: 'card' },
+        { op: 'setComponentPath', id: 'card', path: 'components/card/card' },
+        { op: 'createElement', id: 'image', tag: 'image' },
+        { op: 'setAttribute', id: 'image', name: 'src', value: './icon.png' },
+        { op: 'appendChild', parent: 'card-shadow', child: 'image' },
+        { op: 'appendChild', parent: 'page-shadow', child: 'card' },
+      ],
+    })
 
-    const card = tree.getNode('card') as unknown as {
-      getShadowRoot: () => { getElementById: (id: string) => unknown } | null
-    }
-    const image = card.getShadowRoot()?.getElementById('image') as unknown as {
-      asGeneralComponent: () => { resolveSrc: (value: string) => string } | undefined
+    const component = tree.getNode('image') as unknown as {
+      resolveSrc: (value: string) => string
+      setData: (value: Record<string, unknown>) => void
+      data: { src: string }
     } | undefined
-    const component = image?.asGeneralComponent()
     expect(component).toBeDefined()
     expect(component!.resolveSrc('./icon.png')).toBe('components/card/card/./icon.png')
     expect(resolved).toContainEqual({ src: './icon.png', sourcePath: 'components/card/card' })
-    ;(component as unknown as { setData: (value: Record<string, unknown>) => void })
-      .setData({ src: './updated.png' })
-    const updated = (component as unknown as { data: { src: string } }).data.src
-    expect(component!.resolveSrc(updated)).toBe('components/card/card/./updated.png')
+    component!.setData({ src: './updated.png' })
+    expect(component!.resolveSrc(component!.data.src)).toBe('components/card/card/./updated.png')
   })
 
   test('resolves page-level assets against the active page path', () => {
@@ -466,85 +300,26 @@ describe('glass render tree', () => {
     expect(image.resolveSrc('../shared/icon.png')).toBe('pages/index/index|../shared/icon.png')
   })
 
-  test('forwards template handlers instead of running them locally', () => {
-    const templates = templatesFor(
-      'components/card/card',
-      '<view id="inner" bindtap="onTap" bindtouchstart="onTouch">hi</view>',
-    )
-    const events: Array<Record<string, unknown>> = []
-    const tree = createGlassRenderTree({
-      backend: new glassEasel.EmptyBackendContext(),
-      templates,
-      componentDefinitions: {
-        'components/card/card': {
-          path: 'components/card/card',
-          methods: ['onTap', 'onTouch'],
-        },
-      },
-    })
-    tree.setTemplateEventSink?.((event) => events.push(event as never))
-    tree.mount(element('root', 'view', {}, [{
-      type: 'element',
-      id: 'card',
-      tag: 'card',
-      component: true,
-      componentPath: 'components/card/card',
-    }]))
-
-    const card = tree.getNode('card') as unknown as {
-      getShadowRoot: () => { getElementById: (id: string) => unknown } | null
-    }
-    const inner = card.getShadowRoot()?.getElementById('inner')
-    glassEasel.triggerEvent(inner as never, 'tap', { x: 1 })
-
-    expect(events[0]).toMatchObject({
-      componentId: 'card',
-      handler: 'onTap',
-      name: 'tap',
-      detail: { x: 1 },
-    })
-
-    // Touch projections from the compositor carry `touches` as extra fields.
-    glassEasel.triggerEvent(inner as never, 'touchstart', {}, {
-      extraFields: {
-        touches: [{ identifier: 0, pageX: 5, pageY: 6, clientX: 5, clientY: 6 }],
-        changedTouches: [{ identifier: 0, pageX: 5, pageY: 6, clientX: 5, clientY: 6 }],
-      },
-    } as never)
-    expect(events[1]).toMatchObject({
-      componentId: 'card',
-      handler: 'onTouch',
-      name: 'touchstart',
-      touches: [{ identifier: 0, clientX: 5, clientY: 6 }],
-    })
-  })
-
   test('removes non-JSON values from forwarded event details', () => {
-    const templates = templatesFor(
-      'components/card/card',
-      '<view id="inner" bindtap="onTap">hi</view>',
-    )
     const events: Array<Record<string, unknown>> = []
     const tree = createGlassRenderTree({
       backend: new glassEasel.EmptyBackendContext(),
-      templates,
-      componentDefinitions: {
-        'components/card/card': { path: 'components/card/card', methods: ['onTap'] },
-      },
+      onEvent: (event) => events.push(event as never),
     })
-    tree.setTemplateEventSink?.((event) => events.push(event as never))
-    tree.mount(element('root', 'view', {}, [{
-      type: 'element',
-      id: 'card',
-      tag: 'card',
-      component: true,
-      componentPath: 'components/card/card',
-    }]))
+    tree.mountServicePage({
+      pageId: 'page-1',
+      rootViewId: 'page-root',
+      pagePath: 'pages/index/index',
+      nodeOps: [
+        { op: 'createComponent', id: 'page-root', shadowId: 'page-shadow', tag: 'page' },
+        { op: 'setComponentPath', id: 'page-root', path: 'pages/index/index' },
+        { op: 'createElement', id: 'inner', tag: 'view' },
+        { op: 'setListenerStats', id: 'inner', event: 'tap', capture: false, mutLevel: 0 },
+        { op: 'appendChild', parent: 'page-shadow', child: 'inner' },
+      ],
+    })
 
-    const card = tree.getNode('card') as unknown as {
-      getShadowRoot: () => { getElementById: (id: string) => unknown } | null
-    }
-    const inner = card.getShadowRoot()?.getElementById('inner')
+    const inner = tree.getNode('inner')
     // Glass copies a DOM event into the detail; `touches`/`targetTouches` stay
     // live `TouchList` instances there and the bridge rejects them.
     class TouchListLike { length = 1 }
@@ -558,31 +333,25 @@ describe('glass render tree', () => {
   })
 
   test('forwards a normalized touch projection only once', () => {
-    const templates = templatesFor(
-      'components/card/card',
-      '<view id="inner" bindtouchstart="onTouch">hi</view>',
-    )
     const events: Array<Record<string, unknown>> = []
     const tree = createGlassRenderTree({
       backend: new glassEasel.EmptyBackendContext(),
-      templates,
-      componentDefinitions: {
-        'components/card/card': { path: 'components/card/card', methods: ['onTouch'] },
-      },
+      onEvent: (event) => events.push(event as never),
     })
-    tree.setTemplateEventSink?.((event) => events.push(event as never))
-    tree.mount(element('root', 'view', {}, [{
-      type: 'element',
-      id: 'card',
-      tag: 'card',
-      component: true,
-      componentPath: 'components/card/card',
-    }]))
+    tree.mountServicePage({
+      pageId: 'page-1',
+      rootViewId: 'page-root',
+      pagePath: 'pages/index/index',
+      nodeOps: [
+        { op: 'createComponent', id: 'page-root', shadowId: 'page-shadow', tag: 'page' },
+        { op: 'setComponentPath', id: 'page-root', path: 'pages/index/index' },
+        { op: 'createElement', id: 'inner', tag: 'view' },
+        { op: 'setListenerStats', id: 'inner', event: 'touchstart', capture: false, mutLevel: 0 },
+        { op: 'appendChild', parent: 'page-shadow', child: 'inner' },
+      ],
+    })
 
-    const card = tree.getNode('card') as unknown as {
-      getShadowRoot: () => { getElementById: (id: string) => unknown } | null
-    }
-    const inner = card.getShadowRoot()?.getElementById('inner')
+    const inner = tree.getNode('inner')
     const rawTouch = { [Symbol.for('tiny.handledNativeEvent')]: true }
     const touch = { identifier: 0, clientX: 5, clientY: 6, x: 5, y: 6 }
     // The raw DOM projection the canvas built-in already re-emitted.
@@ -597,108 +366,7 @@ describe('glass render tree', () => {
       extraFields: { touches: [touch], changedTouches: [touch] },
     } as never)
     expect(events).toHaveLength(1)
-    expect(events[0]).toMatchObject({ handler: 'onTouch', name: 'touchstart', touches: [touch] })
-  })
-  test('matches created component instances positionally by path', () => {
-    const result = matchComponentInstances(
-      ['components/card/card', 'components/card/card'],
-      [
-        { id: 'card-first', path: 'components/card/card' },
-        { id: 'card-second', path: 'components/card/card' },
-      ],
-    )
-
-    expect(result.desync).toBeUndefined()
-    expect(result.matched).toEqual([
-      { index: 0, id: 'card-first' },
-      { index: 1, id: 'card-second' },
-    ])
-  })
-
-  test('stops at the first path mismatch and reports a desync', () => {
-    const result = matchComponentInstances(
-      ['components/card/card', 'components/card/card'],
-      [
-        { id: 'card-first', path: 'components/card/card' },
-        { id: 'card-second', path: 'components/other/other' },
-      ],
-    )
-
-    expect(result.matched).toEqual([{ index: 0, id: 'card-first' }])
-    expect(result.desync).toEqual({
-      kind: 'order',
-      index: 1,
-      expected: 'components/other/other',
-      actual: 'components/card/card',
-    })
-  })
-
-  test('reports extra render components as a desync', () => {
-    const result = matchComponentInstances(
-      ['components/card/card', 'components/card/card'],
-      [{ id: 'card-first', path: 'components/card/card' }],
-    )
-
-    expect(result.matched).toEqual([{ index: 0, id: 'card-first' }])
-    expect(result.desync).toEqual({
-      kind: 'count',
-      created: ['components/card/card', 'components/card/card'],
-      expected: ['components/card/card'],
-    })
-  })
-
-  test('treats a missing render component as desync only in the strict pass', () => {
-    const created = ['components/card/card']
-    const expected = [
-      { id: 'card-first', path: 'components/card/card' },
-      { id: 'card-second', path: 'components/card/card' },
-    ]
-
-    // Later passes can observe a render lag; only the post-mount pass is strict.
-    expect(matchComponentInstances(created, expected).desync).toBeUndefined()
-    expect(matchComponentInstances(created, expected, { strictCount: true }).desync).toEqual({
-      kind: 'count',
-      created: ['components/card/card'],
-      expected: ['components/card/card', 'components/card/card'],
-    })
-  })
-  test('resolves componentGenerics defaults while evaluating a template', () => {
-    const templates = templatesForMany([
-      ['components/generic/generic', '<view><pick /></view>'],
-      ['components/generic/default-pick', '<text>pick</text>'],
-    ])
-    const tree = createGlassRenderTree({
-      backend: new glassEasel.EmptyBackendContext(),
-      templates,
-      componentDefinitions: {
-        'components/generic/generic': {
-          path: 'components/generic/generic',
-          generics: { pick: { default: './default-pick' } },
-        },
-        'components/generic/default-pick': { path: 'components/generic/default-pick' },
-      },
-    })
-    tree.mount(element('root', 'view', {}, [{
-      type: 'element',
-      id: 'generic',
-      tag: 'generic',
-      component: true,
-      componentPath: 'components/generic/generic',
-    }]))
-
-    const collect = (node: any, out: any[] = []): any[] => {
-      const light = node?.childNodes ?? []
-      const shadow = node?.shadowRoot?.childNodes ?? []
-      for (const child of [...light, ...shadow]) {
-        out.push(child)
-        collect(child, out)
-      }
-      return out
-    }
-    const generic = tree.getNode('generic')
-    expect(Object.keys((generic as any)?._$genericImpls ?? {})).toEqual(['pick'])
-    const rendered = collect(generic)
-    expect(rendered.some((node) => node?.is === 'components/generic/default-pick')).toBe(true)
+    expect(events[0]).toMatchObject({ id: 'inner', name: 'touchstart', touches: [touch] })
   })
   test('forwards virtualHost and multipleSlots to the render definition', () => {
     const tree = createGlassRenderTree({ backend: new glassEasel.EmptyBackendContext() })
@@ -721,75 +389,6 @@ describe('glass render tree', () => {
     })._$behavior?._$options ?? {}
     expect(options.virtualHost).toBe(true)
     expect(options.multipleSlots).toBe(true)
-  })
-  test('warns when a page-level generic override cannot be resolved', () => {
-    const tree = createGlassRenderTree({ backend: new glassEasel.EmptyBackendContext() })
-    tree.setComponentDefinitions?.({
-      'components/generic/generic': { path: 'components/generic/generic', generics: { pick: true } },
-    })
-    const diagnostics: Array<{ code: string; severity: string }> = []
-    tree.setDiagnosticSink?.((diagnostic) => diagnostics.push(diagnostic as never))
-    tree.mount(element('root', 'view', {}, [{
-      type: 'element',
-      id: 'generic',
-      tag: 'generic',
-      component: true,
-      componentPath: 'components/generic/generic',
-      props: { 'generic:pick': 'item' },
-    }]))
-
-    expect(diagnostics).toContainEqual(expect.objectContaining({
-      code: 'UNSUPPORTED_COMPONENT_GENERIC',
-      severity: 'warning',
-    }))
-  })
-
-  test('resolves a generic override inside an evaluated template', () => {
-    const templates = templatesForMany([
-      ['components/parent/parent', '<child generic:pick="item" />'],
-      ['components/parent/child', '<pick />'],
-      ['components/parent/item', '<text>item</text>'],
-    ])
-    const tree = createGlassRenderTree({
-      backend: new glassEasel.EmptyBackendContext(),
-      templates,
-      componentDefinitions: {
-        'components/parent/parent': {
-          path: 'components/parent/parent',
-          using: {
-            child: 'components/parent/child',
-            item: 'components/parent/item',
-          },
-        },
-        'components/parent/child': {
-          path: 'components/parent/child',
-          generics: { pick: true },
-        },
-        'components/parent/item': { path: 'components/parent/item' },
-      },
-    })
-    const diagnostics: Array<{ code: string }> = []
-    tree.setDiagnosticSink?.((diagnostic) => diagnostics.push(diagnostic as never))
-    tree.mount(element('root', 'view', {}, [{
-      type: 'element',
-      id: 'parent',
-      tag: 'parent',
-      component: true,
-      componentPath: 'components/parent/parent',
-    }]))
-
-    const collect = (node: any, out: any[] = []): any[] => {
-      for (const child of [...(node?.childNodes ?? []), ...(node?.shadowRoot?.childNodes ?? [])]) {
-        out.push(child)
-        collect(child, out)
-      }
-      return out
-    }
-    const child = collect(tree.getNode('parent'))
-      .find((node) => node?.is === 'components/parent/child')
-    expect(child).toBeDefined()
-    expect(Object.keys((child as any)?._$genericImpls ?? {})).toEqual(['pick'])
-    expect(diagnostics).toEqual([])
   })
   test('form collects a page-level custom field whose name arrives as a prop', () => {
     const tree = createGlassRenderTree({
@@ -824,78 +423,6 @@ describe('glass render tree', () => {
     glassEasel.triggerEvent(button, 'tap', {})
 
     expect(submitted).toEqual([expect.objectContaining({ value: { custom: 'v' } })])
-  })
-  test('form collects a nested field through captured template props', () => {
-    const templates = templatesForMany([
-      ['components/group/group', '<field name="custom" value="v" />'],
-      ['components/field/field', '<slot />'],
-    ])
-    const tree = createGlassRenderTree({
-      backend: new glassEasel.EmptyBackendContext(),
-      templates,
-      componentDefinitions: {
-        'components/group/group': {
-          path: 'components/group/group',
-          using: { field: 'components/field/field' },
-          behaviors: ['wx://form-field-group'],
-        },
-        'components/field/field': {
-          path: 'components/field/field',
-          behaviors: ['wx://form-field'],
-        },
-      },
-    })
-    tree.mount(element('root', 'view', {}, [
-      element('form', 'form', {}, [
-        {
-          type: 'element',
-          id: 'group',
-          tag: 'group',
-          component: true,
-          componentPath: 'components/group/group',
-        },
-        element('submit', 'button', { 'form-type': 'submit' }),
-      ]),
-    ]))
-
-    const submitted: unknown[] = []
-    const form = tree.getNode('form') as unknown as {
-      addListener: (name: string, listener: (event: { detail: unknown }) => void) => void
-    }
-    form.addListener('submit', (event) => submitted.push(event.detail))
-    glassEasel.triggerEvent(tree.getNode('submit') as never, 'tap', {})
-
-    expect(submitted).toEqual([expect.objectContaining({ value: { custom: 'v' } })])
-  })
-  test('resolves a page-level generic override through the page using map', () => {
-    const tree = createGlassRenderTree({
-      backend: new glassEasel.EmptyBackendContext(),
-      componentDefinitions: {
-        'components/generic/generic': {
-          path: 'components/generic/generic',
-          generics: { pick: true },
-        },
-        'components/item/item': { path: 'components/item/item' },
-      },
-    })
-    tree.setPageUsing?.({ item: 'components/item/item' })
-    const diagnostics: Array<{ code: string }> = []
-    tree.setDiagnosticSink?.((diagnostic) => diagnostics.push(diagnostic as never))
-    tree.mount(element('root', 'view', {}, [{
-      type: 'element',
-      id: 'generic',
-      tag: 'generic',
-      component: true,
-      componentPath: 'components/generic/generic',
-      props: { 'generic:pick': 'item' },
-    }]))
-
-    const generic = tree.getNode('generic') as unknown as {
-      _$genericImpls?: Record<string, { final?: { is?: string } }>
-    }
-    expect(Object.keys(generic?._$genericImpls ?? {})).toEqual(['pick'])
-    expect(generic?._$genericImpls?.pick?.final?.is).toBe('components/item/item')
-    expect(diagnostics).toEqual([])
   })
   test('merges successive component data patches per instance', () => {
     const path = 'components/month/month'

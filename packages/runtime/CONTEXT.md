@@ -85,19 +85,18 @@ property installation.
   The `ComponentSpace` and component definitions remain shared; a page tree
   does not create a second glass-easel realm.
 - **Render tree**: the host-owned real component/DOM tree behind `TreeRenderer`.
-  Its pageframe evaluates page/component WXML and creates built-in components,
-  containers, slots, styles and layout. It never executes app methods,
-  observers or relations. Web hosts may mount a second page-owned tabBar root
-  outside the page content while sharing the same WXS runtime.
+  It never loads or evaluates user page/component templates (ADR-0035): it mounts
+  template-less component shells and applies service-owned `NodeOperation`
+  streams (`mountServicePage`, `applyNodeOperations`) to create built-in
+  components, slots, styles and layout. Web hosts may mount a second page-owned
+  custom tabBar root from the same service node stream while sharing the same
+  WXS runtime.
 - **Tree protocol**: the host-neutral contract between the trees. Initial mount
-  uses component flow (`define` / `tree` / service-owned `componentFlow` /
-  `ready`) and may carry an independent `tabFrame`; every subsequent page update
-  uses per-page `tree.patch` with `pageDataPatches`, `componentData` and, only
-  for structural changes, service-owned identity hints. The pageframe owns
-  WXML evaluation and DOM diff. Independently mounted custom tabBars use the
-  same pageframe mount path (`tabFrame`), not WeChat's legacy `FLOW_UPDATE` /
-  `FLOW_SET_DATA` /
-  `FLOW_DATA_OBSERVER` messages. Events return through `tree.event`; selector
+  uses `tree.flow` (`define` shell metadata, `ready`, initial `nodeOps`, styles,
+  `wxsModules`, optional `tabFrame` root metadata); every subsequent page update
+  uses per-page `tree.patch` with incremental `nodeOps`, newly visible shell
+  `definitions` (e.g. after lazy subpackage load), and `componentData` (for WXS
+  `change:prop` and diagnostics). Events return through `tree.event`; selector
   queries and intersection observers return through `query.*`. Listener return
   values travel back as opaque `tree.eventReturn { eventToken, result }`
   frames: the runtime never interprets the token or result. A host that can
@@ -116,7 +115,7 @@ property installation.
   `SET_DATA_CALLBACK_ERROR` diagnostics.
 - **Glass-easel adapter**: the internal service-side bridge that registers
   pages/components, resolves events and lifetimes, and drives template updates.
-  Component `ready` follows WeChat's creation walk (shadow descendants, host,
+  Component `ready` follows WeChat 3.17.5 glass-easel's creation walk (host, shadow descendants,
   light/slot descendants) and is emitted once per new instance after the
   corresponding update is acknowledged. It is not a public dependency for other
   packages.
@@ -125,7 +124,7 @@ property installation.
   `tree-protocol/`.
   It owns the logic tree lifecycle, component schema/definition payloads,
   initial `tree.flow`, batched `tree.patch` and WXS bindings. Inbound
-  `tree.event` / `tree.templateEvent` / `tree.wxsEffect` / `tree.ready` routing
+  `tree.event` / `tree.wxsEffect` / `tree.ready` / `tree.pageReady` / `tree.ack` routing
   lives in `inbound.ts`; render-side query/animation RPCs live in `rpc.ts`. The
   page stack sees the bridge only as `ServiceRenderPort`.
 - **Core entry**: `@tiny/runtime`, whose explicit public barrel must remain free
