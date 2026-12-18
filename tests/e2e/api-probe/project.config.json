@@ -3,5 +3,8 @@
   "libVersion": "3.17.5",
   "componentFramework": "glass-easel",
   "appid": "wxapi-probe-0000001",
-  "projectname": "api-probe"
+  "projectname": "api-probe",
+  "setting": {
+    "useGlassEaselForWxml": true
+  }
 }

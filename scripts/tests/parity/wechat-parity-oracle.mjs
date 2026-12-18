@@ -46,6 +46,32 @@ function readText(selector) {
   ])
 }
 
+/**
+ * automation_evaluate returns the function result, but different WeChatIDE
+ * versions wrap it in a small result envelope. Unwrap only known envelopes so
+ * a changed tool shape fails loudly instead of silently accepting a null
+ * framework probe.
+ */
+function unwrapFrameworkProbe(value, depth = 0) {
+  if (depth > 4 || value === null || value === undefined) return null
+  if (typeof value === 'string') {
+    try {
+      return unwrapFrameworkProbe(JSON.parse(value), depth + 1)
+    } catch {
+      return null
+    }
+  }
+  if (typeof value !== 'object' || Array.isArray(value)) return null
+  if ('componentFramework' in value || 'renderer' in value) return value
+  for (const key of ['value', 'result', 'returnValue', 'data']) {
+    if (key in value) {
+      const unwrapped = unwrapFrameworkProbe(value[key], depth + 1)
+      if (unwrapped) return unwrapped
+    }
+  }
+  return null
+}
+
 async function tap(selector) {
   runTool('automation_element_action', [
     '--action', 'tap',
@@ -104,6 +130,22 @@ async function main() {
   ])
   await sleep(settleMs)
 
+  const frameworkProbeRaw = runTool('automation_evaluate', [
+    '--fn-source',
+    'function(){ var app = getApp(); return app && app.globalData && app.globalData.frameworkProbe ? app.globalData.frameworkProbe : null }',
+  ])
+  const frameworkProbe = unwrapFrameworkProbe(frameworkProbeRaw)
+  if (!frameworkProbe || frameworkProbe.componentFramework !== 'glass-easel') {
+    throw new Error(
+      `wechat parity fixture did not run in the glass-easel component framework: ${JSON.stringify(frameworkProbeRaw)}`,
+    )
+  }
+  if (frameworkProbe.renderer && frameworkProbe.renderer !== 'webview') {
+    throw new Error(
+      `wechat parity fixture did not run in the webview renderer: ${JSON.stringify(frameworkProbeRaw)}`,
+    )
+  }
+
   const trace = []
   trace.push(await snapshot('A-initial', 'a'))
   await tap('.bump-key')
@@ -144,7 +186,11 @@ async function main() {
   trace.push(await snapshot('Move-reversed', 'move'))
   await tap('.rotate')
   trace.push(await snapshot('Move-rotated', 'move'))
-  console.log(JSON.stringify({ oracle: 'wechat', trace }, null, 2))
+  console.log(JSON.stringify({
+    oracle: 'wechat',
+    frameworkProbe,
+    trace,
+  }, null, 2))
 }
 
 main().catch((error) => {

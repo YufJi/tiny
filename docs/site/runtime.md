@@ -225,15 +225,15 @@ observer 递归深度上限是 20，超过会产生 `OBSERVER_RECURSION_LIMIT`�
 
 `virtualHost` 组件在 **view 树** 没有宿主元素，但 service 逻辑树保留宿主节点（事件绑定/组件 id 挂在这里）；render 侧从 shadow 内容的 `ownerShadowRoot` 识别这类组件并补上身份、数据与事件绑定。
 
-渲染树把真实 DOM 事件转成 `tree.templateEvent`（模板绑定）或兼容的 `tree.event`：带所属组件 id、render 侧解析的 target/currentTarget（id/dataset/几何）、`event.mark`、事件名、detail 和 touch 列表。长按在 350ms 时检查目标链上是否有 `longpress`/`longtap` 绑定：有则依次发 `longtap`、`longpress` 并吞掉 tap，没有则保持 tap 候选。宿主私有的 native 字段在 render 侧归一化，不会进入通用事件载荷；service 直接在所属组件上执行方法，不再按元素 locator 回查。
+渲染树把真实 DOM 事件转成 `tree.event`：带共享节点 id / 最内层 `targetId`、事件名、宿主已归一化的 detail、touches 和 target/currentTarget 几何。长按在 350ms 时检查目标链上是否有 `longpress`/`longtap` 绑定：有则依次发 `longtap`、`longpress` 并吞掉 tap，没有则保持 tap 候选。WXS 事件 handler 由 render 侧按 service 下发的 `addWxsBinding`/`removeWxsBinding` 元数据直接本地执行，普通 JS handler 由 service 在共享节点上沿 glass-easel 树分发。
 
 :::sequence
 | title | detail | code |
 | --- | --- | --- |
 | 渲染树收到原生事件 | 宿主内置组件和 DOM 监听器先处理点击、输入、滚动、触摸等原生事件，并归一化 detail。 | host event listener |
-| 发送模板事件 | 渲染树带所属组件 id、handler、render 解析的 target/currentTarget 发出事件；事件不携带 componentData，service 也不按 tag 猜事件语义。 | sendEvent('tree', 'templateEvent', payload) |
-| service 执行方法 | service 在所属组件实例上执行 handler，用 payload 里的 id/dataset/几何构造 `event.target` / `currentTarget`。 | logicTree.dispatchTemplateHandler(payload) |
-| 调用页面或组件方法 | 逻辑树调用对应的方法；抛错会转成 EVENT_HANDLER_ERROR 诊断。 | page.invokeMethod(handler, [event]) |
+| 发送视图事件 | 渲染树带共享节点 id、最内层 `targetId` 与 target/currentTarget 几何发出 `tree.event`；WXS 绑定直接在 render 本地执行。 | sendEvent('tree', 'event', payload) |
+| service 逻辑树分发 | service 按共享节点 id 定位逻辑节点，写入几何并沿 glass-easel 树触发捕获/冒泡事件。 | logicTree.dispatchViewEvent(payload) |
+| 调用页面或组件方法 | 逻辑树在页面/组件 methodCaller 上执行监听器；抛错会转成 EVENT_HANDLER_ERROR 诊断。 | glassEasel.Event.triggerEvent(...) |
 :::
 
 :::::split

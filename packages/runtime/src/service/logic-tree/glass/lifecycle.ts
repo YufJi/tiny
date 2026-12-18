@@ -50,13 +50,14 @@ export class GlassPageTreeManager {
 }
 
 /**
- * WeChat's operation flow fires one `ready` callback for each component
- * created by the update:
+ * WeChat 3.17.5 glass-easel fires one `ready` callback for each component
+ * created by the update in host-first order:
  *
- *   shadow descendants -> component -> light descendants
+ *   component -> shadow descendants -> light descendants
  *
- * This is observable when a slot child and a host-template child are both
- * present (`child(inner)`, host, `child(slot)`).
+ * This differs from the exparser order (shadow descendants -> component ->
+ * light descendants). It is observable when a slot child and a host-template
+ * child are both present (host, child(inner), child(slot)).
  */
 export function componentReadyOrder(
   root: glassEasel.GeneralComponent,
@@ -79,12 +80,12 @@ export function componentReadyOrder(
     const key = component as unknown as object
     if (visited.has(key)) return
     visited.add(key)
+    order.push(component)
     const shadowRoot = component.shadowRoot as
       | { childNodes: ArrayLike<unknown> }
       | null
       | undefined
     if (shadowRoot) visitNodes(shadowRoot.childNodes)
-    order.push(component)
     visitNodes(component.childNodes)
   }
   visitComponent(root)

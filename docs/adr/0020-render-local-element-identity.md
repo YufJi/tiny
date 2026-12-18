@@ -6,6 +6,11 @@ Accepted. Implemented for the WebView + glass-easel baseline (WeChat 3.17.5);
 the legacy `mount`/`applyPatches` test renderer keeps its private locator
 helpers, but the service no longer produces or resolves element locators.
 
+> Superseded by ADR-0035: once the service glass-easel tree owns the final
+> user tree, service-visible nodes cross the boundary with stable
+> service-assigned IDs. Render-local element identity is historical for the
+> render-owned pageframe path.
+
 ## Context
 
 WeChat's view thread allocates element node ids locally and the service never

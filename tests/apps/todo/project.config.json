@@ -35,7 +35,8 @@
     "packNpmManually": false,
     "packNpmRelationList": [],
     "minifyWXSS": true,
-    "showES6CompileOption": false
+    "showES6CompileOption": false,
+    "useGlassEaselForWxml": true
   },
   "compileType": "miniprogram",
   "componentFramework": "glass-easel",

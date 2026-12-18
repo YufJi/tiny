@@ -7,6 +7,7 @@
   "miniprogramRoot": "./",
   "setting": {
     "enhance": true,
-    "es6": true
+    "es6": true,
+    "useGlassEaselForWxml": true
   }
 }

@@ -39,7 +39,8 @@
     "minifyWXSS": true,
     "showES6CompileOption": false,
     "ignoreUploadUnusedFiles": true,
-    "condition": false
+    "condition": false,
+    "useGlassEaselForWxml": true
   },
   "compileType": "miniprogram",
   "componentFramework": "glass-easel",

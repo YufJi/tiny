@@ -7,6 +7,8 @@ const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../.
 const expected = {
   renderer: 'webview',
   componentFramework: 'glass-easel',
+  glassEaselWebview: true,
+  useGlassEaselForWxml: true,
   libVersion: '3.17.5',
 }
 const ignoredDirectories = new Set(['.git', '.cache', 'generated', 'node_modules'])
@@ -42,7 +44,17 @@ function checkDeclaredPlatform(file, value) {
     fail(
       file,
       `componentFramework must be "${expected.componentFramework}" ` +
-        `(got ${JSON.stringify(value.componentFramework)})`,
+      `(got ${JSON.stringify(value.componentFramework)})`,
+    )
+  }
+  if (
+    'glassEaselWebview' in value
+    && value.glassEaselWebview !== expected.glassEaselWebview
+  ) {
+    fail(
+      file,
+      `glassEaselWebview must be ${expected.glassEaselWebview} ` +
+        `(got ${JSON.stringify(value.glassEaselWebview)})`,
     )
   }
   const rendererOptions = value.rendererOptions
@@ -96,6 +108,19 @@ for (const fixture of fixtures) {
           `(got ${JSON.stringify(appConfig.componentFramework)})`,
       )
     }
+    const webviewGlassEasel = appConfig.glassEaselWebview === true
+      || (
+        appConfig.window
+        && typeof appConfig.window === 'object'
+        && appConfig.window.glassEaselWebview === true
+      )
+    if (!webviewGlassEasel) {
+      fail(
+        appConfigPath,
+        'must enable glass-easel for WebView with ' +
+          `glassEaselWebview: true (got ${JSON.stringify(appConfig.glassEaselWebview)})`,
+      )
+    }
   }
 
   const projectConfigPath = path.join(fixture, 'project.config.json')
@@ -121,7 +146,15 @@ for (const fixture of fixtures) {
         fail(
           projectConfigPath,
           `libVersion must be "${expected.libVersion}" ` +
-            `(got ${JSON.stringify(projectConfig.libVersion)})`,
+          `(got ${JSON.stringify(projectConfig.libVersion)})`,
+        )
+      }
+      if (projectConfig.setting?.useGlassEaselForWxml !== expected.useGlassEaselForWxml) {
+        fail(
+          projectConfigPath,
+          'setting.useGlassEaselForWxml must be ' +
+            `${expected.useGlassEaselForWxml} for the WeChat DevTools glass-easel WXML compiler ` +
+            `(got ${JSON.stringify(projectConfig.setting?.useGlassEaselForWxml)})`,
         )
       }
     }
@@ -140,7 +173,8 @@ if (errors.length > 0) {
 } else {
   console.log(
     `✓ ${fixtures.length} test fixtures use ${expected.renderer} + ` +
-      `${expected.componentFramework} with libVersion ${expected.libVersion} ` +
+      `${expected.componentFramework} (glassEaselWebview + glass-easel WXML compiler) ` +
+      `with libVersion ${expected.libVersion} ` +
       `(${checkedJsonFiles} JSON files checked)`,
   )
 }

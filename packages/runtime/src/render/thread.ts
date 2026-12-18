@@ -1,7 +1,6 @@
 import { BridgeConnection } from '@tiny/bridge'
 import { DIAGNOSTIC_CODES } from '@tiny/manifest'
 import type { WxsModuleTable } from '@tiny/wxs-runtime'
-import type { TemplateRegistry } from '../shared/template'
 import {
   CANVAS_CONTROL,
   COMPONENT_CONTROL,
@@ -10,25 +9,20 @@ import {
   TREE_PROTOCOL,
   type ComponentDefinitionPayload,
   type ComponentFlow,
-  type ComponentFlowDelta,
   type CustomEventMessage,
   type EventReturnMessage,
   type RenderAnimationRequest,
   type RenderClearAnimationRequest,
-  type RenderComponentIdentity,
-  type ComponentOwnerInstances,
   type RenderEventGeometry,
   type RenderHostAction,
   type RenderIntersectionEntry,
   type ComponentCommandRequest,
   type ComponentCommandResult,
   type RenderIntersectionRequest,
-  type RenderNode,
-  type PageFrameMount,
-  type RenderTemplateEvent,
+  type NodeOperation,
+  type ServicePageMount,
   type WxsRenderEffect,
 } from '../tree-protocol/protocol'
-import { applyComponentPlaceholders } from './placeholders'
 
 export type TreeEventPayload = {
   id: string
@@ -48,25 +42,23 @@ export type TreeEventPayload = {
 }
 
 export type TreeRenderer = {
-  /** Mount a page from its compiled template; WXML evaluation belongs here. */
-  mountPage: (request: PageFrameMount) => void
-  /** Mount the independent custom-tabBar root from its compiled template. */
-  mountTabBarPage?: (request: PageFrameMount) => void
   /**
-   * Component definitions collected from `define` flow messages. Called before
-   * the first `mount`, so the render tree can register a real component per
-   * path instead of a generic container.
+   * Mount a page directly from service-owned node operations, without
+   * evaluating user page/component templates on the render side.
+   */
+  mountServicePage: (
+    request: ServicePageMount & { nodeOps: NodeOperation[] },
+  ) => void
+  /** Mount the independent custom-tabBar root from service-owned node ops. */
+  mountTabBarPage?: (request: ServicePageMount) => void
+  /**
+   * Component shell definitions collected from `define` flow messages or
+   * incremental patches. Called before mount/node ops so the render tree can
+   * register a template-less shell per component path.
    */
   setComponentDefinitions?: (definitions: Record<string, ComponentDefinitionPayload>) => void
-  /**
-   * Compiled template groups for the render-time evaluation. Installing them
-   * turns `define` payloads into real shadow trees (Phase 2b).
-   */
-  setTemplates?: (templates: TemplateRegistry) => void
   /** Page style scope, installed before mount (`~class` resolves against it). */
   setPageScope?: (scopeName: string) => void
-  /** Page-level `usingComponents`, installed before the first mount. */
-  setPageUsing?: (using: Record<string, string>) => void
   /**
    * Resolve after the backend reflected every update applied so far for the
    * page. The thread uses it to acknowledge a batch only once the DOM exists
@@ -74,28 +66,13 @@ export type TreeRenderer = {
    * mount back to the service. Hosts without an asynchronous renderer omit it.
    */
   whenRendered?: (pageId?: string) => Promise<void> | void
-  /** Refresh the service-owned component/view identity hints without replaying DOM patches. */
-  setPageFrameHints?: (root: RenderNode) => void
-  /** Replace the service-owned component identity list for the pageframe. */
-  setPageFrameComponents?: (components: RenderComponentIdentity[]) => void
-  /**
-   * Apply an incremental component-identity batch.
-   *
-   * The render pageframe already owns the element tree; this only tells it
-   * which component ids the service assigned to instances it is creating or
-   * destroying. Data updates travel separately.
-   */
-  applyComponentFlowDelta?: (delta: ComponentFlowDelta) => void
   /** Public built-in behavior scheme from the service compatibility config. */
   setBehaviorScheme?: (scheme: string) => void
   setEventSink?: (sink: (event: TreeEventPayload) => void) => void
-  /** Forwarded template handlers (render-evaluated component shadow trees). */
-  setTemplateEventSink?: (sink: (event: RenderTemplateEvent) => void) => void
   setWxsEffectSink?: (sink: (effect: WxsRenderEffect) => void) => void
-  setPageData?: (data: Record<string, unknown>) => void
-  /** Apply the original `setData` patches instead of a full page snapshot. */
-  applyPageDataPatches?: (patches: Array<Record<string, unknown>>) => void
   setComponentData?: (data: Record<string, Record<string, unknown>>) => void
+  /** Apply incremental service-owned tree operations. */
+  applyNodeOperations?: (operations: NodeOperation[]) => void
   /** Built-in components ask the host to act (e.g. `<navigator>` routing). */
   setHostActionSink?: (sink: (action: RenderHostAction) => void) => void
   /** Built-in components ask the host for a value (e.g. `<picker>`). */
@@ -145,13 +122,6 @@ export type TreeThreadOptions = {
   connection: BridgeConnection
   renderer: TreeRenderer
   initialPageId?: string
-  /** Already-loaded template groups; installed before any flow is handled. */
-  templates?: TemplateRegistry
-  /**
-   * Lazy template groups. Flows are parked until this resolves, so a component
-   * can never be created without the template it will evaluate.
-   */
-  loadTemplates?: () => Promise<TemplateRegistry> | TemplateRegistry
 }
 
 export type TreeThreadRuntime = {
@@ -262,35 +232,6 @@ export function bootTreeThread(options: TreeThreadOptions): TreeThreadRuntime {
     }
   }
 
-  /**
-   * Template groups are evaluated by this thread too. When the host cannot
-   * provide them synchronously, tree operations are parked until they are
-   * installed so a component is never created without its template.
-   */
-  let templatesReady = true
-  const pendingTreeOperations: Array<() => void> = []
-  // Every tree mutation waits for the same gate, in arrival order. Parking
-  // only flows is not enough: a `setData` patch raised from `onReady` can
-  // arrive while templates are still loading, and applying it before the
-  // parked flow mounts the page would silently drop the update.
-  const whenTemplatesReady = (run: () => void): void => {
-    if (templatesReady) run()
-    else pendingTreeOperations.push(run)
-  }
-  if (options.templates) {
-    options.renderer.setTemplates?.(options.templates)
-  } else if (options.loadTemplates) {
-    templatesReady = false
-    void Promise.resolve()
-      .then(() => options.loadTemplates!())
-      .then((templates) => options.renderer.setTemplates?.(templates))
-      .catch(() => undefined)
-      .then(() => {
-        templatesReady = true
-        for (const operation of pendingTreeOperations.splice(0)) operation()
-      })
-  }
-
   options.renderer.setDiagnosticSink?.((diagnostic) => {
     connection.sendDiagnostic(
       diagnostic.severity === 'error' ? 'error' : 'warn',
@@ -319,14 +260,6 @@ export function bootTreeThread(options: TreeThreadOptions): TreeThreadRuntime {
     connection.sendEvent(
       TREE_PROTOCOL.domain, TREE_PROTOCOL.event,
       { ...event, pageId: event.pageId ?? currentPageId },
-      currentPageId ? { pageId: currentPageId } : {},
-    )
-  })
-
-  options.renderer.setTemplateEventSink?.((event) => {
-    connection.sendEvent(
-      TREE_PROTOCOL.domain, TREE_PROTOCOL.templateEvent,
-      { ...event, pageId: currentPageId },
       currentPageId ? { pageId: currentPageId } : {},
     )
   })
@@ -371,86 +304,47 @@ export function bootTreeThread(options: TreeThreadOptions): TreeThreadRuntime {
       styles?: string[]
       fallbackAppStyles?: string[]
       wxsModules?: WxsModuleTable
-      pageData?: Record<string, unknown>
       componentData?: Record<string, Record<string, unknown>>
       pageScope?: string
-      pageUsing?: Record<string, string>
-      tabFrame?: PageFrameMount
-      placeholders?: Record<string, string>
+      tabFrame?: ServicePageMount
       behaviorScheme?: string
       ack?: string[]
       pageFrame?: {
-        methods?: string[]
         rootViewId?: string
       }
-      componentFlow?: RenderComponentIdentity[]
-      componentOwners?: ComponentOwnerInstances[]
+      nodeOps?: NodeOperation[]
     }
     currentPageId = payload.pageId ?? message.pageId ?? currentPageId
     let mountedPageId: string | undefined
     applyBatch(currentPageId, TREE_PROTOCOL.flow, payload.ack, () => {
       options.renderer.setPagePath?.(payload.pagePath ?? '')
       if (payload.pageScope) options.renderer.setPageScope?.(payload.pageScope)
-      if (payload.pageUsing) options.renderer.setPageUsing?.(payload.pageUsing)
       if (payload.behaviorScheme) options.renderer.setBehaviorScheme?.(payload.behaviorScheme)
       if (payload.wxsModules) options.renderer.setWxsModules?.(payload.wxsModules)
-      if (payload.pageData) options.renderer.setPageData?.(payload.pageData)
       if (payload.componentData) options.renderer.setComponentData?.(payload.componentData)
       const definitions: Record<string, ComponentDefinitionPayload> = {}
-      let tree: RenderNode | undefined
       for (const entry of payload.messages ?? []) {
         if (entry.type === 'define') {
           definitions[entry.path] = entry.definition
-          continue
-        }
-        if (entry.type === 'tree') {
-          tree = entry.root
           continue
         }
         if (entry.type === 'ready') {
           if (Object.keys(definitions).length > 0) {
             options.renderer.setComponentDefinitions?.(definitions)
           }
-          // The data-only protocol mounts from component identities only; the
-          // `mount-only`/`always` modes still carry the service element tree.
-          const hints = tree
-            ? applyComponentPlaceholders(
-                tree,
-                payload.placeholders,
-                (path) => Boolean(definitions[path]),
-              )
-            : undefined
           if (!currentPageId) throw new Error('tree.flow has no page id')
-          options.renderer.mountPage({
+          options.renderer.mountServicePage({
             pageId: currentPageId,
             ...(payload.pageFrame?.rootViewId
               ? { rootViewId: payload.pageFrame.rootViewId }
               : {}),
             pagePath: payload.pagePath ?? '',
-            data: payload.pageData ?? {},
-            ...(payload.pageUsing ? { using: payload.pageUsing } : {}),
             ...(payload.pageScope ? { scope: payload.pageScope } : {}),
-            ...(payload.placeholders ? { placeholders: payload.placeholders } : {}),
-            ...(payload.pageFrame?.methods && payload.pageFrame.methods.length > 0
-              ? { methods: payload.pageFrame.methods }
-              : {}),
-            ...(payload.componentFlow ? { componentFlow: payload.componentFlow } : {}),
-            ...(payload.componentOwners ? { componentOwners: payload.componentOwners } : {}),
-            ...(hints ? { renderHints: hints } : {}),
+            nodeOps: payload.nodeOps ?? [],
           })
           if (payload.tabFrame) {
-            options.renderer.mountTabBarPage?.({
-              ...payload.tabFrame,
-              renderHints: payload.tabFrame.renderHints
-                ? applyComponentPlaceholders(
-                    payload.tabFrame.renderHints,
-                    payload.placeholders,
-                    (path) => Boolean(definitions[path]),
-                  )
-                : undefined,
-            })
+            options.renderer.mountTabBarPage?.(payload.tabFrame)
           }
-          tree = undefined
           mountedPageId = currentPageId
         }
       }
@@ -458,12 +352,12 @@ export function bootTreeThread(options: TreeThreadOptions): TreeThreadRuntime {
       if (styles.length > 0) options.renderer.applyStyles?.(styles)
     }, () => {
       // The service flushes pending component `ready` callbacks on this
-      // message; it must arrive after the pageframe mount rendered.
+      // message; it must arrive after the first render completed.
       if (mountedPageId) sendPageReady(mountedPageId)
     })
   }
   connection.onEvent(TREE_PROTOCOL.domain, TREE_PROTOCOL.flow, (message) => {
-    whenTemplatesReady(() => handleFlow(message))
+    handleFlow(message)
   })
   connection.onEvent(TREE_PROTOCOL.domain, TREE_PROTOCOL.customEvent, (message) => {
     const payload = (message.payload ?? {}) as Partial<CustomEventMessage>
@@ -479,45 +373,25 @@ export function bootTreeThread(options: TreeThreadOptions): TreeThreadRuntime {
     })
   })
   connection.onEvent(TREE_PROTOCOL.domain, TREE_PROTOCOL.patch, (message) => {
-    whenTemplatesReady(() => {
-      const payload = (message.payload ?? {}) as {
-        pageId?: string
-        renderHints?: RenderNode
-        componentFlow?: RenderComponentIdentity[]
-        componentFlowDelta?: ComponentFlowDelta
-        tabFrame?: PageFrameMount
-        pageData?: Record<string, unknown>
-        pageDataPatches?: Array<Record<string, unknown>>
-        componentData?: Record<string, Record<string, unknown>>
-        ack?: string[]
+    const payload = (message.payload ?? {}) as {
+      pageId?: string
+      definitions?: ComponentDefinitionPayload[]
+      componentData?: Record<string, Record<string, unknown>>
+      nodeOps?: NodeOperation[]
+      ack?: string[]
+    }
+    const pageId = payload.pageId ?? message.pageId ?? currentPageId
+    if (payload.pageId) currentPageId = payload.pageId
+    applyBatch(pageId, TREE_PROTOCOL.patch, payload.ack, () => {
+      if (payload.definitions?.length) {
+        options.renderer.setComponentDefinitions?.(Object.fromEntries(
+          payload.definitions.map((definition) => [definition.path, definition]),
+        ))
       }
-      const pageId = payload.pageId ?? message.pageId ?? currentPageId
-      if (payload.pageId) currentPageId = payload.pageId
-      applyBatch(pageId, TREE_PROTOCOL.patch, payload.ack, () => {
-        const delta = payload.componentFlowDelta
-        if (delta?.define?.length) {
-          options.renderer.setComponentDefinitions?.(Object.fromEntries(
-            delta.define.map((definition) => [definition.path, definition]),
-          ))
-        }
-        if (payload.componentFlow) {
-          options.renderer.setPageFrameComponents?.(payload.componentFlow)
-        }
-        if (payload.renderHints) options.renderer.setPageFrameHints?.(payload.renderHints)
-        if (delta) options.renderer.applyComponentFlowDelta?.(delta)
-        // The pageframe's WXML pass applies the props it owns first. Component
-        // data follows as the remaining per-instance patch, matching WeChat's
-        // property-before-setData order. The reverse order makes the same prop
-        // update run twice and can re-evaluate WXS expression slots after a
-        // later component has advanced shared module state.
-        if (payload.pageDataPatches && payload.pageDataPatches.length > 0) {
-          options.renderer.applyPageDataPatches?.(payload.pageDataPatches)
-        } else if (payload.pageData) {
-          options.renderer.setPageData?.(payload.pageData)
-        }
-        if (payload.componentData) options.renderer.setComponentData?.(payload.componentData)
-        if (payload.tabFrame) options.renderer.mountTabBarPage?.(payload.tabFrame)
-      })
+      if (payload.componentData) options.renderer.setComponentData?.(payload.componentData)
+      if (payload.nodeOps && payload.nodeOps.length > 0) {
+        options.renderer.applyNodeOperations?.(payload.nodeOps)
+      }
     })
   })
   connection.onEvent(TREE_PROTOCOL.domain, TREE_PROTOCOL.animate, (message) => {

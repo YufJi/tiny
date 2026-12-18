@@ -33,7 +33,7 @@ Component({
       record('C.' + this.data.relationTag + '.attached')
     },
     ready() {
-      record('C.ready')
+      record('C.' + this.data.relationTag + '.ready')
     },
     moved() {
       record('C.' + this.data.relationTag + '.moved')

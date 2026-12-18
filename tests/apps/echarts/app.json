@@ -32,5 +32,6 @@
   },
   "sitemapLocation": "sitemap.json",
   "componentFramework": "glass-easel",
-  "renderer": "webview"
+  "renderer": "webview",
+  "glassEaselWebview": true
 }

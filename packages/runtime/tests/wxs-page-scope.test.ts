@@ -183,3 +183,49 @@ describe('page-scoped WXS module state', () => {
     expect(componentCounts(tree, 'page-a2')).toEqual([2, 2])
   })
 })
+
+describe('thread-scoped WXS module state', () => {
+  test('glass-easel shares module state across page trees and re-entry', async () => {
+    const wxsRuntime = createPageScopedWxsRuntime({
+      compile: createDefaultWxsCompiler(),
+    })
+    globals[TINY_ENGINE_NAMING.wxsRuntimeGlobal] = wxsRuntime
+    const manifest = createManifest()
+    const componentDefinitions = new Map([
+      [PROBE, normalizeComponentDefinition({
+        properties: { label: { type: String, value: '' } },
+      }, PROBE)],
+    ])
+    const tree = new LogicTreeAdapter({
+      manifest,
+      templates: createTemplates(),
+      wxsRuntime,
+      componentDefinitions,
+      wxsScope: 'thread',
+    })
+    tree.registerComponentSchemas(buildComponentSchemas(manifest.components, componentDefinitions))
+    tree.mountPage(PAGE_A, { scopeKey: 'a' }, 'page-a')
+    await tree.glass.whenRendered()
+    tree.mountPage(PAGE_B, { scopeKey: 'b' }, 'page-b')
+    await tree.glass.whenRendered()
+
+    expect(textOf(tree.snapshotRenderTree('page-a'))).toContain('count:1')
+    expect(textOf(tree.snapshotRenderTree('page-b'))).toContain('count:2')
+    expect(componentCounts(tree, 'page-a')).toEqual([2, 2])
+    expect(componentCounts(tree, 'page-b')).toEqual([4, 4])
+
+    tree.applyPageData('page-a', { tick: 1 })
+    await tree.glass.whenRendered()
+    expect(textOf(tree.snapshotRenderTree('page-a'))).toContain('count:3')
+    expect(textOf(tree.snapshotRenderTree('page-b'))).toContain('count:2')
+
+    // The thread module table survives page destruction (unlike the legacy
+    // page-scoped path).
+    tree.unmountPage('page-a')
+    await tree.glass.whenRendered()
+    tree.mountPage(PAGE_A, { scopeKey: 'a2' }, 'page-a2')
+    await tree.glass.whenRendered()
+    expect(textOf(tree.snapshotRenderTree('page-a2'))).toContain('count:4')
+    expect(componentCounts(tree, 'page-a2')).toEqual([6, 6])
+  })
+})

@@ -53,10 +53,6 @@ async function main(): Promise<void> {
   const loader = createTinyArtifactLoader(config.baseUrl)
   bootRenderEntry({
     ...readRenderPageConfig(),
-    loadTemplates: () => loader.loadTemplates().catch((error: unknown) => {
-      reportThreadError('render', config.programId, error)
-      throw error
-    }),
     resolveAssetUrl: (src, sourcePath) => loader.resolveAssetUrl(src, sourcePath),
   })
 }

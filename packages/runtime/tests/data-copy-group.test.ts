@@ -90,17 +90,17 @@ function pageData(tree: LogicTreeAdapter, pageId: string): Record<string, unknow
 
 function dispatch(
   tree: LogicTreeAdapter,
-  pageId: string,
+  _pageId: string,
   id: string,
   handler: string,
 ): void {
-  expect(tree.dispatchTemplateHandler({
-    componentId: id,
-    handler,
-    name: 'tap',
-    pageId,
-    detail: {},
-  })).toBe(true)
+  const node = tree.findNodeByViewId(id)
+  const component = (node?.__wxElement as unknown as {
+    asGeneralComponent?: () => { getMethodCaller?: () => Record<string, unknown> }
+  } | undefined)?.asGeneralComponent?.()
+  const caller = component?.getMethodCaller?.()
+  expect(typeof caller?.[handler]).toBe('function')
+  ;(caller![handler] as (event: unknown) => void)({ type: 'tap', detail: {} })
 }
 
 describe('dataDeepCopy and groupSetData', () => {

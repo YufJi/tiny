@@ -6,12 +6,11 @@ import { cloneJsonSafe } from '../../shared/data'
 import type { StyleLoader, TemplateRegistry } from '../../shared/template'
 import {
   TREE_PROTOCOL,
-  type ComponentFlowDelta,
-  type RenderNode,
   type TreePatchPayload,
 } from '../../tree-protocol/protocol'
 import { LogicTreeAdapter } from '../logic-tree/adapter'
 import type { LogicFrameworkContext } from '../logic-tree/glass/adapter'
+import { NodeOperationLedger } from '../logic-tree/node-operation-ledger'
 import { attachRenderInbound, type RenderWxsEffect } from './inbound'
 import type { ServiceRenderPage, ServiceRenderPort } from './port'
 import {
@@ -34,18 +33,8 @@ export type { ServicePageComponent } from './projection'
 /** Page-scoped framework hooks forwarded to the logic tree. */
 export type ServiceLogicFrameworkContext = LogicFrameworkContext
 
-/**
- * Cross-thread tree protocol options.
- *
- * `never` is the data-only default: neither mount nor update sends the
- * service-owned element tree. The mount flow carries component identities
- * (including per-owner instance lists) and every update carries only data plus
- * the identities that changed. `mount-only` keeps the element tree on the
- * mount flow (the byte-benchmark baseline); `always` also re-sends it on
- * structural updates (the previous protocol, kept as a rollback switch).
- */
+/** Cross-thread tree protocol observability options. */
 export type TreeProtocolOptions = {
-  renderHints?: 'always' | 'mount-only' | 'never'
   /**
    * Observability hook: size of every `tree.flow` / `tree.patch` payload.
    *
@@ -60,15 +49,12 @@ export type TreePayloadInfo = {
   kind: 'flow' | 'patch'
   pageId: string
   bytes: number
-  /** Service element tree (`renderHints`), zero in the data-only mode. */
-  hintsBytes: number
-  /** Full page data plus original `setData` patches. */
-  pageDataBytes: number
+  /** Service-owned tree operations carried by this message. */
+  nodeOpsBytes: number
+  /** Per-component value updates (WXS `change:prop`, diagnostics). */
   componentDataBytes: number
-  /** Full component identity list or incremental component flow delta. */
-  componentFlowBytes: number
-  /** Per-owner instance lists carried by a data-only mount flow. */
-  componentOwnersBytes: number
+  /** Newly registered component shell definitions carried on a patch. */
+  definitionsBytes: number
 }
 
 export type ServiceRenderBridgeOptions = RenderProjectionOptions & {
@@ -109,6 +95,7 @@ export class ServiceRenderBridge implements ServiceRenderPort {
     string,
     Array<(tabBar: unknown) => void>
   >()
+  private readonly nodeOperationLedger = new NodeOperationLedger()
 
   constructor(options: ServiceRenderBridgeOptions) {
     this.options = options
@@ -152,11 +139,9 @@ export class ServiceRenderBridge implements ServiceRenderPort {
         ? { frameworkContext: this.options.frameworkContext }
         : {}),
       onDataChange: (pageId) => this.scheduleTreeUpdate(pageId),
-      // Page handlers call glass's `setData` directly, so the page root's
-      // setData wrapper is the only place that still sees the original patch.
-      // Recording it here is what turns `setData` into a data patch instead of
-      // a full-page snapshot (or a structural tree resend).
-      onPageDataPatch: (pageId, patch) => this.scheduler.recordPageData(pageId, patch),
+      pageFields: (pageId) => (
+        this.options.getPage(pageId) as unknown as Record<string, unknown> | undefined
+      ),
       onCustomEvent: (pageId, componentId, name, detail, eventOptions) => {
         // JS listeners already ran in the logic tree. Only forward events that
         // actually have a WXS binding on this page: forwarding every
@@ -171,14 +156,6 @@ export class ServiceRenderBridge implements ServiceRenderPort {
           ...(eventOptions ? { options: cloneJsonSafe(eventOptions) } : {}),
         }, { pageId })
       },
-      dispatchPageMethod: (pageId, handler, event) => {
-        const page = this.options.getPage(pageId)
-        if (!page?.hasMethod(handler)) return { handled: false }
-        return {
-          handled: true,
-          result: page.invokeMethod(handler, [event]),
-        }
-      },
       onDiagnostic: (diagnostic) => this.connection.sendDiagnostic('warn', diagnostic),
       onError: (pageId, message, details) => {
         this.options.onError(message)
@@ -190,6 +167,8 @@ export class ServiceRenderBridge implements ServiceRenderPort {
       },
       afterRender: (pageId, callback) => this.completeAfterRender(pageId, callback),
       ...(this.options.wxsRuntime ? { wxsRuntime: this.options.wxsRuntime } : {}),
+      wxsScope: 'thread',
+      nodeOperationLedger: this.nodeOperationLedger,
       ...createRenderRpc(this.connection),
     })
     this.logicTree.registerComponentSchemas(schemas)
@@ -202,8 +181,19 @@ export class ServiceRenderBridge implements ServiceRenderPort {
    * Rebuild the render-facing schema/definition table after a lazy package
    * registered new components. Returns the newly added schemas.
    */
-  refreshComponentDefinitions(): MiniProgramComponentSchema[] {
-    return this.projection.refresh()
+  refreshComponentDefinitions(pageId?: string): MiniProgramComponentSchema[] {
+    if (!pageId) return this.projection.refresh()
+    // Loading a lazy component definition makes glass-easel replace placeholders
+    // through its backend, outside the normal setData page attribution window.
+    this.nodeOperationLedger.begin(pageId)
+    let added: MiniProgramComponentSchema[]
+    try {
+      added = this.projection.refresh()
+    } finally {
+      this.nodeOperationLedger.end(pageId)
+    }
+    if (added.length > 0) this.scheduleTreeUpdate(pageId)
+    return added
   }
 
   /** Serializable schemas for component-as-page artifacts, for bootstrap. */
@@ -365,16 +355,9 @@ export class ServiceRenderBridge implements ServiceRenderPort {
   }
 
   private sendTreeFlow(pageId: string): void {
-    const page = this.options.getPage(pageId)
     const ack = this.scheduler.takeCompletionBatch(pageId)
-    const hintsMode = this.options.treeProtocol?.renderHints ?? 'never'
-    const payload = this.projection.buildFlow(
-      pageId,
-      ack,
-      this.wxsModules,
-      page?.data,
-      { includeTree: hintsMode !== 'never' },
-    )
+    const nodeOps = this.nodeOperationLedger.take(pageId) ?? []
+    const payload = this.projection.buildServiceFlow(pageId, ack, this.wxsModules, nodeOps)
     if (!payload) return
     this.reportTreePayload('flow', pageId, payload)
     this.connection.sendEvent(
@@ -383,7 +366,6 @@ export class ServiceRenderBridge implements ServiceRenderPort {
       payload,
       { pageId },
     )
-    this.scheduler.clearPageData(pageId)
   }
 
   private scheduleTreeUpdate(pageId: string): void {
@@ -394,55 +376,18 @@ export class ServiceRenderBridge implements ServiceRenderPort {
   private flushPage(pageId: string): void {
     if (!this.logicTree || !this.mountedPages.has(pageId)) return
     try {
-      const hintsMode = this.options.treeProtocol?.renderHints ?? 'never'
-      // One snapshot advance per batch, whichever projection the mode needs.
-      let structural = false
-      let hints: RenderNode | undefined
-      let delta: ComponentFlowDelta | undefined
-      if (hintsMode === 'always') {
-        const update = this.logicTree.updateRenderTree(pageId)
-        structural = update.patches.some((patch) => (
-          patch.type === 'insert'
-          || patch.type === 'remove'
-          || patch.type === 'replace'
-          || patch.type === 'reorder'
-          || patch.type === 'component-instances'
-        ))
-        if (structural) hints = update.snapshot
-      } else {
-        delta = this.logicTree.updateComponentFlow(pageId).delta
-      }
-      const tabBar = this.logicTree.updateTabBarTree(pageId)
-      // Component data is a per-instance patch; a data-only update must still
-      // cross the bridge even when the structure did not change.
+      const nodeOps = this.nodeOperationLedger.take(pageId)
       const componentData = this.logicTree.updateComponentData(pageId)
       const hasComponentData = Object.keys(componentData).length > 0
-      const tabDataChanged = Boolean(
-        tabBar.snapshot?.id && Object.hasOwn(componentData, tabBar.snapshot.id),
-      )
-      const tabFrame = tabBar.snapshot && (tabBar.patches.length > 0 || tabDataChanged)
-        ? this.projection.tabBarFrame(pageId, tabBar.snapshot) ?? undefined
-        : undefined
-      const pageDataPatches = this.scheduler.pageDataPatches(pageId)
-      const hasPageDataPatches = Boolean(pageDataPatches && pageDataPatches.length > 0)
-      if (
-        structural
-        || Boolean(hints)
-        || Boolean(delta)
-        || hasComponentData
-        || tabBar.patches.length > 0
-        || Boolean(tabFrame)
-        || hasPageDataPatches
-      ) {
-        const page = this.options.getPage(pageId)
+      const definitions = nodeOps
+        ? this.projection.newDefinitionsForNodeOps(pageId, nodeOps)
+        : []
+      if (Boolean(nodeOps) || hasComponentData || definitions.length > 0) {
         const ack = this.scheduler.takeCompletionBatch(pageId)
         const payload: TreePatchPayload = this.projection.buildPatch(pageId, {
-          ...(hints ? { hints } : {}),
-          ...(delta ? { delta } : {}),
+          ...(definitions.length > 0 ? { definitions } : {}),
+          ...(nodeOps ? { nodeOps } : {}),
           componentData,
-          ...(tabFrame ? { tabFrame } : {}),
-          ...(page?.data ? { pageData: page.data } : {}),
-          ...(pageDataPatches ? { pageDataPatches } : {}),
           ...(ack ? { ack } : {}),
         })
         this.reportTreePayload('patch', pageId, payload)
@@ -452,9 +397,7 @@ export class ServiceRenderBridge implements ServiceRenderPort {
           payload,
           { pageId },
         )
-        this.scheduler.clearPageData(pageId)
       } else {
-        // Nothing observable changed, so there is no batch to acknowledge.
         this.scheduler.flushCompletions(pageId, (id, callback) => (
           this.runCompletion(id, callback)
         ))
@@ -493,11 +436,9 @@ export class ServiceRenderBridge implements ServiceRenderPort {
       kind,
       pageId,
       bytes: size(payload),
-      hintsBytes: size(payload.renderHints),
-      pageDataBytes: size(payload.pageData) + size(payload.pageDataPatches),
+      nodeOpsBytes: size(payload.nodeOps),
       componentDataBytes: size(payload.componentData),
-      componentFlowBytes: size(payload.componentFlow) + size(payload.componentFlowDelta),
-      componentOwnersBytes: size(payload.componentOwners),
+      definitionsBytes: size(payload.definitions),
     })
   }
 

@@ -37,7 +37,8 @@
     "packNpmRelationList": [],
     "minifyWXSS": true,
     "showES6CompileOption": false,
-    "minifyWXML": true
+    "minifyWXML": true,
+    "useGlassEaselForWxml": true
   },
   "compileType": "miniprogram",
   "libVersion": "3.17.5",

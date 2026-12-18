@@ -5,6 +5,10 @@
 Accepted. Complements ADR-0017 (`setData` completions after render) and the
 pageframe ownership split of ADR-0018.
 
+> Revised by ADR-0035: the pageframe ownership split of ADR-0018 is superseded.
+> The first-render acknowledgement and deferred `ready` requirements continue
+> to apply to any `TreeRenderer`, including the service-owned mirror path.
+
 ## Context
 
 WeChat runs a page's `onLoad`/`onShow` synchronously when the page is created,
@@ -29,8 +33,10 @@ synchronously. A `ready` handler therefore observed:
 3. `ServiceRenderBridge.flushPageReady(pageId)` runs the deferred `ready` pass
    through the normal completion queue, so it also waits for updates raised by
    `onLoad`/`onShow`; without those it completes at the end of the flush.
-4. The ready pass itself keeps WeChat's ordering
-   (`componentReadyOrder`: shadow descendants → host → light/slot descendants).
+4. The ready pass itself keeps WeChat 3.17.5 glass-easel's ordering
+   (`componentReadyOrder`: host → shadow descendants → light/slot descendants).
+   The pre-glass-easel exparser order was shadow descendants → host → light
+   descendants.
 5. A `TreeRenderer` without `whenRendered` still acknowledges batches (and thus
    `pageReady`) immediately; a host that models the split must forward the
    message.

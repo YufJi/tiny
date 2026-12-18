@@ -45,6 +45,13 @@ try {
   process.exit(1)
 }
 
+// Mirror the WeChat oracle: the simulator has already loaded the entry page,
+// then the oracle starts with a reLaunch to A. WXS modules are app-global in
+// glass-easel, so both sides must perform the same startup sequence.
+const initialRender = await renderFrame()
+await initialRender.getByText('ReLaunch A', { exact: true }).click()
+await page.waitForTimeout(300)
+
 async function renderFrame() {
   const frameElement = page.locator('iframe.tiny-runtime-render-frame[data-state="active"]')
   await frameElement.waitFor({ state: 'attached' })

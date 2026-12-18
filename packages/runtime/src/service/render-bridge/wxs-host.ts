@@ -98,6 +98,15 @@ export function installWxsEventHost(options: WxsEventHostOptions): () => void {
       const pageId = tree.pageIdFor(element)
       if (!pageId) return false
       options.onBinding?.(pageId, event)
+      if (origin) {
+        node.recordWxsBinding(event, origin.moduleId, origin.exportPath, {
+          catch: isCatch,
+          capture: isCapture,
+          mutated: isMutated,
+        })
+      } else {
+        node.clearWxsBinding(event, isCapture)
+      }
       // `true` means the render tree owns the handler: `Q.B` must not attach
       // the WXS function in the logic tree. WeChat executes WXS input events in
       // the view layer as well; the input component's service forwarding only

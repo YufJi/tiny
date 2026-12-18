@@ -158,10 +158,14 @@ SwiftPM 测试验证资源打包、HostCore 二进制加载和注册表模型解
 
 fixture 不是单元测试里的假数据，而是完整的小程序源码或预构建产物。
 
-所有 fixture 的 `app.json` 都显式声明 `renderer: "webview"` 和
-`componentFramework: "glass-easel"`，页面/组件不再覆盖为 Skyline；
-`project.config.json` 统一使用基础库 3.17.5。`pnpm check:fixture-platform`
-会扫描这些配置并阻止偏离，确保微信开发者工具和 Tiny 本地使用同一渲染基线。
+所有 fixture 的 `app.json` 都显式声明 `renderer: "webview"`、
+`componentFramework: "glass-easel"` 和 `glassEaselWebview: true`，页面/组件不再
+覆盖为 Skyline；`project.config.json` 统一使用基础库 3.17.5，并启用
+`setting.useGlassEaselForWxml: true`。在 WeChat 3.17.5 WebView 中，
+`componentFramework` 只选择 glass-easel WXML 编译器，`glassEaselWebview` 才确保
+运行时启用 glass-easel；开发者工具模拟器还需要上面的 WXML 编译器设置。
+`pnpm check:fixture-platform` 会扫描这些配置并阻止偏离，确保微信开发者工具和 Tiny
+本地使用同一渲染基线。
 
 | Fixture | 形态 | 覆盖内容 | 是否进入验收 |
 | --- | --- | --- | --- |
@@ -186,7 +190,13 @@ fixture 不是单元测试里的假数据，而是完整的小程序源码或预
 CLI，采集 A 首屏、双组件 property 更新、WXS 事件、B 导航、返回 A、reLaunch，宿主内模板子组件与
 slot 子组件的创建/销毁，以及 keyed `wx:for` 重排共十六个检查点；随机 key 会被规范化，
 页面文本、事件状态、同页组件 WXS 计数、lifecycle（含 `moved`）、relation linked/unlinked/linkFailed 回调顺序必须逐字一致。原始和规范化报告写入
-`tests/host/generated/parity/`。微信侧要求开发者工具已登录并打开该 fixture。2026-11-18 在 R1/R2 收尾后重跑：16 个检查点 1:1，0 difference。
+`tests/host/generated/parity/`。微信侧要求开发者工具已登录并打开该 fixture；fixture 的
+`app.json` 还必须显式设置 `glassEaselWebview: true`，开发者工具项目设置需启用
+`setting.useGlassEaselForWxml: true`，否则 WebView 仍会运行 exparser。2026-12-18 完成
+ADR-0035 切换后，默认运行路径即为 service-owned 节点树（render 不再加载用户模板）：框架探针为
+`glass-easel` / `webview`，`componentReadyOrder` 为 host → shadow → light，service 侧 WXS
+模块状态线程共享而 WXS 事件 handler 运行在独立的 render 侧 WXS runtime；`pnpm parity:wechat:compare`
+默认路径即与真实微信 3.17.5 glass-easel 16 checkpoints 1:1。
 
 `pnpm parity:wechat:button` 会编译同一 fixture、启动测试宿主，并分别读取微信模拟器
 和 Tiny 渲染帧的 `getComputedStyle`，逐项比较 button 的 44 种 type/plain/disabled/

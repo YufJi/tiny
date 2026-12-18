@@ -212,7 +212,7 @@ export function bootServiceThread(options: ServiceThreadOptions): ServiceThreadR
     manifest: options.manifest,
     ...(options.loadSubPackage ? { loadSubPackage: options.loadSubPackage } : {}),
     ...(options.preloadNetwork ? { preloadNetwork: options.preloadNetwork } : {}),
-    refreshComponentDefinitions: () => render.refreshComponentDefinitions(),
+    refreshComponentDefinitions: () => render.refreshComponentDefinitions(pages.activePage?.pageId),
     getCurrentPath: () => pages.currentPath,
     getTabBarPagePath: (index) => tabBar.model?.items[index]?.pagePath,
   })

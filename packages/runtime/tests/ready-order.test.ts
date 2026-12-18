@@ -113,7 +113,7 @@ describe('component ready order', () => {
     }, 'page-1')
     expect(ready).toEqual([])
     tree.flushPageReady('page-1')
-    expect(ready).toEqual(['child:inner', 'host', 'child:slot'])
+    expect(ready).toEqual(['host', 'child:inner', 'child:slot'])
   })
 
   test('matches WeChat for template and slot children under wx:if', async () => {
@@ -152,7 +152,7 @@ describe('component ready order', () => {
       showInner: true,
     }, 'page-1')
     await tree.glass.whenRendered()
-    expect(ready).toEqual(['child:inner', 'host', 'child:slot'])
+    expect(ready).toEqual(['host', 'child:inner', 'child:slot'])
 
     const flushReady = async (patch: Record<string, unknown>) => {
       ready.length = 0
@@ -181,6 +181,6 @@ describe('component ready order', () => {
     await flushReady({ showHost: false })
     expect(ready).toEqual([])
     await flushReady({ showHost: true })
-    expect(ready).toEqual(['child:inner', 'host', 'child:slot'])
+    expect(ready).toEqual(['host', 'child:inner', 'child:slot'])
   })
 })

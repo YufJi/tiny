@@ -1,7 +1,6 @@
 /** Bridge domains/methods used by the split-tree protocol. */
 export const TREE_PROTOCOL = Object.freeze({
   domain: 'tree',
-  templateEvent: 'templateEvent',
   flow: 'flow',
   patch: 'patch',
   ack: 'ack',
@@ -9,7 +8,7 @@ export const TREE_PROTOCOL = Object.freeze({
   eventReturn: 'eventReturn',
   /** Host core finished a page (re-send the flow so late definitions apply). */
   ready: 'ready',
-  /** The pageframe mounted the page and finished its first render. */
+  /** The render tree mounted the page and finished its first render. */
   pageReady: 'pageReady',
   inspectTree: 'inspectTree',
   measure: 'measure',

@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest'
 import * as glassEasel from '@tiny/runtime/glass-easel'
-import { TmplGroup } from '@tiny/template-compiler'
 import { EVENT_RETURN_TOKEN_FIELD } from '@tiny/host-web-components'
 import { createGlassRenderTree } from '../src/render/tree'
 import type { GlassRenderEvent } from '../src/render/tree'
@@ -158,113 +157,35 @@ describe('render tree event forwarding', () => {
     expect(events[0]?.detail).toEqual({ date: '2026-11-13' })
   })
 
-  test('installs a dynamic tap handler on initial render', () => {
-    const path = 'components/button/button'
-    const group = TmplGroup.newDev({
-      directivePrefix: 'wx',
-      templateExtension: '.wxml',
-      templateScriptExtension: '.wxs',
-    })
-    group.addTmpl(
-      path,
-      '<button id="button" data-detail="{{ missing }}" bindtap="{{ disabled || loading ? \'\' : \'onClick\' }}">OK</button>',
-    )
-    const generated = group.getTmplGenObjectGroups()
-    group.free()
-    const groupList = new Function(`return ${generated}`)() as Record<string, (name?: string) => unknown>
-    const templateEvents: Array<{ handler?: string; name?: string }> = []
+  test('forwards shared service node IDs for both target and bound ancestor on service-owned nodes', () => {
+    const events: GlassRenderEvent[] = []
     const tree = createGlassRenderTree({
       backend: new glassEasel.EmptyBackendContext(),
-      templates: {
-        groupList,
-        content: (entry, name = '') => groupList[entry]!(name),
-      },
-      componentDefinitions: {
-        [path]: {
-          path,
-          properties: {},
-          data: { disabled: false, loading: false },
-          methods: ['onClick'],
-          using: {},
-        },
-      },
+      onEvent: (event) => events.push(event),
     })
-    tree.setTemplateEventSink?.((event) => templateEvents.push(event))
-    tree.mount(element('root', 'view', [], [{
-      type: 'element',
-      id: 'button-component',
-      tag: 'button-component',
-      component: true,
-      componentPath: path,
-    }]) as never)
-
-    const component = tree.getNode('button-component') as unknown as {
-      getShadowRoot: () => { getElementById: (id: string) => unknown }
-    }
-    const button = component.getShadowRoot().getElementById('button')
-    glassEasel.Event.triggerEvent(button as never, 'tap', { x: 1 }, { bubbles: true })
-
-    expect(templateEvents).toContainEqual(expect.objectContaining({
-      handler: 'onClick',
-      name: 'tap',
-    }))
-    expect((templateEvents[0] as { dataset?: Record<string, unknown> }).dataset).toBeUndefined()
-  })
-})
-
-describe('render-resolved event target', () => {
-  test('a template event carries the target id/dataset without a service lookup', () => {
-    const pagePath = 'pages/target/target'
-    const group = TmplGroup.newDev({
-      directivePrefix: 'wx',
-      templateExtension: '.wxml',
-      templateScriptExtension: '.wxs',
-    })
-    group.addTmpl(
-      pagePath,
-      '<view id="outer" data-kind="outer" mark:scope="outer" bindtap="onOuter">'
-        + '<view id="inner" data-kind="inner" data-role="target" mark:scope="inner" mark:role="probe">tap me</view>'
-        + '</view>',
-    )
-    const generated = group.getTmplGenObjectGroups()
-    group.free()
-    const groupList = new Function(`return ${generated}`)() as Record<string, (name?: string) => unknown>
-    const templateEvents: Array<Record<string, unknown>> = []
-    const tree = createGlassRenderTree({
-      backend: new glassEasel.EmptyBackendContext(),
-      templates: {
-        groupList,
-        content: (entry, name = '') => groupList[entry]!(name),
-      },
-    })
-    tree.setTemplateEventSink?.((event) => templateEvents.push(event as unknown as Record<string, unknown>))
-    tree.mountPage({
+    tree.mountServicePage({
       pageId: 'page-1',
-      pagePath,
-      data: {},
-      methods: ['onOuter'],
+      rootViewId: 'page-root',
+      pagePath: 'pages/target/target',
+      nodeOps: [
+        { op: 'createComponent', id: 'page-root', shadowId: 'page-shadow', tag: 'page' },
+        { op: 'setComponentPath', id: 'page-root', path: 'pages/target/target' },
+        { op: 'createElement', id: 'outer', tag: 'view' },
+        { op: 'setListenerStats', id: 'outer', event: 'tap', capture: false, mutLevel: 0 },
+        { op: 'createElement', id: 'inner', tag: 'view' },
+        { op: 'appendChild', parent: 'outer', child: 'inner' },
+        { op: 'appendChild', parent: 'page-shadow', child: 'outer' },
+      ],
     })
-
-    const shadow = tree.root.shadowRoot as unknown as {
-      getElementById?: (id: string) => unknown
-      querySelector?: (selector: string) => unknown
-    }
-    const inner = shadow.getElementById?.('inner') ?? shadow.querySelector?.('#inner')
+    const inner = tree.getNode('inner')
     expect(inner).toBeDefined()
     glassEasel.Event.triggerEvent(inner as never, 'tap', { x: 1 }, { bubbles: true })
-
-    expect(templateEvents).toHaveLength(1)
-    expect(templateEvents[0]).toMatchObject({
-      handler: 'onOuter',
-      name: 'tap',
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({
       id: 'outer',
-      dataset: { kind: 'outer' },
-      targetNode: {
-        id: 'inner',
-        dataset: { kind: 'inner', role: 'target' },
-      },
-      mark: { scope: 'inner', role: 'probe' },
+      targetId: 'inner',
+      name: 'tap',
+      detail: { x: 1 },
     })
-    expect((templateEvents[0]!.targetNode as { nodeId?: string }).nodeId).toMatch(/^r:/)
   })
 })

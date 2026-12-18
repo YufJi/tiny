@@ -10,6 +10,12 @@ ADR-0018 later moved final page/component WXML ownership to the render
 pageframe; the service still instantiates the same template for its logic tree,
 selectors, relations and identity/index snapshots.
 
+> Superseded in part by ADR-0035: on the WeChat 3.17.5 glass-easel path, the
+> service glass-easel tree is the final user Page/Component tree. The render
+> side no longer evaluates user structural templates. The service still
+> instantiates the template for logic and now also drives the render tree with
+> node operations; the two-evaluation model below is historical for this path.
+
 `hosts/ios` joins in: `ios/scripts/build.mjs` publishes `templates.js` next to
 the app assets and `hosts/ios/src/web/render.ts` evaluates it. There is no
 switch: the two opt-in options (`renderComponentTemplates` /

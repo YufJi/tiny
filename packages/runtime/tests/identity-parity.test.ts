@@ -1,46 +1,27 @@
 import { describe, expect, test } from 'vitest'
-import { BridgeConnection, createInMemoryTransportPair } from '@tiny/bridge'
 import { TmplGroup } from '@tiny/template-compiler'
-import {
-  WECHAT_RUNTIME_COMPATIBILITY,
-  type ComponentArtifact,
-  type Manifest,
-  type PageArtifact,
-} from '@tiny/manifest'
-import { buildComponentSchemas } from '../src/service/render-bridge/component-schema'
-import { normalizeComponentDefinition } from '../src/component/component-definition'
-import { buildComponentDefinitions } from '../src/service/render-bridge/definition-payload'
-import { buildComponentFlow } from '../src/tree-protocol/flow'
-import { bootTreeThread } from '../src/render/thread'
-import { createRenderConnection } from './helpers/render-connection'
-import type { RenderNode } from '../src/tree-protocol/protocol'
+import { WECHAT_RUNTIME_COMPATIBILITY, type Manifest } from '@tiny/manifest'
 import { LogicTreeAdapter } from '../src/service/logic-tree/adapter'
-import type { MiniProgramComponentSchema } from '../src/component/schema'
+import { normalizeComponentDefinition } from '../src/component/component-definition'
+import { buildComponentSchemas } from '../src/service/render-bridge/component-schema'
+import type { NodeOperation } from '../src/tree-protocol/protocol'
+import { NodeOperationMirror } from './helpers/node-op-mirror'
 
 const PAGE = 'pages/index/index'
 const CARD = 'components/card/card'
 const BADGE = 'components/badge/badge'
 
 const PAGE_WXML = [
-  '<view class="page">',
-  '  <card id="card" label="{{ label }}" data-kind="primary"><text>slotted</text></card>',
-  '  <image id="logo" src="/logo.png" />',
+  '<view id="root" class="page">',
+  '  <card id="card" label="{{label}}" bindtap="onCardTap">',
+  '    <text class="slot-text">slot</text>',
+  '  </card>',
+  '  <text class="footer">done</text>',
   '</view>',
 ].join('')
-const CARD_WXML = '<view class="card"><text>{{ label }}</text><badge id="badge" /><slot /></view>'
-const BADGE_WXML = '<text class="badge">badge</text>'
 
-function artifact(path: string, using?: Record<string, string>): ComponentArtifact {
-  return {
-    path,
-    template: { path, outputPath: 'templates.js', sourcePath: `${path}.wxml` },
-    configuration: {
-      path,
-      sourcePath: `${path}.json`,
-      effective: using ? { usingComponents: using } : { component: true, usingComponents: {} },
-    },
-  }
-}
+const CARD_WXML = '<view id="card-body" class="card" bindtap="onTap"><badge /><slot /></view>'
+const BADGE_WXML = '<text class="badge">ok</text>'
 
 function createTemplates() {
   const group = TmplGroup.newDev({
@@ -57,139 +38,86 @@ function createTemplates() {
     content(path: string, name = '') {
       const entry = groupList[path]
       if (!entry) throw new Error(`template not found: ${path}`)
-      return (entry as (name?: string) => unknown)(name)
+      return (entry as (inner: string) => unknown)(name)
     },
   }
 }
 
 function createManifest(): Manifest {
-  const page: PageArtifact = {
-    path: PAGE,
-    template: { path: PAGE, outputPath: 'templates.js', sourcePath: `${PAGE}.wxml` },
-    configuration: {
-      path: PAGE,
-      sourcePath: `${PAGE}.json`,
-      effective: { usingComponents: { card: `/${CARD}` } },
-    },
-  }
   return {
     schemaVersion: 2,
     runtimeCompatibility: WECHAT_RUNTIME_COMPATIBILITY,
     entries: { service: 'service.js', templates: 'templates.js' },
-    pages: [page],
+    pages: [{
+      path: PAGE,
+      template: { path: PAGE, outputPath: 'templates.js', sourcePath: `${PAGE}.wxml` },
+      configuration: {
+        path: PAGE,
+        sourcePath: `${PAGE}.json`,
+        effective: { usingComponents: { card: `/${CARD}` } },
+      },
+    }],
     components: [
-      artifact(CARD, { badge: `/${BADGE}` }),
-      artifact(BADGE),
+      {
+        path: CARD,
+        template: { path: CARD, outputPath: 'templates.js', sourcePath: `${CARD}.wxml` },
+        configuration: {
+          path: CARD,
+          sourcePath: `${CARD}.json`,
+          effective: { component: true, usingComponents: { badge: `/${BADGE}` } },
+        },
+      },
+      {
+        path: BADGE,
+        template: { path: BADGE, outputPath: 'templates.js', sourcePath: `${BADGE}.wxml` },
+        configuration: {
+          path: BADGE,
+          sourcePath: `${BADGE}.json`,
+          effective: { component: true },
+        },
+      },
     ],
     styles: [
+      { path: `${PAGE}.wxss`, outputPath: 'pages/index/index.css', scope: 'tiny-pages-index-index' },
       { path: `${CARD}.wxss`, outputPath: 'components/card/card.css', scope: 'tiny-components-card-card' },
     ],
     assets: [],
   }
 }
 
-function createSchemas(manifest: Manifest): MiniProgramComponentSchema[] {
-  const definitions = new Map([
-    [CARD, normalizeComponentDefinition({ properties: { label: { type: String, value: '' } } }, CARD)],
-    [BADGE, normalizeComponentDefinition({}, BADGE)],
-  ])
-  return buildComponentSchemas(manifest.components, definitions)
-}
-
-async function mountThroughThread(root: RenderNode, definitions: ReturnType<typeof buildComponentDefinitions>) {
-  const [hostTransport, renderTransport] = createInMemoryTransportPair()
-  const mounted: RenderNode[] = []
-  bootTreeThread({
-    connection: createRenderConnection(renderTransport),
-    renderer: {
-      mountPage: (request) => {
-        if (request.renderHints) mounted.push(request.renderHints)
-      },
-    },
-  })
-  const host = new BridgeConnection({
-    localRole: 'host',
-    peerRole: 'render',
-    transport: hostTransport,
-    respondToHello: false,
-  })
-  await host.handshake()
-  host.sendEvent('tree', 'flow', {
-    pageId: 'page-1',
-    pagePath: PAGE,
-    styles: [],
-    pageFrame: { rootViewId: 'page-1' },
-    messages: buildComponentFlow(root, definitions),
-  }, { pageId: 'page-1' })
-  await new Promise((resolve) => setTimeout(resolve, 0))
-  return mounted[0]
-}
-
-type Identity = {
-  id: string
-  tag: string
-  component: boolean
-  componentPath?: string
-  props: string
-  events: string
-  scopes: string
-}
-
-/** Structural identity of a tree, in document order. */
-function identities(node: RenderNode | undefined, out: Identity[] = []): Identity[] {
-  if (!node) return out
-  if (node.type === 'text') {
-    out.push({ id: node.id, tag: '#text', component: false, props: '', events: '', scopes: '' })
-    return out
-  }
-  out.push({
-    id: node.id,
-    tag: node.tag,
-    component: node.component === true,
-    ...(node.componentPath ? { componentPath: node.componentPath } : {}),
-    props: JSON.stringify(node.props ?? {}),
-    events: JSON.stringify(node.events ?? []),
-    scopes: JSON.stringify([node.scopes ?? [], node.scopeChain ?? []]),
-  })
-  for (const child of node.children ?? []) identities(child, out)
-  return out
-}
-
-describe('identity parity', () => {
-  test('service snapshot and render mirror agree node by node', async () => {
+describe('service-owned identity parity', () => {
+  test('service node operations assign shared IDs to page, nested components and shadow elements', async () => {
     const manifest = createManifest()
+    const operations: NodeOperation[] = []
+    const definitions = new Map([
+      [CARD, normalizeComponentDefinition({ properties: { label: { type: String, value: '' } } }, CARD)],
+      [BADGE, normalizeComponentDefinition({}, BADGE)],
+    ])
     const tree = new LogicTreeAdapter({
       manifest,
       templates: createTemplates(),
+      componentDefinitions: definitions,
+      nodeOperations: (operation) => operations.push(operation),
     })
-    tree.registerComponentSchemas(createSchemas(manifest))
-    const snapshot = tree.mountPage(PAGE, { label: 'hello' }, 'page-1')
+    tree.registerComponentSchemas(buildComponentSchemas(manifest.components, definitions))
+    tree.mountPage(PAGE, { label: 'hello' }, 'page-1')
     await tree.glass.whenRendered()
-    expect(snapshot).toBeTruthy()
 
-    const definitions = buildComponentDefinitions(
-      createSchemas(manifest),
-      new Map([
-        [CARD, normalizeComponentDefinition({ properties: { label: { type: String, value: '' } } }, CARD)],
-        [BADGE, normalizeComponentDefinition({}, BADGE)],
-      ]),
-      manifest.styles,
-    )
-    const mirror = await mountThroughThread(snapshot!, definitions)
-
-    const service = identities(snapshot)
-    const render = identities(mirror)
-    expect(render.map((item) => item.id)).toEqual(service.map((item) => item.id))
-    expect(render).toEqual(service)
-    // The boundary is part of the identity, not an accident of the tag name.
-    // `badge` lives inside card's shadow tree, which the render thread
-    // evaluates, so only the page-level component boundary is serialized.
-    expect(service.filter((item) => item.component).map((item) => item.componentPath))
-      .toEqual([CARD])
+    const mirror = new NodeOperationMirror()
+    mirror.applyAll(operations)
+    const page = mirror.findComponent(PAGE)
+    const card = mirror.findComponent(CARD)
+    const badge = mirror.findComponent(BADGE)
+    expect(page?.id).toBe(tree.pageRootId('page-1'))
+    expect(card?.id).toBeTruthy()
+    expect(badge?.id).toBeTruthy()
+    expect(tree.findNodeByViewId(card!.id)).toBeDefined()
+    expect(tree.findNodeByViewId(badge!.id)).toBeDefined()
   })
 
-  test('dispatches a forwarded template handler on the service component', async () => {
+  test('dispatches view events through shared service IDs inside component shadow trees', async () => {
     const manifest = createManifest()
+    const operations: NodeOperation[] = []
     const handled: unknown[] = []
     const definitions = new Map([
       [CARD, normalizeComponentDefinition({
@@ -206,117 +134,41 @@ describe('identity parity', () => {
       manifest,
       templates: createTemplates(),
       componentDefinitions: definitions,
+      nodeOperations: (operation) => operations.push(operation),
     })
     tree.registerComponentSchemas(buildComponentSchemas(manifest.components, definitions))
-    const snapshot = tree.mountPage(PAGE, { label: 'hello' }, 'page-2')
+    tree.mountPage(PAGE, { label: 'hello' }, 'page-2')
     await tree.glass.whenRendered()
 
-    const findCard = (node: RenderNode | undefined): RenderNode | undefined => {
-      if (!node || node.type !== 'element') return undefined
-      if (node.tag === 'card' && node.component) return node
-      for (const child of node.children ?? []) {
-        const found = findCard(child)
-        if (found) return found
-      }
-      return undefined
-    }
-    const card = findCard(snapshot)
-    expect(card?.type).toBe('element')
+    const mirror = new NodeOperationMirror()
+    mirror.applyAll(operations)
+    const card = mirror.findComponent(CARD)
+    const cardBody = card?.shadowRoot?.children[0]
+    expect(cardBody?.id).toBeTruthy()
 
-    const ran = tree.dispatchTemplateHandler({
-      componentId: card!.id,
-      handler: 'onTap',
+    const ran = tree.dispatchViewEvent({
+      viewId: cardBody!.id,
       name: 'tap',
+      pageId: 'page-2',
       detail: { x: 3 },
-      id: 'card',
-      dataset: { kind: 'primary' },
-      mark: { from: 'card', role: 'probe' },
+      currentTarget: { viewId: cardBody!.id, offsetLeft: 10, offsetTop: 20, offsetWidth: 30, offsetHeight: 40 },
     })
     expect(ran).toBe(true)
     expect(handled).toHaveLength(1)
     expect(handled[0]).toMatchObject({
       type: 'tap',
       detail: { x: 3 },
-      mark: { from: 'card', role: 'probe' },
-      currentTarget: { id: 'card', dataset: { kind: 'primary' } },
-    })
-  })
-
-  test('uses the render-resolved target instead of the service locator map', async () => {
-    const manifest = createManifest()
-    const handled: Array<Record<string, unknown>> = []
-    const definitions = new Map([
-      [CARD, normalizeComponentDefinition({
-        properties: { label: { type: String, value: '' } },
-        methods: {
-          onTap(event: Record<string, unknown>) {
-            handled.push(event)
-          },
-        },
-      }, CARD)],
-      [BADGE, normalizeComponentDefinition({}, BADGE)],
-    ])
-    const tree = new LogicTreeAdapter({
-      manifest,
-      templates: createTemplates(),
-      componentDefinitions: definitions,
-    })
-    tree.registerComponentSchemas(buildComponentSchemas(manifest.components, definitions))
-    tree.mountPage(PAGE, { label: 'hello' }, 'page-target')
-    await tree.glass.whenRendered()
-
-    const card = findComponent(tree.snapshotRenderTree('page-target'), 'card')
-    expect(card?.type).toBe('element')
-
-    tree.dispatchTemplateHandler({
-      componentId: card!.id,
-      handler: 'onTap',
-      name: 'tap',
-      id: 'card',
-      dataset: { kind: 'primary' },
-      // A stale locator: after a reorder the map can still describe the old
-      // child order. The render-provided target must win.
-      targetId: 'page-1#99.0',
-      targetNode: {
-        nodeId: 'r:1',
-        id: 'inner',
-        dataset: { role: 'target' },
-        offsetLeft: 1,
-        offsetTop: 2,
-        offsetWidth: 3,
-        offsetHeight: 4,
-      },
-      currentTarget: { offsetLeft: 10, offsetTop: 20, offsetWidth: 30, offsetHeight: 40 },
-    })
-
-    expect(handled).toHaveLength(1)
-    expect(handled[0]).toMatchObject({
-      target: {
-        id: 'inner',
-        dataset: { role: 'target' },
-        offsetLeft: 1,
-        offsetTop: 2,
-        offsetWidth: 3,
-        offsetHeight: 4,
-      },
-      currentTarget: {
-        id: 'card',
-        dataset: { kind: 'primary' },
-        offsetLeft: 10,
-        offsetTop: 20,
-        offsetWidth: 30,
-        offsetHeight: 40,
-      },
     })
   })
 
   test('component data is sent as a per-component patch', async () => {
     const manifest = createManifest()
+    const operations: NodeOperation[] = []
     const definitions = new Map([
       [CARD, normalizeComponentDefinition({
         properties: { label: { type: String, value: '' } },
         methods: {
-          rename(this: { setData: (patch: Record<string, unknown>) => void }, event: unknown) {
+          onTap(this: { setData: (patch: Record<string, unknown>) => void }, event: unknown) {
             this.setData({ label: (event as { detail?: { label?: string } }).detail?.label ?? '' })
           },
         },
@@ -327,21 +179,23 @@ describe('identity parity', () => {
       manifest,
       templates: createTemplates(),
       componentDefinitions: definitions,
+      nodeOperations: (operation) => operations.push(operation),
     })
     tree.registerComponentSchemas(buildComponentSchemas(manifest.components, definitions))
     tree.mountPage(PAGE, { label: 'first' }, 'page-3')
     await tree.glass.whenRendered()
     tree.seedComponentData('page-3')
 
-    // Nothing changed: no component needs a patch.
     expect(tree.updateComponentData('page-3')).toEqual({})
 
-    const card = findComponent(tree.snapshotRenderTree('page-3'), 'card')
-    expect(card?.type).toBe('element')
-    tree.dispatchTemplateHandler({
-      componentId: card!.id,
-      handler: 'rename',
+    const mirror = new NodeOperationMirror()
+    mirror.applyAll(operations)
+    const card = mirror.findComponent(CARD)!
+    const cardBody = card.shadowRoot!.children[0]!
+    tree.dispatchViewEvent({
+      viewId: cardBody.id,
       name: 'tap',
+      pageId: 'page-3',
       detail: { label: 'second' },
     })
     await tree.glass.whenRendered()
@@ -349,21 +203,8 @@ describe('identity parity', () => {
     const patch = tree.updateComponentData('page-3')
     const ids = Object.keys(patch)
     expect(ids).toHaveLength(1)
-    // Only the card consumed the setData; the badge data is unchanged.
-    expect(ids[0]).toBe(card!.id)
+    expect(ids[0]).toBe(card.id)
     expect(patch[ids[0]!]).toMatchObject({ label: 'second' })
-
-    // A second update without a data change stays empty.
     expect(tree.updateComponentData('page-3')).toEqual({})
   })
 })
-
-function findComponent(node: RenderNode | null | undefined, tag: string): RenderNode | undefined {
-  if (!node || node.type !== 'element') return undefined
-  if (node.tag === tag && node.component) return node
-  for (const child of node.children ?? []) {
-    const found = findComponent(child, tag)
-    if (found) return found
-  }
-  return undefined
-}

@@ -1,18 +1,13 @@
 import { TINY_ENGINE_NAMING } from '@tiny/manifest'
-import { cloneJsonSafe } from '../../shared/data'
 
 /**
  * Service-side render update queue.
  *
- * Owns the per-page pending patch data and the `setData` completion batches.
- * The bridge supplies the actual render flush and error policy.
+ * Owns per-page flush scheduling and `setData` completion batches. The bridge
+ * supplies the actual render flush and error policy.
  */
 export class RenderUpdateScheduler {
   private readonly pendingPages = new Set<string>()
-  private readonly pendingPageDataPatches = new Map<
-    string,
-    Array<Record<string, unknown>>
-  >()
   private readonly pendingCompletions = new Map<string, Array<() => void>>()
   private readonly ackedBatches = new Map<
     string,
@@ -20,21 +15,6 @@ export class RenderUpdateScheduler {
   >()
   private updateScheduled = false
   private completionCounter = 0
-
-  recordPageData(pageId: string, patch: Record<string, unknown>): void {
-    const cloned = cloneJsonSafe(patch)
-    const pending = this.pendingPageDataPatches.get(pageId)
-    if (pending) pending.push(cloned)
-    else this.pendingPageDataPatches.set(pageId, [cloned])
-  }
-
-  pageDataPatches(pageId: string): Array<Record<string, unknown>> | undefined {
-    return this.pendingPageDataPatches.get(pageId)
-  }
-
-  clearPageData(pageId: string): void {
-    this.pendingPageDataPatches.delete(pageId)
-  }
 
   queueCompletion(pageId: string, callback: () => void): void {
     const queue = this.pendingCompletions.get(pageId)
@@ -98,7 +78,6 @@ export class RenderUpdateScheduler {
 
   dropPage(pageId: string): void {
     this.pendingPages.delete(pageId)
-    this.pendingPageDataPatches.delete(pageId)
     // The view is going away, so a completion it was waiting for can never be
     // "after render" any more. Drop it instead of running it against a
     // destroyed page.

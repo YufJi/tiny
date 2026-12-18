@@ -221,15 +221,14 @@ Bridge 的 `assertJsonSafe` 做严格校验；runtime 的 `toJsonSafe` 会主动
 
 ## tree 域：两棵树之间的同步 {#tree-protocol kicker="tree 协议"}
 
-双侧树不共享内存。service 逻辑树生成 component flow、页面数据补丁和组件身份变更；render pageframe 从编译模板求值页面与组件 WXML，并在本地完成 DOM diff。元素树默认不跨桥（`mount-only` 兼容模式除外），更新是数据-only。模板事件把 render 侧解析好的 target/currentTarget 带回 service；查询和相交观测按组件 scope + selector 到 render 执行。
+双侧树不共享内存。按 ADR-0035，service 侧 glass-easel 树是用户页面与组件 WXML 的唯一权威树，向 render 发送无模板组件壳定义和 `NodeOperation` 流（`nodeOps`）；render 侧不再加载用户模板，只负责节点镜像、内置组件、样式、DOM/手势事件、WXS handler 执行、查询与动画。事件携带共享节点 id 回传 service；查询和相交观测按组件 scope + selector 到 render 执行。
 
 | 消息 | 方向 | 内容 |
 | --- | --- | --- |
-| `tree.flow` | service → render | 首屏 flow：`define`（该页可见组件定义）+ `ready`；payload 带 `componentFlow` 与 `componentOwners`（每个 owner 的有序实例列表），不含元素树。`renderHints: 'mount-only'` 时才额外带 `tree` 快照。可带独立 `tabFrame`、页面样式、fallback app 样式、`pageScope`、`pageUsing`、`behaviorScheme`、`wxsModules`、`pageData` 和 `componentData` |
-| `tree.patch` | service → render | 数据-only 更新：原始 `setData` patch（`pageDataPatches`）、组件 data（`componentData`）和 `componentFlowDelta`（按 owner 的 `add`/`remove`/`order`，新定义走 `define`）。不再携带 `renderHints`、全量 `componentFlow` 或页面 virtual-node `patches`；`treeProtocol.renderHints='always'` 可回滚到旧行为。独立 tabBar 的模板更新走 `tabFrame` |
+| `tree.flow` | service → render | 首屏 flow：`define`（无模板组件壳定义）+ `ready` + 初始 `nodeOps`；可带独立 `tabFrame` 根元数据、页面样式、fallback app 样式、`pageScope`、`behaviorScheme`、`wxsModules` 和 `componentData` |
+| `tree.patch` | service → render | 增量更新：service 产出的增量 `nodeOps`、新可见的组件壳 `definitions`（懒分包加载后）、用于 WXS `change:prop`/诊断的 `componentData` 及 `ack` token |
 | `tree.ack` | render → service | 批次确认：回显 flow/patch 上的 `ack` token；service 用它 settle `setData` completion |
-| `tree.event` | render → service | 兼容路径：共享组件 id、可选 `targetId`、name、宿主已归一化的 detail、touches 和 target/currentTarget 几何；新宿主使用 `tree.templateEvent` 的 render-resolved target，不再按元素 locator 回查 |
-| `tree.templateEvent` | render → service | render 求值的组件模板把绑定的方法调用交回 service |
+| `tree.event` | render → service | 共享节点 id、可选最内层 `targetId`、name、宿主已归一化的 detail、touches 和 target/currentTarget 几何 |
 | `tree.eventReturn` | service → render | 通用 listener 返回值：`{ eventToken, result }`；token 和 result 由宿主解释，内核不识别 input/keyboard |
 | `tree.wxsEffect` | render → service | WXS `callMethod` / `triggerEvent` 的跨线程副作用 |
 | `tree.hostAction` | render → host | 内置组件的导航等宿主动作 |
@@ -246,7 +245,7 @@ mask, zIndex, visible, style, props }`；`mask` 是未被 DOM 浮层遮挡的矩
 生成 CAShapeLayer mask。host 负责创建、裁剪和移动原生视图。该消息只走
 `render → host`，不经过 service，也不进入内核事件契约。
 
-首屏 flow 是一个带页面元数据的 payload。默认 `messages` 只有组件定义和 `ready`，元素 id 不上 wire；pageframe 需要的组件身份在 `componentFlow` / `componentOwners` 里：
+首屏 flow 是一个带页面元数据与初始节点操作的 payload。`messages` 携带无模板组件壳 `define` 与 `ready`，树结构由 `nodeOps` 描述：
 
 ```js
 {
@@ -254,41 +253,32 @@ mask, zIndex, visible, style, props }`；`mask` 是未被 DOM 浮层遮挡的矩
   pagePath: 'pages/index/index',
   behaviorScheme: 'wx://',
   pageScope: 'tiny-pages-index-index',
-  pageData: { ... },
   messages: [
-    { type: 'define', path: 'pages/index/index', definition: { ... } },
+    { type: 'define', path: 'components/card/card', definition: { ... } },
     { type: 'ready' },
   ],
-  componentFlow: [{ id: 'card-1', path: 'components/card/card' }],
-  componentOwners: [
-    { id: 'page-1', instances: [{ id: 'card-1', path: 'components/card/card' }] },
+  nodeOps: [
+    { op: 'createComponent', id: 'view-1', shadowId: 'view-2', tag: 'page' },
+    { op: 'setComponentPath', id: 'view-1', path: 'pages/index/index' },
+    // ...
   ],
 }
 ```
 
-`componentOwners` 按 owner 分组：页根拥有页面模板里的组件，每个组件宿主拥有它 shadow 模板创建的实例（含嵌套后代），pageframe 按文档序消费。`treeProtocol.renderHints='mount-only'` 时 `messages` 额外带一棵 `tree` 快照，供旧宿主/回滚使用。
-
-后续页面更新只发原始数据补丁、组件数据补丁和组件身份增量；页面模板由 pageframe 自行求值：
+后续页面更新只发增量 `nodeOps`（文本/属性/样式/class/classAlias/WXS 绑定/增删改排）、可选新组件壳 `definitions` 和组件值补丁 `componentData`：
 
 ```js
 {
-  pageDataPatches: [{ title: '新的标题' }],
-  componentData: { 'card-1': { label: '新的标题' } },
-  // 仅组件身份变化时出现：按 owner（页面根或组件宿主）给 add/remove
-  componentFlowDelta: {
-    define: [{ path: 'components/card/card', ... }],      // render 尚未安装的定义
-    owners: [
-      { id: 'page-1', add: [{ id: 'card-2', path: 'components/card/card', index: 1 }] },
-      { id: 'card-1', remove: ['badge-1'] },
-    ],
-  },
+  pageId: 'page-1',
+  nodeOps: [{ op: 'setText', id: 'view-5', text: '新的标题' }],
+  componentData: { 'view-3': { label: '新的标题' } },
+  // 仅懒分包加载新组件时出现：
+  definitions: [{ path: 'packageA/components/lazy-badge/lazy-badge', ... }],
 }
 ```
 
-`add` 的 `index` 是实例在该 owner 下一版列表中的位置（先处理 `remove`）；存活实例整体重排时用 `order` 给出完整 id 顺序。纯数据更新没有 `componentFlowDelta`。每个实例还携带 `wxsProps`（该节点的 `change:prop` 原始绑定），render 侧据此驱动 WXS 属性观察器，不再依赖 mount 快照里的元素 props。
-
 :::callout{title="patch 按页面合批"}
-service 在一个 microtask 内合并同一页面的更新，再发一条 `tree.patch`。pageframe 先应用组件身份增量，再应用页面 data 补丁，最后应用剩余的组件实例 data 补丁；结构性 DOM 变化完全由 pageframe 本地 diff 完成，不重放页面 DOM patch。自定义 tabBar 的独立根由 `tabFrame` 挂载，后续 data/身份变化也通过 `tabFrame` 更新，页面根和 tab 根共享同一个渲染批次。带 `setData` completion 的批次额外携带 `ack` token，渲染树应用后回 `tree.ack`（失败也回，先发 `RENDER_PATCH_ERROR` 诊断），service 收到确认才执行回调。
+service 在一个 microtask 内合并同一页面的更新，再发一条 `tree.patch`。render 先安装新 `definitions`（如有），再应用 `componentData`（驱动组件 `change:prop`）并就地执行增量 `nodeOps`（文本/属性/样式/class/WXS 绑定与结构子列表/slot 更新）。自定义 tabBar 的独立根由 `tabFrame` 结合同一 `nodeOps` 流挂载与增量更新。带 `setData` completion 的批次额外携带 `ack` token，渲染树应用后回 `tree.ack`（失败也回，先发 `RENDER_PATCH_ERROR` 诊断），service 收到确认才执行回调。
 :::
 
 ## v1 现在有哪些消息 {#catalog kicker="消息列表"}
@@ -316,12 +306,11 @@ domain 和 method 都是字符串，没有集中式的 schema 注册表；下面
 | page | `share` / `saveExitState` | control | host/测试 → service | 分享与退出状态控制入口；devtool 在后台切换时通过 `hide` 自动保存 |
 | page | `snapshotState` / `restoreState` | control | host/devtool → service | 快照或恢复页面栈的 `data`、`savedExitState` 与 `exitState`；用于 Reload 和整页刷新 |
 | page | `pullDownRefresh` | control | host → service | 下拉刷新 API 的宿主控制入口 |
-| tree | `flow` | event | service → render | 首屏 flow：组件定义 + 身份快照 + 页面元数据 + 数据快照 |
-| tree | `patch` | event | service → render | 页面/组件数据补丁；结构变化可带身份 hints；独立 tabBar 可带 `tabFrame` |
+| tree | `flow` | event | service → render | 首屏 flow：无模板组件壳定义 + 初始 `nodeOps` + 样式 + `wxsModules` + 可选 `tabFrame` |
+| tree | `patch` | event | service → render | 增量 `nodeOps` + 可选新组件壳 `definitions` + `componentData` + `ack` |
 | tree | `ack` | event | render → service | 回显批次 ack token，settle 该批次的 `setData` completion |
 | tree | `animate` / `clearAnimate` | event | service → render | `this.animate` 关键帧与取消 |
 | tree | `event` | event | render → service | 渲染树事件回传逻辑树 |
-| tree | `templateEvent` | event | render → service | render 求值的组件模板回调 service 方法 |
 | tree | `eventReturn` | event | service → render | 通用 listener 返回值回传；宿主按 opaque token 消费 |
 | tree | `wxsEffect` | event | render → service | WXS `callMethod` / `triggerEvent` |
 | tree | `hostAction` | event | render → host | 内置组件主动导航等宿主动作 |
@@ -350,7 +339,7 @@ domain 和 method 都是字符串，没有集中式的 schema 注册表；下面
 | 来源 | 收到 | 宿主处理 | 发出 |
 | --- | --- | --- | --- |
 | service | `tree.flow` / `tree.patch` / `tree.animate` | 按 pageId 找渲染树连接，未就绪时先排队 | render 对应 tree 消息 |
-| render | `tree.event` / `tree.templateEvent` / `tree.wxsEffect` | 补上 pageId 后转发 | service 对应 tree 消息 |
+| render | `tree.event` / `tree.wxsEffect` | 补上 pageId 后转发 | service 对应 tree 消息 |
 | render | `tree.ack` | 按 pageId 转发给 service | service `tree.ack` |
 | render | `page.scroll` / `page.reachBottom` / `page.pullDownRefresh` | 补上 pageId 后转发 | service `page` 事件 |
 | render | `query.intersection` | 按 pageId 转发 | service `query.intersection` |

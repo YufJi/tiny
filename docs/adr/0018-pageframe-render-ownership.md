@@ -13,6 +13,11 @@ custom tabBar mounts from component templates through `tabFrame`, not `tabRoot`
 `RenderNode` fixtures directly; they are test fixtures, not a supported
 `TreeRenderer` host path.
 
+> Superseded by ADR-0035: the service glass-easel tree, not the render
+> pageframe, is the final user WXML tree owner for the WeChat 3.17.5
+> glass-easel target. This ADR remains the record of the previous
+> render-owned phase.
+
 ## Context
 
 WeChat 3.17.5 keeps component/page logic in the service context, but the

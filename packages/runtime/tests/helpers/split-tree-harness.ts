@@ -21,9 +21,8 @@ export type RenderThreadRuntime = {
 }
 
 const noopRenderer: TreeRenderer = {
-  mountPage() {},
-  setPageData() {},
-  applyPageDataPatches() {},
+  mountServicePage() {},
+  applyNodeOperations() {},
   setComponentData() {},
   applyStyles() {},
   setEventSink() {},

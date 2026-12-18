@@ -4,5 +4,8 @@
   "componentFramework": "glass-easel",
   "libVersion": "3.17.5",
   "projectname": "tiny-wechat-parity",
-  "miniprogramRoot": "./"
+  "miniprogramRoot": "./",
+  "setting": {
+    "useGlassEaselForWxml": true
+  }
 }

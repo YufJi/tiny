@@ -308,7 +308,8 @@ export class GlassDefinitionRegistry {
     schema: MiniProgramComponentSchema,
     pageScope?: number,
   ): glassEasel.GeneralComponentDefinition {
-    const cacheKey = `${schema.path}@${pageScope ?? 'base'}`
+    const styleScopeId = this.host.styles.scopeForStyle(schema.path)
+    const cacheKey = `${schema.path}@${pageScope ?? 'base'}@${styleScopeId ?? 'none'}`
     const existing = this.componentDefinitions.get(cacheKey)
     if (existing) return existing
 
@@ -334,7 +335,6 @@ export class GlassDefinitionRegistry {
     for (const tag of Object.values(placeholders)) {
       if (!using[tag]) using[tag] = tag
     }
-    const styleScopeId = this.host.styles.scopeForStyle(schema.path)
     const isolation = schema.options?.styleIsolation ?? 'isolated'
     const extraStyleScope = (isolation === 'apply-shared' || isolation === 'shared')
       ? pageScope

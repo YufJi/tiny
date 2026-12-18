@@ -286,9 +286,12 @@ describe('tiny runtime', () => {
     expect(patches).toHaveLength(baseline + 1)
     expect(patches[baseline]).toMatchObject({
       pageId: 'page-1',
-      pageDataPatches: [{ message: 'first' }, { message: 'second' }],
+      nodeOps: expect.arrayContaining([
+        expect.objectContaining({ op: 'setText', text: 'second' }),
+      ]),
     })
     expect(patches[baseline]).not.toHaveProperty('patches')
+    expect(patches[baseline]).not.toHaveProperty('pageData')
     await host.close()
     void render
   })
