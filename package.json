@@ -59,6 +59,7 @@
     "@biomejs/biome": "^2.4.8",
     "playwright-core": "^1.64.1",
     "turbo": "^2.0.0",
+    "typescript": "^6.0.3",
     "vitest": "^1.6.1"
   },
   "packageManager": "pnpm@12.30.1",
