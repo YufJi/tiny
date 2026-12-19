@@ -13,7 +13,10 @@
     }
   },
   "scripts": {
-    "build": "wasm-pack build . --release --target web --out-dir pkg --no-opt --mode no-install",
-    "dev": "wasm-pack build . --dev --target web --out-dir pkg --no-opt --mode no-install"
+    "build": "wasm-pack build . --release --target web --out-dir pkg --no-opt",
+    "dev": "wasm-pack build . --dev --target web --out-dir pkg --no-opt"
+  },
+  "devDependencies": {
+    "wasm-pack": "0.15.2"
   }
 }

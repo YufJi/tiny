@@ -7,3 +7,6 @@ packages:
   - 'examples/*'
   - 'website'
   - 'native/host-core-wasm'
+allowBuilds:
+  esbuild: true
+  wasm-pack: true
