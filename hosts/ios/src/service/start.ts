@@ -428,7 +428,7 @@ export function startTinyService(app: TinyIOSApp): void {
     canvas,
     // The API layer passes an app-root path; only map it to a loadable URL.
     resolveAssetUrl: (assetPath) => (
-      app.assetsBase + assetPath.split('/').map(encodeURIComponent).join('/')
+      app.assetsBase + assetPath.replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/')
     ),
     events,
     launchOptions,

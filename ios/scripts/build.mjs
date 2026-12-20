@@ -36,6 +36,15 @@ const APP_DEFS = discoverTestApps().map((app) => {
     title: app.title || label,
   }
 })
+const skylineDemoDir = path.join(rootDir, 'tests/skyline/view-demo')
+if (fs.existsSync(path.join(skylineDemoDir, 'app.json'))) {
+  APP_DEFS.unshift({
+    id: 'skyline-demo',
+    source: skylineDemoDir,
+    label: 'Skyline Demo',
+    title: 'Skyline Demo',
+  })
+}
 
 const requiredBuilds = [
   'packages/manifest/dist/index.js',
