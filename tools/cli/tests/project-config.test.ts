@@ -166,11 +166,11 @@ describe('project and app configuration', () => {
     }
   })
 
-  test('reports non-WebView page renderers instead of silently falling back', async () => {
+  test('accepts webview and skyline renderers and reports unknown renderers', async () => {
     const rendererRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'cli-renderer-'))
     try {
       await write(rendererRoot, 'app.json', JSON.stringify({
-        pages: ['pages/skyline/index', 'pages/webview/index'],
+        pages: ['pages/skyline/index', 'pages/webview/index', 'pages/xr/index'],
       }))
       await write(rendererRoot, 'app.js', 'App({})\n')
       await write(rendererRoot, 'pages/skyline/index.js', 'Page({})\n')
@@ -178,11 +178,17 @@ describe('project and app configuration', () => {
         renderer: 'skyline',
       }))
       await write(rendererRoot, 'pages/skyline/index.wxml', '<view>skyline</view>\n')
+      await write(rendererRoot, 'pages/skyline/index.wxss', '.box { width: 200rpx; }\n')
       await write(rendererRoot, 'pages/webview/index.js', 'Page({})\n')
       await write(rendererRoot, 'pages/webview/index.json', JSON.stringify({
         renderer: 'webview',
       }))
       await write(rendererRoot, 'pages/webview/index.wxml', '<view>webview</view>\n')
+      await write(rendererRoot, 'pages/xr/index.js', 'Page({})\n')
+      await write(rendererRoot, 'pages/xr/index.json', JSON.stringify({
+        renderer: 'xr-frame',
+      }))
+      await write(rendererRoot, 'pages/xr/index.wxml', '<view>xr</view>\n')
 
       const result = await compileMiniProgram({
         sourceDir: rendererRoot,
@@ -196,11 +202,16 @@ describe('project and app configuration', () => {
       expect(unsupported[0]).toMatchObject({
         severity: 'warning',
         details: {
-          renderer: 'skyline',
-          supportedRenderer: 'webview',
-          pages: ['pages/skyline/index'],
+          renderer: 'xr-frame',
+          supportedRenderer: 'webview|skyline',
+          pages: ['pages/xr/index'],
         },
       })
+      // Skyline project also emits raw unrewritten WXSS for float-pigment-css.
+      const skyStyle = result.manifest.styles.find(
+        (s) => s.sourcePath === 'pages/skyline/index.wxss',
+      )
+      expect(skyStyle?.rawOutputPath).toBe('styles/pages/skyline/index.wxss.skyline.wxss')
     } finally {
       await fs.rm(rendererRoot, { recursive: true, force: true })
     }

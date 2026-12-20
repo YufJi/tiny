@@ -1,5 +1,9 @@
 import { BridgeConnection } from '@tiny/bridge'
-import { DIAGNOSTIC_CODES } from '@tiny/manifest'
+import {
+  DIAGNOSTIC_CODES,
+  type RendererKind,
+  type SkylineRendererOptions,
+} from '@tiny/manifest'
 import type { WxsModuleTable } from '@tiny/wxs-runtime'
 import {
   CANVAS_CONTROL,
@@ -21,6 +25,7 @@ import {
   type RenderIntersectionRequest,
   type NodeOperation,
   type ServicePageMount,
+  type SkylineStyleSheetPayload,
   type WxsRenderEffect,
 } from '../tree-protocol/protocol'
 
@@ -78,6 +83,10 @@ export type TreeRenderer = {
   /** Built-in components ask the host for a value (e.g. `<picker>`). */
   setHostRequestSink?: (sink: (method: string, payload: unknown) => Promise<unknown>) => void
   applyStyles?: (styles: string[]) => void
+  /** Install Skyline feature flags before mounting a Skyline page. */
+  setSkylineOptions?: (options: SkylineRendererOptions) => void
+  /** Install raw (unrewritten) WXSS stylesheets with integer scope IDs for Skyline. */
+  applySkylineStyles?: (styles: SkylineStyleSheetPayload[]) => void
   setPagePath?: (pagePath: string) => void
   /** Execute a whitelisted command on a component instance (ADR-0023). */
   invokeComponent?: (
@@ -300,9 +309,12 @@ export function bootTreeThread(options: TreeThreadOptions): TreeThreadRuntime {
     const payload = (message.payload ?? {}) as {
       pageId?: string
       pagePath?: string
+      renderer?: RendererKind
       messages?: ComponentFlow[]
       styles?: string[]
       fallbackAppStyles?: string[]
+      skylineOptions?: SkylineRendererOptions
+      skylineStyles?: SkylineStyleSheetPayload[]
       wxsModules?: WxsModuleTable
       componentData?: Record<string, Record<string, unknown>>
       pageScope?: string
@@ -320,6 +332,10 @@ export function bootTreeThread(options: TreeThreadOptions): TreeThreadRuntime {
       options.renderer.setPagePath?.(payload.pagePath ?? '')
       if (payload.pageScope) options.renderer.setPageScope?.(payload.pageScope)
       if (payload.behaviorScheme) options.renderer.setBehaviorScheme?.(payload.behaviorScheme)
+      if (payload.skylineOptions) options.renderer.setSkylineOptions?.(payload.skylineOptions)
+      if (payload.skylineStyles && payload.skylineStyles.length > 0) {
+        options.renderer.applySkylineStyles?.(payload.skylineStyles)
+      }
       if (payload.wxsModules) options.renderer.setWxsModules?.(payload.wxsModules)
       if (payload.componentData) options.renderer.setComponentData?.(payload.componentData)
       const definitions: Record<string, ComponentDefinitionPayload> = {}
@@ -340,6 +356,7 @@ export function bootTreeThread(options: TreeThreadOptions): TreeThreadRuntime {
               : {}),
             pagePath: payload.pagePath ?? '',
             ...(payload.pageScope ? { scope: payload.pageScope } : {}),
+            ...(payload.renderer ? { renderer: payload.renderer } : {}),
             nodeOps: payload.nodeOps ?? [],
           })
           if (payload.tabFrame) {

@@ -1,0 +1,108 @@
+.page-wrap {
+  padding: 24rpx;
+  gap: 20rpx;
+}
+
+.hero {
+  padding: 28rpx 24rpx;
+  border-radius: 20rpx;
+  background-image: linear-gradient(135deg, #07c160, #10aeff);
+  gap: 8rpx;
+}
+
+.hero-title {
+  font-size: 36rpx;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.hero-sub {
+  font-size: 22rpx;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.row {
+  flex-direction: row;
+  gap: 20rpx;
+  align-items: center;
+}
+
+.card {
+  width: 340rpx;
+  padding: 20rpx;
+  background-color: #07c160;
+  border-radius: 16rpx;
+  border: 2rpx solid #05964a;
+  gap: 6rpx;
+}
+
+.card-label {
+  font-size: 22rpx;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.card-value {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.slot-note {
+  font-size: 20rpx;
+  color: #e6f4ff;
+}
+
+.btn {
+  padding: 16rpx 24rpx;
+  border-radius: 12rpx;
+  font-size: 26rpx;
+  font-weight: 700;
+  align-items: center;
+  justify-content: center;
+}
+
+.btn-primary {
+  background-color: #07c160;
+  color: #ffffff;
+}
+
+.btn-accent {
+  background-color: #fa9d3b;
+  color: #ffffff;
+}
+
+.btn-outline {
+  background-color: #ffffff;
+  color: #1f2329;
+  border: 2rpx solid #d0d7de;
+}
+
+.btn-hover {
+  background-color: #048a43;
+}
+
+.stage {
+  padding: 20rpx;
+  background-color: #ffffff;
+  border-radius: 16rpx;
+  border: 2rpx solid #e5e6eb;
+  height: 140rpx;
+  justify-content: center;
+}
+
+.anim-box {
+  width: 180rpx;
+  height: 80rpx;
+  background-color: #722ed1;
+  border-radius: 14rpx;
+  color: #ffffff;
+  font-size: 24rpx;
+  font-weight: 700;
+  align-items: center;
+  justify-content: center;
+}
+
+.meta {
+  font-size: 22rpx;
+  color: #646a73;
+}

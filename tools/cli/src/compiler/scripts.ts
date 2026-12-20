@@ -7,6 +7,7 @@ import { diagnostic, relativeFromTarget, writeFileWithSourceMap } from '../utils
 import { isTypeScriptFile, replaceConfiguredExtension } from './extensions'
 import { outputPath, relativePath, type CompilerContext } from './context'
 import { rewriteModuleSpecifiers, type ModuleSpecifierResolver } from './module-specifiers'
+import { createWorkletTransformer, sourceMayContainWorklet } from './worklet-transform'
 import type { Project } from './project'
 
 /**
@@ -57,6 +58,13 @@ export async function compileScripts(
         inlineSources: false,
         esModuleInterop: true,
       },
+      ...(sourceMayContainWorklet(source)
+        ? {
+            transformers: {
+              before: [createWorkletTransformer(sourcePath)],
+            },
+          }
+        : {}),
       reportDiagnostics: true,
     })
     for (const item of transformed.diagnostics ?? []) {

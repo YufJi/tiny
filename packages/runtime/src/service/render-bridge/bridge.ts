@@ -9,7 +9,7 @@ import {
   type TreePatchPayload,
 } from '../../tree-protocol/protocol'
 import { LogicTreeAdapter } from '../logic-tree/adapter'
-import type { LogicFrameworkContext } from '../logic-tree/glass/adapter'
+import type { LogicFrameworkContext, PageBackendSelector } from '../logic-tree/glass/adapter'
 import { NodeOperationLedger } from '../logic-tree/node-operation-ledger'
 import { attachRenderInbound, type RenderWxsEffect } from './inbound'
 import type { ServiceRenderPage, ServiceRenderPort } from './port'
@@ -70,6 +70,8 @@ export type ServiceRenderBridgeOptions = RenderProjectionOptions & {
   wxsRuntime?: WxsRuntime
   /** Element-projection mode; defaults to `never` (data-only mount). */
   treeProtocol?: TreeProtocolOptions
+  /** Optional per-page glass-easel backend factory (WebView Shadow vs Skyline Composed). */
+  selectBackend?: PageBackendSelector
 }
 
 /**
@@ -167,6 +169,7 @@ export class ServiceRenderBridge implements ServiceRenderPort {
       },
       afterRender: (pageId, callback) => this.completeAfterRender(pageId, callback),
       ...(this.options.wxsRuntime ? { wxsRuntime: this.options.wxsRuntime } : {}),
+      ...(this.options.selectBackend ? { selectBackend: this.options.selectBackend } : {}),
       wxsScope: 'thread',
       nodeOperationLedger: this.nodeOperationLedger,
       ...createRenderRpc(this.connection),
@@ -329,6 +332,29 @@ export class ServiceRenderBridge implements ServiceRenderPort {
     callback?: unknown,
   ): boolean {
     return this.logicTree?.pageClearAnimate(pageId, selector, options, callback) ?? false
+  }
+
+  pageApplyAnimatedStyle(
+    pageId: string,
+    selector: string,
+    updater: () => unknown,
+    options?: Record<string, unknown>,
+    callback?: () => void,
+  ): boolean {
+    return this.logicTree?.pageApplyAnimatedStyle(pageId, selector, updater, options, callback) ?? false
+  }
+
+  pageClearAnimatedStyle(
+    pageId: string,
+    selector: string,
+    properties?: string[],
+    callback?: () => void,
+  ): boolean {
+    return this.logicTree?.pageClearAnimatedStyle(pageId, selector, properties, callback) ?? false
+  }
+
+  pageRenderer(pageId: string): 'webview' | 'skyline' {
+    return this.logicTree?.pageRenderer(pageId) ?? 'webview'
   }
 
   private dispatchWxsEffect(pageId: string, effect: RenderWxsEffect): void {

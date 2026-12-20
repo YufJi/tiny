@@ -11,6 +11,7 @@ export * from './builtin.js'
 export * from './builtin-capabilities.js'
 export * from './asset-path.js'
 export * from './diagnostic-codes.js'
+export * from './skyline.js'
 
 /**
  * Read `app.json.window` from an effective configuration. Kept in the shared
@@ -84,6 +85,12 @@ export type StyleArtifact = {
   path: string
   sourcePath: string
   outputPath: string
+  /**
+   * Unrewritten WXSS (with `@import` expanded and local `url(...)` normalized)
+   * emitted when the project uses Skyline so `float-pigment-css` can parse
+   * native `rpx`, `:host`, and `styleScope` directly.
+   */
+  rawOutputPath?: string
   sourceMapPath?: string
   lowPriorityPath?: string
   lowPrioritySourceMapPath?: string

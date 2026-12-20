@@ -1,0 +1,5 @@
+{
+  "usingComponents": {
+    "sky-badge": "../../components/badge/badge"
+  }
+}

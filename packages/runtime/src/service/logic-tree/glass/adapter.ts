@@ -131,6 +131,19 @@ export type GlassEaselAdapterOptions = {
       options?: unknown,
       callback?: unknown,
     ) => boolean
+    applyAnimatedStyle?: (
+      component: glassEasel.GeneralComponent,
+      selector: string,
+      updater: () => unknown,
+      options?: Record<string, unknown>,
+      callback?: () => void,
+    ) => boolean
+    clearAnimatedStyle?: (
+      component: glassEasel.GeneralComponent,
+      selector: string,
+      properties?: string[],
+      callback?: () => void,
+    ) => boolean
   }
 }
 
@@ -217,6 +230,10 @@ export class GlassEaselRuntimeAdapter {
       context: options.frameworkContext,
       pageIdOf: (component) => this.pageIdOf(component),
       pageTree: (pageId) => this.pageTrees.get(pageId),
+      rendererOf: (component) => {
+        const pageId = this.pageIdOf(component)
+        return pageId ? this.pageRenderer(pageId) : this.appRenderer
+      },
     })
     const styleScopeManager = new glassEasel.StyleScopeManager()
     this.componentSpace = new glassEasel.ComponentSpace(undefined, undefined, styleScopeManager, true)
@@ -282,6 +299,15 @@ export class GlassEaselRuntimeAdapter {
     options: StyleRegistrationOptions = {},
   ): void {
     this.styles.registerStyles(manifest, loadStyle, componentSchemas, options)
+  }
+
+  skylineStylesForPage(
+    manifest: Manifest,
+    pagePath: string,
+    loadStyle: StyleLoader,
+    componentSchemas: MiniProgramComponentSchema[],
+  ) {
+    return this.styles.skylineStylesForPage(manifest, pagePath, loadStyle, componentSchemas)
   }
 
   registerPage(page: PageArtifact, data: Record<string, unknown> = {}): glassEasel.GeneralComponentDefinition {
@@ -682,7 +708,9 @@ export class GlassEaselRuntimeAdapter {
     }
     // App-global selectors are anchored to this unprefixed marker so the page
     // root participates without exposing built-in component internals.
-    component.classList?.toggle(TINY_ENGINE_NAMING.scopeMarkerClass, true)
+    if (renderer !== 'skyline') {
+      component.classList?.toggle(TINY_ENGINE_NAMING.scopeMarkerClass, true)
+    }
     this.mountedComponents.set(path, component)
     if (pageId) {
       pageTree!.attachComponent(component)

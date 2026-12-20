@@ -28,6 +28,9 @@
       "dependsOn": [
         "^build"
       ],
+      "passThroughEnv": [
+        "CARGO_HOME"
+      ],
       "outputs": [
         "pkg/**"
       ],

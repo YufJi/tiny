@@ -28,6 +28,7 @@ ios/TinyHost.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/
 ios/.swiftpm/
 native/target/
 native/host-core-wasm/pkg/*
+native/skyline-wasm/pkg/*
 ios/TinyKit/Sources/TinyKit/HostCoreGenerated/
 ios/TinyKit/Sources/tiny_host_core_ffiFFI/include/*.h
 ios/TinyKit/Sources/TinyKit/Resources/Runtime/*

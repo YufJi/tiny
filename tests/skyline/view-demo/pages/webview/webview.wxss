@@ -1,0 +1,14 @@
+.banner {
+  padding: 24rpx;
+  background-color: #1677ff;
+  color: #ffffff;
+  font-size: 30rpx;
+}
+
+.back {
+  margin: 24rpx;
+  padding: 16rpx 24rpx;
+  background-color: #07c160;
+  color: #ffffff;
+  border-radius: 8rpx;
+}

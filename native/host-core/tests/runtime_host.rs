@@ -128,8 +128,8 @@ fn bootstraps_service_then_creates_and_binds_one_page() {
     let actions = host.handle_event(HostEvent::ServiceFrame(frame(vec![reply])), 1_020);
     assert!(actions.iter().any(|action| matches!(
         action,
-        HostAction::CreatePage { page_id, path }
-            if page_id == "page-1" && path == "pages/index"
+        HostAction::CreatePage { page_id, path, renderer }
+            if page_id == "page-1" && path == "pages/index" && renderer == "webview"
     )));
     assert_eq!(host.page_stack(), &["page-1"]);
 
@@ -361,8 +361,8 @@ fn navigation_updates_the_page_stack_and_emits_surface_actions() {
     let actions = host.handle_event(HostEvent::ServiceFrame(frame(vec![navigate_reply])), 9_040);
     assert!(actions.iter().any(|action| matches!(
         action,
-        HostAction::CreatePage { page_id, path }
-            if page_id == "page-2" && path == "pages/detail"
+        HostAction::CreatePage { page_id, path, renderer }
+            if page_id == "page-2" && path == "pages/detail" && renderer == "webview"
     )));
     assert_eq!(host.page_stack(), &["page-1", "page-2"]);
     assert!(actions.iter().any(|action| matches!(
@@ -878,7 +878,54 @@ fn render_host_action_runs_navigation() {
     let actions = host.handle_event(HostEvent::ServiceFrame(frame(vec![reply])), 16_070);
     assert!(actions.iter().any(|action| matches!(
         action,
-        HostAction::CreatePage { page_id, path }
-            if page_id == "page-2" && path == "pages/detail"
+        HostAction::CreatePage { page_id, path, renderer }
+            if page_id == "page-2" && path == "pages/detail" && renderer == "webview"
+    )));
+}
+
+#[test]
+fn resolves_skyline_renderer_per_page_from_manifest() {
+    let mut host = HostCore::new(HostConfig {
+        app_id: "skyline-demo".to_string(),
+        manifest: json!({
+            "app": { "configuration": { "effective": { "renderer": "webview" } } },
+            "pages": [
+                { "path": "pages/skyline", "configuration": { "effective": { "renderer": "skyline" } } },
+                { "path": "pages/web", "configuration": { "effective": {} } }
+            ]
+        }),
+        initial_path: "pages/skyline".to_string(),
+        max_page_stack: Some(10),
+        initial_exit_state: None,
+    });
+    let actions = host.start(1_000);
+    let hello = only_frame_message(&actions, true);
+    let ready = message(
+        ProtocolKind::Control,
+        ProtocolDomain::Runtime,
+        "ready",
+        ProtocolRole::Service,
+        ProtocolRole::Host,
+        json!({ "role": "service", "protocolVersion": PROTOCOL_VERSION }),
+        None,
+        Some(&hello.message_id),
+    );
+    let actions = host.handle_event(HostEvent::ServiceFrame(frame(vec![ready])), 1_010);
+    let bootstrap_id = only_frame_message(&actions, true).message_id.clone();
+    let reply = message(
+        ProtocolKind::Reply,
+        ProtocolDomain::Runtime,
+        "bootstrap",
+        ProtocolRole::Service,
+        ProtocolRole::Host,
+        json!({ "ok": true, "result": { "pageId": "page-1", "currentPath": "pages/skyline" } }),
+        None,
+        Some(&bootstrap_id),
+    );
+    let actions = host.handle_event(HostEvent::ServiceFrame(frame(vec![reply])), 1_020);
+    assert!(actions.iter().any(|action| matches!(
+        action,
+        HostAction::CreatePage { page_id, path, renderer }
+            if page_id == "page-1" && path == "pages/skyline" && renderer == "skyline"
     )));
 }

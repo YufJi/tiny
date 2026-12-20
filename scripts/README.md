@@ -23,7 +23,7 @@
 | --- | --- |
 | 完整门禁 | `pnpm accept:glass-easel` |
 | 单元测试 | `pnpm test`、`pnpm host-core:test` |
-| 浏览器 smoke | `pnpm sdk:web:check`、`pnpm tiny:dev:check` |
+| 浏览器 smoke | `pnpm sdk:web:check`、`pnpm skyline:check`、`pnpm tiny:dev:check` |
 | 静态检查 | `pnpm check:fixture-platform`、`pnpm check:gallery`、`pnpm check:runtime-purity`、`pnpm check:runtime-layers`、`pnpm api:coverage` |
 | 微信对拍与探针 | `pnpm parity:probe`、`pnpm parity:wechat:trace`、`pnpm parity:wechat:oracle`、`pnpm parity:wechat:compare`、`pnpm parity:wechat:button` |
 | 开发调试 | `pnpm dev:glass-easel`、`pnpm dev:devtool`、`pnpm dev:wechat-demo` |
@@ -46,6 +46,7 @@
 ### 定向测试
 
 - `tests/smoke/sdk-web-smoke.mjs`：严格 CSP 下验证 `@tiny/web-sdk/browser`、静态线程文档和宿主消息契约。
+- `tests/smoke/skyline-view-smoke.mjs`：端到端验证 Skyline `<view>` 核心渲染链路（`@tiny/cli` Worklet/WXSS 编译、`glass-easel` Composed Backend、Rust `tiny-skyline-core` WASM 布局与 Canvas2D 渲染、点击命中与 `setData`、`wx.worklet` + `applyAnimatedStyle` 以及 Skyline ↔ WebView 混合页面导航）。
 - `tests/smoke/tiny-dev-smoke.mjs`：启动 `tiny dev`，验证完整 devtool 单项目模式、源码修改后的重建和会话刷新。
 - `tests/parity/parity-probe.mjs`：逐页启动 WeChat demo 并记录运行状态。
 - `tests/parity/wechat-parity-trace.mjs`：采集 Tiny 侧对拍 trace。

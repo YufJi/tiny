@@ -130,6 +130,19 @@ export type GlassDefinitionHost = {
       options?: unknown,
       callback?: unknown,
     ) => boolean
+    applyAnimatedStyle?: (
+      component: glassEasel.GeneralComponent,
+      selector: string,
+      updater: () => unknown,
+      options?: Record<string, unknown>,
+      callback?: () => void,
+    ) => boolean
+    clearAnimatedStyle?: (
+      component: glassEasel.GeneralComponent,
+      selector: string,
+      properties?: string[],
+      callback?: () => void,
+    ) => boolean
   }
   componentIdFor(
     schema: MiniProgramComponentSchema,
@@ -441,9 +454,39 @@ export class GlassDefinitionRegistry {
       }
       methods.groupSetData = groupSetDataMethod
       if (!('applyAnimatedStyle' in methods)) {
-        // Worklet stub: WeChat installs this on every component when the
-        // worklet runtime is present; Tiny keeps the call shape a no-op.
-        methods.applyAnimatedStyle = () => undefined
+        methods.applyAnimatedStyle = function (
+          this: glassEasel.GeneralComponent,
+          selector: unknown,
+          updater: unknown,
+          options?: unknown,
+          callback?: unknown,
+        ) {
+          return adapter.host.logicAnimationFactory?.applyAnimatedStyle?.(
+            this,
+            String(selector ?? ''),
+            updater as () => unknown,
+            options && typeof options === 'object' ? options as Record<string, unknown> : undefined,
+            typeof callback === 'function' ? callback as () => void : undefined,
+          )
+        }
+      }
+      if (!('clearAnimatedStyle' in methods)) {
+        methods.clearAnimatedStyle = function (
+          this: glassEasel.GeneralComponent,
+          selector: unknown,
+          properties?: unknown,
+          callback?: unknown,
+        ) {
+          const propList = Array.isArray(properties)
+            ? properties.filter((item): item is string => typeof item === 'string')
+            : (typeof properties === 'string' ? [properties] : undefined)
+          return adapter.host.logicAnimationFactory?.clearAnimatedStyle?.(
+            this,
+            String(selector ?? ''),
+            propList,
+            typeof callback === 'function' ? callback as () => void : undefined,
+          )
+        }
       }
       if (this.host.logicIntersectionFactory) {
         methods.createIntersectionObserver = function (

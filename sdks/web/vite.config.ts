@@ -1,5 +1,9 @@
 import { defineConfig, type Plugin } from 'vite'
-import { renderThreadSource, serviceThreadSource } from './src/generated/thread-sources'
+import {
+  renderThreadSource,
+  serviceThreadSource,
+  skylineRenderThreadSource,
+} from './src/generated/thread-sources'
 
 function threadDocument(script: string): string {
   return `<!doctype html>
@@ -20,6 +24,11 @@ function tinyThreads(): Plugin {
       this.emitFile({ type: 'asset', fileName: 'threads/render.js', source: renderThreadSource })
       this.emitFile({
         type: 'asset',
+        fileName: 'threads/skyline-render.js',
+        source: skylineRenderThreadSource,
+      })
+      this.emitFile({
+        type: 'asset',
         fileName: 'threads/service.html',
         source: threadDocument('service.js'),
       })
@@ -27,6 +36,11 @@ function tinyThreads(): Plugin {
         type: 'asset',
         fileName: 'threads/render.html',
         source: threadDocument('render.js'),
+      })
+      this.emitFile({
+        type: 'asset',
+        fileName: 'threads/skyline-render.html',
+        source: threadDocument('skyline-render.js'),
       })
     },
   }

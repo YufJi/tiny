@@ -13,6 +13,7 @@ import { MiniProgramPageRegistry } from './page/registry'
 import type { MiniProgramPageInstance } from './page/instance'
 import { installMiniProgramGlobals } from './api/globals'
 import { ServiceRenderBridge, type TreeProtocolOptions } from './render-bridge/bridge'
+import type { PageBackendSelector } from './logic-tree/glass/adapter'
 import { ServicePageStack } from './page/stack'
 import { createServiceRouter } from './page/router'
 import { ServiceTabBar } from './app/tab-bar'
@@ -78,6 +79,8 @@ export type ServiceThreadOptions = {
    * structural-hints behaviour (rollback/benchmark switches).
    */
   treeProtocol?: TreeProtocolOptions
+  /** Optional per-page glass-easel backend factory (WebView Shadow vs Skyline Composed). */
+  selectBackend?: PageBackendSelector
 }
 
 export type ServiceThreadRuntime = {
@@ -189,6 +192,7 @@ export function bootServiceThread(options: ServiceThreadOptions): ServiceThreadR
     },
     ...(options.onLogicTreeCreated ? { onLogicTreeCreated: options.onLogicTreeCreated } : {}),
     ...(options.treeProtocol ? { treeProtocol: options.treeProtocol } : {}),
+    ...(options.selectBackend ? { selectBackend: options.selectBackend } : {}),
     onError: (message) => registry.reportError(message),
   })
   const pages = new ServicePageStack({

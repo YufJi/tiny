@@ -1,0 +1,22 @@
+{
+  "name": "@tiny/skyline-wasm",
+  "version": "0.1.0",
+  "private": true,
+  "description": "WebAssembly bindings for the shared Tiny Skyline rendering core",
+  "main": "./pkg/tiny_skyline_wasm.js",
+  "types": "./pkg/tiny_skyline_wasm.d.ts",
+  "exports": {
+    ".": {
+      "types": "./pkg/tiny_skyline_wasm.d.ts",
+      "import": "./pkg/tiny_skyline_wasm.js",
+      "default": "./pkg/tiny_skyline_wasm.js"
+    }
+  },
+  "scripts": {
+    "build": "wasm-pack build . --release --target web --out-dir pkg --no-opt",
+    "dev": "wasm-pack build . --dev --target web --out-dir pkg --no-opt"
+  },
+  "devDependencies": {
+    "wasm-pack": "0.15.2"
+  }
+}

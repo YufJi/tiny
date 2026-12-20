@@ -1,0 +1,13 @@
+.card {
+  width: 260rpx;
+  padding: 16rpx 20rpx;
+  background-color: #1677ff;
+  border-radius: 16rpx;
+  color: #ffffff;
+}
+
+.badge-text {
+  font-size: 24rpx;
+  font-weight: 700;
+  color: #ffffff;
+}

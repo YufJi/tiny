@@ -9,7 +9,10 @@
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "@tiny/skyline-wasm": ["../../native/skyline-wasm/pkg/tiny_skyline_wasm.d.ts"]
+    }
   },
   "include": [
     "./src/**/*",

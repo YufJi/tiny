@@ -21,6 +21,35 @@ export {
   bootRenderEntry,
   type RenderEntryOptions,
 } from './render-entry'
+export {
+  bootSkylineRenderEntry,
+  type SkylineRenderEntryOptions,
+} from './skyline-entry'
+export {
+  createSkylineCanvasRenderer,
+  type SkylineCanvasRendererOptions,
+} from './skyline/renderer'
+export {
+  createCanvasTextMeasurer,
+  paintSkylineDisplayList,
+  wrapTextLines,
+} from './skyline/canvas-painter'
+export type {
+  SkylineBorderSide,
+  SkylineDisplayList,
+  SkylineGradientStop,
+  SkylineHitTestResult,
+  SkylineHoverConfig,
+  SkylineInspectNode,
+  SkylineNodeRect,
+  SkylinePaintBorders,
+  SkylinePaintCommand,
+  SkylinePaintFill,
+  SkylineRgba,
+  SkylineTextMeasureRequest,
+  WasmSkylinePageFactory,
+  WasmSkylinePageLike,
+} from './skyline/types'
 export { installPageLifecycleBridge } from './page-lifecycle'
 export {
   createMediaHandlers,

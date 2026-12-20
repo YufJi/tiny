@@ -1,0 +1,34 @@
+<view class="page-wrap">
+  <view id="hero" class="hero">
+    <view class="hero-title">Tiny Skyline Engine</view>
+    <view class="hero-sub">Rust float-pigment + glass-easel Composed ({{renderer}})</view>
+  </view>
+
+  <view class="row">
+    <view id="page-card" class="card" data-kind="page-card">
+      <view class="card-label">Page .card</view>
+      <view id="count-label" class="card-value">Count: {{count}}</view>
+    </view>
+    <sky-badge title="Isolated .card">
+      <view class="slot-note">Slot OK</view>
+    </sky-badge>
+  </view>
+
+  <view class="row">
+    <view id="tap-btn" class="btn btn-primary" hover-class="btn-hover" hover-start-time="0" hover-stay-time="120" data-action="inc" bindtap="onIncrement">
+      Tap +1
+    </view>
+    <view id="anim-btn" class="btn btn-accent" hover-class="btn-hover" bindtap="onAnimate">
+      Animate
+    </view>
+    <view id="nav-webview" class="btn btn-outline" bindtap="onOpenWebview">
+      To WebView
+    </view>
+  </view>
+
+  <view class="stage">
+    <view id="anim-box" class="anim-box">Worklet Box</view>
+  </view>
+
+  <view id="rect-info" class="meta">Rect: {{rectSummary}}</view>
+</view>
