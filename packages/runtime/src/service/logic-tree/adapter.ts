@@ -27,6 +27,7 @@ import type { NormalizedComponentDefinition } from '../../component/definition/t
 import { wxsPageScopeKey, type WxsRuntime } from '@tiny/wxs-runtime'
 import {
   GlassEaselRuntimeAdapter,
+  type BuiltinComponentProvider,
   type LogicFrameworkContext,
   type PageBackendSelector,
   type PageRendererKind,
@@ -139,6 +140,8 @@ export type LogicTreeAdapterOptions = {
   nodeOperationLedger?: NodeOperationLedger
   /** Per-page glass-easel backend factory (WebView Shadow vs Skyline Composed). */
   selectBackend?: PageBackendSelector
+  /** Optional host/glue-supplied built-in component provider (keeps kernel pure). */
+  builtinComponents?: BuiltinComponentProvider
 }
 
 /**
@@ -180,6 +183,7 @@ export class LogicTreeAdapter {
   private readonly wxsThreadScope: boolean
   private readonly nodeOperationLedger?: NodeOperationLedger
   private readonly onDataChange?: (pageId: string) => void
+  private readonly builtinComponents?: BuiltinComponentProvider
   private readonly intersectionObservers = new Map<string, {
     callbacks: Map<string, (entry: Record<string, unknown>) => void>
     selectorByViewId: Map<string, string>
@@ -190,6 +194,7 @@ export class LogicTreeAdapter {
   constructor(options: LogicTreeAdapterOptions) {
     this.nodeOperationLedger = options.nodeOperationLedger
     this.onDataChange = options.onDataChange
+    this.builtinComponents = options.builtinComponents
     const recordNodeOp = options.nodeOperations || options.nodeOperationLedger
       ? (operation: NodeOperation) => {
           this.nodeOperationLedger?.record(operation)
@@ -202,6 +207,9 @@ export class LogicTreeAdapter {
     this.composedBackend = new ComposedLogicBackendContext({
       ...(recordNodeOp ? { nodeOperations: recordNodeOp } : {}),
       ...(options.resolveAssetUrl ? { resolveAssetUrl: options.resolveAssetUrl } : {}),
+      ...(options.builtinComponents?.transformAttribute
+        ? { transformAttribute: options.builtinComponents.transformAttribute }
+        : {}),
     })
     this.componentDefinitions = options.componentDefinitions
     this.manifest = options.manifest
@@ -240,6 +248,7 @@ export class LogicTreeAdapter {
     this.afterRender = options.afterRender
     this.glass = new GlassEaselRuntimeAdapter({
       backend: this.backend as unknown as glassEasel.GeneralBackendContext,
+      ...(options.builtinComponents ? { builtinComponents: options.builtinComponents } : {}),
       selectBackend: (context) => {
         const custom = options.selectBackend?.(context)
         if (custom) return custom
@@ -480,11 +489,13 @@ export class LogicTreeAdapter {
   skylineStyles(pageId: string): SkylineStyleSheetPayload[] {
     const pagePath = this.pageTrees.get(pageId)?.path
     if (!pagePath) return []
+    const defaultSheets = this.builtinComponents?.defaultStyles?.({ renderer: 'skyline' }) ?? []
     return this.glass.skylineStylesForPage(
       this.manifest,
       pagePath,
       this.loadStyle,
       this.componentSchemas,
+      defaultSheets,
     )
   }
 
@@ -1280,26 +1291,18 @@ export class LogicTreeAdapter {
         ...(extraFields ? { extraFields } : {}),
         handleListenerReturn,
       })
-      // Skyline `*-gesture-handler` supports `on-gesture-event="fn"` and `worklet:ongesture="fn"`
-      // in addition to standard `bind:ongesture="fn"`.
-      if (payload.name === 'ongesture' && (node as unknown) instanceof ComposedLogicBackendElement) {
+      if (
+        this.builtinComponents?.onViewEvent
+        && (node as unknown) instanceof ComposedLogicBackendElement
+      ) {
         const composedNode = node as unknown as ComposedLogicBackendElement
-        const handlerName = composedNode.attributes.get('worklet:ongesture')
-          ?? composedNode.attributes.get('worklet:on-gesture-event')
-          ?? composedNode.attributes.get('on-gesture-event')
-          ?? composedNode.attributes.get('onGestureEvent')
-        if (typeof handlerName === 'string' && handlerName.length > 0) {
-          const ownerHost = (element as unknown as {
-            ownerShadowRoot?: { getHostNode?: () => glassEasel.GeneralComponent | null }
-          }).ownerShadowRoot?.getHostNode?.()
-          const caller = (ownerHost as unknown as {
-            getMethodCaller?: () => Record<string, unknown>
-          } | undefined)?.getMethodCaller?.()
-          const fn = caller?.[handlerName]
-          if (typeof fn === 'function') {
-            ;(fn as (evt: unknown) => void).call(caller, detail)
-          }
-        }
+        this.builtinComponents.onViewEvent({
+          name: payload.name,
+          tagName: composedNode.tagName,
+          attributes: composedNode.attributes,
+          element,
+          detail,
+        })
       }
       onListenerReturn?.(listenerReturn)
     } finally {

@@ -23,6 +23,36 @@ import {
   type RuntimeDiagnostic,
 } from '../../../shared/diagnostics'
 import { resolveComponentReference } from '../../../shared/path'
+import type { SkylineStyleSheetPayload } from '../../../tree-protocol/protocol'
+import type { AttributeTransformHook } from '../composed-backend'
+
+/**
+ * Host/glue-supplied built-in component & UA stylesheet provider for a renderer.
+ *
+ * Keeps `@tiny/runtime` free of concrete UI component implementations: hosts
+ * compose and pass their renderer-specific built-in components into
+ * `bootServiceThread({ builtinComponents })`.
+ */
+export type BuiltinComponentProvider = {
+  /** Bind built-in component definitions into `using` for a page or component. */
+  attach(
+    componentSpace: glassEasel.ComponentSpace,
+    using: Record<string, string | glassEasel.GeneralComponentDefinition>,
+    context: { renderer: 'webview' | 'skyline' },
+  ): void
+  /** Optional default UA stylesheets prepended ahead of user `app.wxss`. */
+  defaultStyles?(context: { renderer: 'webview' | 'skyline' }): SkylineStyleSheetPayload[]
+  /** Optional attribute transform hook for composed backend nodes (e.g. resolving asset paths). */
+  transformAttribute?: AttributeTransformHook
+  /** Optional renderer-specific event post-hook on composed backend elements. */
+  onViewEvent?(context: {
+    name: string
+    tagName: string
+    attributes: Map<string, unknown>
+    element: glassEasel.Element
+    detail: unknown
+  }): void
+}
 import type { TemplateRegistry } from '../../../shared/template'
 import type { GlassStyleRegistry } from './styles'
 
@@ -97,57 +127,13 @@ const PAGE_LIFECYCLE_KEYS = new Set([
   'onSaveExitState',
 ])
 
-const SKYLINE_GESTURE_TAGS = [
-  'tap-gesture-handler',
-  'double-tap-gesture-handler',
-  'long-press-gesture-handler',
-  'pan-gesture-handler',
-  'horizontal-drag-gesture-handler',
-  'vertical-drag-gesture-handler',
-  'scale-gesture-handler',
-  'force-press-gesture-handler',
-] as const
-
-const SKYLINE_GESTURE_PROPS = [
-  'tag',
-  'nativeView',
-  'simultaneousHandlers',
-  'waitFor',
-  'onGestureEvent',
-  'shouldAcceptGesture',
-  'shouldResponseOnMove',
-  'maxDuration',
-  'minDistance',
-  'pointers',
-  'maxDelay',
-  'maxDelta',
-  'force',
-] as const
-
-function camelToKebab(name: string): string {
-  return name.replace(/[A-Z]/g, (ch) => `-${ch.toLowerCase()}`)
-}
-
-function createSlotOnlyTemplate() {
-  const factory = (_R: unknown, _C: unknown, _D: unknown, _U: unknown, A: unknown) => ({
-    C: (_c: unknown, _t: unknown, _e: unknown, _b: unknown, _f: unknown, S: (name: string) => void) => {
-      S('')
-    },
-    B: A ?? {},
-  })
-  const groupFn = Object.assign(() => factory, { _: { '': factory } })
-  return {
-    groupList: { __skyline_slot__: groupFn },
-    content: () => factory,
-  }
-}
-
 export type GlassDefinitionHost = {
   componentSpace: glassEasel.ComponentSpace
   templates: TemplateRegistry
   manifest: Manifest
   styles: GlassStyleRegistry
   componentSchemas: Map<string, MiniProgramComponentSchema>
+  builtinComponents?: BuiltinComponentProvider
   pageComponentOptions: Map<string, PageComponentOptions>
   isComponentPage?: (path: string) => boolean
   logicPageOptions?: ReadonlyMap<string, {
@@ -300,15 +286,22 @@ export class GlassDefinitionRegistry {
       this.host.isComponentPage,
     )
     const childStyleScope = pageIsolation === 'isolated' ? undefined : pageScope
-    const using = this.resolveComponentUsing(page.path, page.configuration, childStyleScope)
     const effective = (page.configuration?.effective ?? {}) as Record<string, unknown>
     const appConfig = this.host.manifest.app?.configuration?.effective as
       | Record<string, unknown>
       | undefined
     const isSkyline = effective.renderer === 'skyline'
       || (effective.renderer !== 'webview' && appConfig?.renderer === 'skyline')
+    const using = this.resolveComponentUsing(
+      page.path,
+      page.configuration,
+      childStyleScope,
+      isSkyline,
+    )
     if (isSkyline) {
-      this.attachSkylineGestureComponents(using)
+      this.host.builtinComponents?.attach(this.host.componentSpace, using, { renderer: 'skyline' })
+    } else {
+      this.host.builtinComponents?.attach(this.host.componentSpace, using, { renderer: 'webview' })
     }
     const pagePlaceholders = readComponentPlaceholders(effective)
     for (const tag of Object.values(pagePlaceholders)) {
@@ -373,14 +366,15 @@ export class GlassDefinitionRegistry {
   registerComponentDefinition(
     schema: MiniProgramComponentSchema,
     pageScope?: number,
+    isSkyline = false,
   ): glassEasel.GeneralComponentDefinition {
     const styleScopeId = this.host.styles.scopeForStyle(schema.path)
-    const cacheKey = `${schema.path}@${pageScope ?? 'base'}@${styleScopeId ?? 'none'}`
+    const cacheKey = `${schema.path}@${pageScope ?? 'base'}@${styleScopeId ?? 'none'}@${isSkyline ? 'sky' : 'web'}`
     const existing = this.componentDefinitions.get(cacheKey)
     if (existing) return existing
 
     this.registeringComponents.add(schema.path)
-    const using = Object.fromEntries(
+    const using: Record<string, string | glassEasel.GeneralComponentDefinition> = Object.fromEntries(
       Object.entries(schema.using).map(([tag, reference]) => {
         const path = resolveComponentReference(schema.path, reference)
         const dependency = this.host.componentSchemas.get(path)
@@ -391,9 +385,14 @@ export class GlassDefinitionRegistry {
         // Taro emits mutually recursive component metadata; break the cycle by
         // referencing the path while the definition is still being built.
         if (this.registeringComponents.has(path)) return [tag, path]
-        return [tag, this.registerComponentDefinition(dependency, pageScope)]
+        return [tag, this.registerComponentDefinition(dependency, pageScope, isSkyline)]
       }),
     )
+    if (isSkyline) {
+      this.host.builtinComponents?.attach(this.host.componentSpace, using, { renderer: 'skyline' })
+    } else {
+      this.host.builtinComponents?.attach(this.host.componentSpace, using, { renderer: 'webview' })
+    }
     // Glass-easel owns the async-component lifecycle: a placeholder definition
     // is rendered until `defineComponent(path)` happens, then the placeholder
     // is replaced automatically. Built-in placeholder tags become native nodes.
@@ -818,6 +817,7 @@ export class GlassDefinitionRegistry {
     path: string,
     config?: Record<string, any>,
     pageScope?: number,
+    isSkyline = false,
   ): Record<string, glassEasel.GeneralComponentDefinition | string> {
     const effective = config?.effective ?? {}
     const usingComponents = effective.usingComponents
@@ -839,7 +839,7 @@ export class GlassDefinitionRegistry {
           ))
         }
         return [tag, definition
-          ? this.registerComponentDefinition(definition, pageScope)
+          ? this.registerComponentDefinition(definition, pageScope, isSkyline)
           : `/${componentPath}`]
       }),
     )
@@ -932,48 +932,5 @@ export class GlassDefinitionRegistry {
       }
     }
     return methods
-  }
-
-  private attachSkylineGestureComponents(
-    using: Record<string, string | glassEasel.GeneralComponentDefinition>,
-  ): void {
-    for (const tag of SKYLINE_GESTURE_TAGS) {
-      if (using[tag]) continue
-      const cacheKey = `__skyline_builtin__:${tag}`
-      let definition = this.componentDefinitions.get(cacheKey)
-      if (!definition) {
-        const slotTemplate = createSlotOnlyTemplate()
-        let builder: any = this.host.componentSpace
-          .defineWithMethodCaller(cacheKey)
-          .template(slotTemplate as never)
-          .options({ multipleSlots: false, writeIdToDOM: true })
-        for (const prop of SKYLINE_GESTURE_PROPS) {
-          const attrName = camelToKebab(prop)
-          builder = builder.property(prop, {
-            type: null,
-            observer(this: glassEasel.GeneralComponent, nextValue: unknown) {
-              const backend = this.getBackendElement?.() as {
-                setAttribute?: (name: string, val: unknown) => void
-              } | null
-              backend?.setAttribute?.(attrName, nextValue)
-            },
-          })
-        }
-        builder = builder.lifetime('workletChange', function (
-          this: glassEasel.GeneralComponent,
-          name: string,
-          value: unknown,
-        ) {
-          const backend = this.getBackendElement?.() as {
-            setAttribute?: (attr: string, val: unknown) => void
-          } | null
-          backend?.setAttribute?.(`worklet:${name}`, value)
-        })
-        const registered = builder.registerComponent() as glassEasel.GeneralComponentDefinition
-        definition = registered
-        this.componentDefinitions.set(cacheKey, registered)
-      }
-      if (definition) using[tag] = definition
-    }
   }
 }

@@ -35,6 +35,7 @@
     "api:coverage": "pnpm --filter @tiny/api build && node scripts/checks/api-coverage.mjs",
     "sdk:web:check": "node scripts/tests/smoke/sdk-web-smoke.mjs",
     "skyline:check": "node scripts/tests/smoke/skyline-view-smoke.mjs",
+    "skyline:real-apps": "node scripts/tests/smoke/skyline-real-apps-smoke.mjs",
     "tiny:dev:check": "node scripts/tests/smoke/tiny-dev-smoke.mjs",
     "host-core:test": "cargo test --manifest-path native/Cargo.toml --workspace",
     "host-core:wasm": "cargo build --manifest-path native/host-core-wasm/Cargo.toml --target wasm32-unknown-unknown",

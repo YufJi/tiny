@@ -417,6 +417,10 @@ private final class SkylineCanvasView: UIView {
         drawRichTextCommand(cmd)
       case "drawImage":
         drawImageCommand(ctx, cmd)
+      case "drawInput":
+        drawInputCommand(ctx, cmd)
+      case "drawNativeSlot":
+        drawNativeSlotCommand(ctx, cmd)
       default:
         break
       }
@@ -662,6 +666,81 @@ private final class SkylineCanvasView: UIView {
     ctx.restoreGState()
   }
 
+  private func drawInputCommand(_ ctx: CGContext, _ cmd: [String: Any]) {
+    if (cmd["focused"] as? Bool) == true { return }
+    let rawValue = cmd["value"] as? String ?? ""
+    let placeholder = cmd["placeholder"] as? String ?? ""
+    let password = (cmd["password"] as? Bool) ?? false
+    let multiline = (cmd["multiline"] as? Bool) ?? false
+    let displayText: String
+    let isValue: Bool
+    if !rawValue.isEmpty {
+      displayText = password ? String(repeating: "•", count: rawValue.count) : rawValue
+      isValue = true
+    } else {
+      displayText = placeholder
+      isValue = false
+    }
+    guard !displayText.isEmpty else { return }
+    let box = CGRect(
+      x: skylineCGFloat(cmd["x"]),
+      y: skylineCGFloat(cmd["y"]),
+      width: skylineCGFloat(cmd["width"]),
+      height: skylineCGFloat(cmd["height"])
+    )
+    let fontSize = max(10, skylineCGFloat(cmd["fontSize"], default: 15))
+    let font = skylineFont(size: fontSize, weight: cmd["fontWeight"] as? String ?? "400", style: "normal")
+    let color = isValue ? skylineColor(cmd["color"] as? [Any]) : skylineColor(cmd["placeholderColor"] as? [Any])
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.alignment = nsTextAlignment(cmd["textAlign"] as? String)
+    paragraph.lineBreakMode = multiline ? .byWordWrapping : .byClipping
+    let padX: CGFloat = 6
+    let padY: CGFloat = multiline ? 6 : max(0, (box.height - font.lineHeight) * 0.5)
+    let textRect = CGRect(
+      x: box.minX + padX,
+      y: box.minY + padY,
+      width: max(1, box.width - padX * 2),
+      height: max(font.lineHeight, box.height - padY)
+    )
+    ctx.saveGState()
+    ctx.clip(to: box)
+    NSAttributedString(
+      string: displayText,
+      attributes: [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
+    ).draw(with: textRect, options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+    ctx.restoreGState()
+  }
+
+  private func drawNativeSlotCommand(_ ctx: CGContext, _ cmd: [String: Any]) {
+    let box = CGRect(
+      x: skylineCGFloat(cmd["x"]),
+      y: skylineCGFloat(cmd["y"]),
+      width: skylineCGFloat(cmd["width"]),
+      height: skylineCGFloat(cmd["height"])
+    )
+    guard box.width > 0, box.height > 0 else { return }
+    let path = makeRoundedRectPath(rect: box, radii: skylineRadii(cmd["radii"]))
+    ctx.saveGState()
+    ctx.addPath(path)
+    ctx.setFillColor(UIColor(red: 0.95, green: 0.95, blue: 0.96, alpha: 1).cgColor)
+    ctx.fillPath()
+    ctx.addPath(path)
+    ctx.setStrokeColor(UIColor(red: 0.82, green: 0.84, blue: 0.87, alpha: 1).cgColor)
+    ctx.setLineWidth(1)
+    ctx.strokePath()
+    let label = "<\(cmd["tag"] as? String ?? "native")>"
+    let attr = NSAttributedString(
+      string: label,
+      attributes: [
+        .font: UIFont.systemFont(ofSize: 12),
+        .foregroundColor: UIColor(red: 0.39, green: 0.42, blue: 0.45, alpha: 1),
+      ]
+    )
+    let sz = attr.size()
+    attr.draw(at: CGPoint(x: box.midX - sz.width * 0.5, y: box.midY - sz.height * 0.5))
+    ctx.restoreGState()
+  }
+
   private func nsTextAlignment(_ raw: String?) -> NSTextAlignment {
     switch raw {
     case "center": return .center
@@ -679,7 +758,7 @@ private final class SkylineCanvasView: UIView {
 /// and **zero render-thread JS VM**, speaking Tiny's Bridge v1 JSON protocol directly with
 /// `HostCoreSession`.
 @MainActor
-final class SkylineRenderSurface: TinyRenderSurface {
+final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelegate, UITextViewDelegate {
   let pageId: String
   let appId: String
   let appRoot: URL
@@ -697,6 +776,9 @@ final class SkylineRenderSurface: TinyRenderSurface {
   private var messageCounter = 0
   private var pagePath = ""
   private var destroyed = false
+  private var activeInputNodeId: String?
+  private weak var activeTextField: UITextField?
+  private weak var activeTextView: UITextView?
 
   // Touch / hover / gesture / scroll state.
   private var activeHoverIds = Set<String>()
@@ -725,6 +807,7 @@ final class SkylineRenderSurface: TinyRenderSurface {
     let vpJson = "{\"width\":\(Float(initBounds.width)),\"height\":\(Float(initBounds.height)),\"pixelRatio\":\(scale),\"baseFontSize\":16}"
     self.skylinePage = try RustSkylinePage(viewportJson: vpJson, flagsJson: "{}")
     try self.skylinePage.setTextMeasurer(measurer: measurer)
+    super.init()
 
     view.backgroundColor = .white
     view.clipsToBounds = true
@@ -808,6 +891,7 @@ final class SkylineRenderSurface: TinyRenderSurface {
   func destroy() {
     guard !destroyed else { return }
     destroyed = true
+    dismissNativeInput(emitBlur: false)
     for timer in hoverTimers.values { timer.invalidate() }
     hoverTimers.removeAll()
     activeTouch?.longpressTimer?.invalidate()
@@ -1105,8 +1189,119 @@ final class SkylineRenderSurface: TinyRenderSurface {
         emitGestureEvent(nodeId: gid, state: 2, point: point, start: state.start, delta: .zero, velocity: .zero, tag: tag)
         emitGestureEvent(nodeId: gid, state: 3, point: point, start: state.start, delta: .zero, velocity: .zero, tag: tag)
       }
+      let tag = releaseHit["tag"] as? String ?? ""
+      if tag == "input" || tag == "textarea" {
+        presentNativeInput(hit: releaseHit)
+      } else if activeInputNodeId != nil {
+        dismissNativeInput(emitBlur: true)
+      }
       emitPointerEvent(name: "tap", hit: releaseHit, point: point, touchId: touchId)
     }
+  }
+
+  // MARK: - Native UIKit Input Overlay (UITextField / UITextView, Zero WKWebView)
+
+  private func presentNativeInput(hit: [String: Any]) {
+    guard
+      let nodeId = hit["targetId"] as? String,
+      let commands = canvasView.displayList?["commands"] as? [[String: Any]],
+      let cmd = commands.first(where: { ($0["op"] as? String) == "drawInput" && ($0["nodeId"] as? String) == nodeId }),
+      (cmd["disabled"] as? Bool) != true
+    else { return }
+    if activeInputNodeId == nodeId {
+      activeTextField?.becomeFirstResponder()
+      activeTextView?.becomeFirstResponder()
+      return
+    }
+    dismissNativeInput(emitBlur: true)
+    let rect = hit["rect"] as? [String: Any] ?? [:]
+    let frame = CGRect(
+      x: skylineCGFloat(rect["left"]),
+      y: skylineCGFloat(rect["top"]),
+      width: max(20, skylineCGFloat(rect["width"])),
+      height: max(24, skylineCGFloat(rect["height"]))
+    )
+    let fontSize = max(10, skylineCGFloat(cmd["fontSize"], default: 15))
+    let font = skylineFont(size: fontSize, weight: cmd["fontWeight"] as? String ?? "400", style: "normal")
+    let color = skylineColor(cmd["color"] as? [Any])
+    let value = cmd["value"] as? String ?? ""
+    let placeholder = cmd["placeholder"] as? String ?? ""
+    let multiline = (cmd["multiline"] as? Bool) ?? false
+
+    activeInputNodeId = nodeId
+    try? skylinePage.setInputFocused(id: nodeId)
+    layoutAndPaint()
+
+    if multiline {
+      let tv = UITextView(frame: frame)
+      tv.text = value
+      tv.font = font
+      tv.textColor = color
+      tv.backgroundColor = .clear
+      tv.textContainerInset = UIEdgeInsets(top: 6, left: 2, bottom: 6, right: 2)
+      tv.delegate = self
+      canvasView.addSubview(tv)
+      activeTextView = tv
+      tv.becomeFirstResponder()
+    } else {
+      let tf = UITextField(frame: frame.insetBy(dx: 6, dy: 0))
+      tf.text = value
+      tf.placeholder = placeholder
+      tf.font = font
+      tf.textColor = color
+      tf.backgroundColor = .clear
+      tf.borderStyle = .none
+      tf.isSecureTextEntry = (cmd["password"] as? Bool) == true
+      let inputType = cmd["inputType"] as? String ?? "text"
+      if inputType == "number" { tf.keyboardType = .numberPad }
+      else if inputType == "digit" { tf.keyboardType = .decimalPad }
+      tf.delegate = self
+      tf.addTarget(self, action: #selector(handleTextFieldEditingChanged(_:)), for: .editingChanged)
+      canvasView.addSubview(tf)
+      activeTextField = tf
+      tf.becomeFirstResponder()
+    }
+    emitTreeEvent(name: "focus", nodeId: nodeId, detail: ["value": value, "height": 0])
+  }
+
+  private func dismissNativeInput(emitBlur: Bool) {
+    guard let nodeId = activeInputNodeId else { return }
+    let finalValue = activeTextField?.text ?? activeTextView?.text ?? ""
+    activeInputNodeId = nil
+    activeTextField?.resignFirstResponder()
+    activeTextField?.removeFromSuperview()
+    activeTextField = nil
+    activeTextView?.resignFirstResponder()
+    activeTextView?.removeFromSuperview()
+    activeTextView = nil
+    try? skylinePage.setInputFocused(id: nil)
+    _ = try? skylinePage.setInputValue(id: nodeId, value: finalValue)
+    if emitBlur {
+      emitTreeEvent(name: "blur", nodeId: nodeId, detail: ["value": finalValue])
+    }
+    layoutAndPaint()
+  }
+
+  @objc private func handleTextFieldEditingChanged(_ sender: UITextField) {
+    guard let nodeId = activeInputNodeId else { return }
+    let next = sender.text ?? ""
+    _ = try? skylinePage.setInputValue(id: nodeId, value: next)
+    emitTreeEvent(name: "input", nodeId: nodeId, detail: ["value": next, "cursor": next.count, "keyCode": 0])
+  }
+
+  func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+    if let nodeId = activeInputNodeId {
+      emitTreeEvent(name: "confirm", nodeId: nodeId, detail: ["value": textField.text ?? ""])
+    }
+    dismissNativeInput(emitBlur: true)
+    return true
+  }
+
+  func textViewDidChange(_ textView: UITextView) {
+    guard let nodeId = activeInputNodeId else { return }
+    let next = textView.text ?? ""
+    _ = try? skylinePage.setInputValue(id: nodeId, value: next)
+    emitTreeEvent(name: "input", nodeId: nodeId, detail: ["value": next, "cursor": next.count, "keyCode": 0])
   }
 
   private func handleTouchCancelled(point: CGPoint, touchId: Int) {

@@ -10,6 +10,7 @@ import {
 } from '@tiny/runtime'
 import { createBrowserCanvasAdapter, installBrowserCanvasCompat } from './canvas-bridge'
 import { listenForRuntimePort } from './runtime-port'
+import { createSkylineBuiltinComponentProvider } from './skyline/components/provider'
 import { answerSyncFrame } from './sync-frame'
 
 export type ServiceEntryOptions = {
@@ -125,6 +126,7 @@ export function bootServiceEntry(options: ServiceEntryOptions): void {
       manifest: options.manifest,
       initialPath: options.initialPath,
       launchOptions,
+      builtinComponents: createSkylineBuiltinComponentProvider(),
       appVisible: typeof document === 'undefined'
         ? true
         : document.visibilityState !== 'hidden',

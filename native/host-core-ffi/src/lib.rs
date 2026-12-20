@@ -342,6 +342,14 @@ impl RustSkylinePage {
         self.with_page(|page| page.find_scrollable_at(x, y, allow_x, allow_y))
     }
 
+    pub fn set_input_focused(&self, id: Option<String>) -> Result<(), HostCoreError> {
+        self.with_page(|page| page.set_input_focused(id.as_deref()))
+    }
+
+    pub fn set_input_value(&self, id: String, value: String) -> Result<bool, HostCoreError> {
+        self.with_page(|page| page.set_input_value(&id, &value))
+    }
+
     pub fn layout_and_paint(&self) -> Result<String, HostCoreError> {
         let display_list = self.with_page(|page| page.layout_and_paint())?;
         serde_json::to_string(&display_list)

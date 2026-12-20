@@ -11,7 +11,10 @@ pub mod ops;
 pub mod style;
 pub mod tree;
 
-pub use display_list::{compute_image_rects, DisplayList, Matrix2D, PaintCommand, RichTextRun};
+pub use display_list::{
+    compute_image_rects, DisplayList, InputPaintInfo, Matrix2D, NativeSlotInfo, PaintCommand,
+    RichTextRun,
+};
 pub use ops::{
     GestureTarget, HitTestResult, InspectSkylineNode, NodeRect, ScrollChangeEvent,
     SkylineFeatureFlags, SkylineOp, SkylineViewport, StyleSheetInput, TextMeasureRequest,
@@ -379,5 +382,96 @@ mod tests {
         assert_eq!(hit.gestures[1].kind, "pan");
         assert_eq!(hit.gestures[1].tag, "outer-pan");
         assert_eq!(hit.gestures[1].simultaneous_handlers, vec!["inner-tap"]);
+    }
+
+    #[test]
+    fn input_emits_draw_input_and_updates_value_and_focus() {
+        let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+        page.apply_ops(&[
+            SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+            SkylineOp::SetRoot { id: "root".into() },
+            SkylineOp::CreateElement { id: "inp".into(), tag: "input".into(), styling_name: Some("input".into()) },
+            SkylineOp::SetAttribute { id: "inp".into(), name: "placeholder".into(), value: json!("Type here") },
+            SkylineOp::SetStyle { id: "inp".into(), value: "width: 240px; height: 40px;".into() },
+            SkylineOp::AppendChild { parent: "root".into(), child: "inp".into() },
+        ]);
+
+        page.set_input_focused(Some("inp"));
+        assert!(page.set_input_value("inp", "Hello Tiny"));
+        let dl = page.layout_and_paint();
+        let cmd = dl.commands.iter().find_map(|c| match c {
+            PaintCommand::DrawInput { value, placeholder, focused, .. } => {
+                Some((value.clone(), placeholder.clone(), *focused))
+            }
+            _ => None,
+        });
+        assert_eq!(cmd, Some(("Hello Tiny".into(), "Type here".into(), true)));
+    }
+
+    #[test]
+    fn grid_view_masonry_and_sticky_header_pin_on_scroll() {
+        let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+        page.apply_ops(&[
+            SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+            SkylineOp::SetRoot { id: "root".into() },
+            SkylineOp::CreateElement { id: "sv".into(), tag: "scroll-view".into(), styling_name: Some("scroll-view".into()) },
+            SkylineOp::SetAttribute { id: "sv".into(), name: "scroll-y".into(), value: json!(true) },
+            SkylineOp::SetStyle { id: "sv".into(), value: "width: 300px; height: 150px;".into() },
+            SkylineOp::CreateElement { id: "sec".into(), tag: "sticky-section".into(), styling_name: Some("sticky-section".into()) },
+            SkylineOp::SetStyle { id: "sec".into(), value: "width: 300px; flex-shrink: 0;".into() },
+            SkylineOp::CreateElement { id: "hdr".into(), tag: "sticky-header".into(), styling_name: Some("sticky-header".into()) },
+            SkylineOp::SetStyle { id: "hdr".into(), value: "width: 300px; height: 30px; flex-shrink: 0;".into() },
+            SkylineOp::CreateElement { id: "gv".into(), tag: "grid-view".into(), styling_name: Some("grid-view".into()) },
+            SkylineOp::SetAttribute { id: "gv".into(), name: "type".into(), value: json!("masonry") },
+            SkylineOp::SetAttribute { id: "gv".into(), name: "cross-axis-count".into(), value: json!(2) },
+            SkylineOp::SetAttribute { id: "gv".into(), name: "cross-axis-gap".into(), value: json!(10) },
+            SkylineOp::SetAttribute { id: "gv".into(), name: "main-axis-gap".into(), value: json!(10) },
+            SkylineOp::SetStyle { id: "gv".into(), value: "width: 300px; flex-shrink: 0;".into() },
+            SkylineOp::CreateElement { id: "g1".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::SetStyle { id: "g1".into(), value: "height: 100px;".into() },
+            SkylineOp::CreateElement { id: "g2".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::SetStyle { id: "g2".into(), value: "height: 60px;".into() },
+            SkylineOp::CreateElement { id: "g3".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::SetStyle { id: "g3".into(), value: "height: 140px;".into() },
+            SkylineOp::AppendChild { parent: "gv".into(), child: "g1".into() },
+            SkylineOp::AppendChild { parent: "gv".into(), child: "g2".into() },
+            SkylineOp::AppendChild { parent: "gv".into(), child: "g3".into() },
+            SkylineOp::AppendChild { parent: "sec".into(), child: "hdr".into() },
+            SkylineOp::AppendChild { parent: "sec".into(), child: "gv".into() },
+            SkylineOp::AppendChild { parent: "sv".into(), child: "sec".into() },
+            SkylineOp::AppendChild { parent: "root".into(), child: "sv".into() },
+        ]);
+
+        let _ = page.layout_and_paint();
+        // Masonry puts g3 under the shorter column (g2 at col 1, x = 155, y = 30 + 60 + 10 = 100)!
+        let r = page.measure(&["g2".into(), "g3".into(), "hdr".into()]);
+        assert!((r["g3"].left - r["g2"].left).abs() < 1.0, "g3 left={} g2 left={}", r["g3"].left, r["g2"].left);
+        assert!((r["g3"].top - 100.0).abs() < 1.0, "g3 top={}", r["g3"].top);
+
+        // Scroll down 50px -> sticky-header pins to y = 50px!
+        let _ = page.scroll_node_by("sv", 0.0, 50.0);
+        let _ = page.layout_and_paint();
+        let r2 = page.measure(&["hdr".into()]);
+        assert!((r2["hdr"].top - 50.0).abs() < 1.0, "sticky hdr top={}", r2["hdr"].top);
+    }
+
+    #[test]
+    fn global_host_selector_does_not_stretch_inner_elements() {
+        let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+        page.append_style_sheet(StyleSheetInput {
+            path: "app.wxss".into(),
+            content: ":host { width: 100%; } .knob { width: 28px; height: 28px; }".into(),
+            scope_id: None,
+        });
+        page.apply_ops(&[
+            SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+            SkylineOp::SetRoot { id: "root".into() },
+            SkylineOp::CreateElement { id: "k".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::AddClass { id: "k".into(), value: "knob".into(), scope: None },
+            SkylineOp::AppendChild { parent: "root".into(), child: "k".into() },
+        ]);
+        let _ = page.layout_and_paint();
+        let r = page.measure(&["k".into()]);
+        assert!((r["k"].width - 28.0).abs() < 0.5, "knob width={}", r["k"].width);
     }
 }

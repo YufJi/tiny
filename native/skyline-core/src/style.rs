@@ -299,6 +299,10 @@ impl StyleEngine {
              text {{ {default_box_sizing} }}\n\
              span {{ display: inline; }}\n\
              image {{ {default_box_sizing} display: block; overflow: hidden; }}\n\
+             input {{ height: 32px; display: flex; flex-direction: row; align-items: center; overflow: hidden; {default_box_sizing} }}\n\
+             textarea {{ width: 300px; height: 150px; display: block; overflow: hidden; {default_box_sizing} }}\n\
+             list-view, grid-view, sticky-section, sticky-header {{ {default_display} {default_box_sizing} }}\n\
+             canvas, video, map, web-view {{ width: 300px; height: 150px; display: block; overflow: hidden; {default_box_sizing} }}\n\
              tap-gesture-handler, double-tap-gesture-handler, long-press-gesture-handler, \
              pan-gesture-handler, horizontal-drag-gesture-handler, vertical-drag-gesture-handler, \
              scale-gesture-handler, force-press-gesture-handler {{ {default_display} {default_box_sizing} }}\n\
@@ -323,8 +327,16 @@ impl StyleEngine {
             } else {
                 format!("{index}:{}", sheet.path)
             };
-            resource.add_source(&key, &sheet.content);
             let scope = sheet.scope_id.and_then(NonZeroUsize::new);
+            // `float-pigment-css 0.10.5` treats `:host` in a `scope = None` (global) sheet
+            // as matching every node in the tree (e.g. WeUI's `:host { width: 100% }` in
+            // `app.wxss` stretches every inner element). Keep `:host` scoped to components only.
+            if scope.is_none() && sheet.content.contains(":host") {
+                let sanitized = sheet.content.replace(":host", ".__tiny_non_matching_global_host__");
+                resource.add_source(&key, &sanitized);
+            } else {
+                resource.add_source(&key, &sheet.content);
+            }
             group.append_from_resource(&resource, &key, scope);
         }
 

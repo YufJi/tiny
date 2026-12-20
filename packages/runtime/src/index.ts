@@ -35,6 +35,7 @@ export type {
   ServiceThreadOptions,
   ServiceThreadRuntime,
 } from './service/boot'
+export type { BuiltinComponentProvider } from './service/logic-tree/glass/adapter'
 export type { MiniProgramApiHost, TabBarApi } from './service/api/types'
 export type { MiniProgramRouter } from './service/page/router'
 

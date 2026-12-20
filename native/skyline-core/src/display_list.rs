@@ -157,6 +157,29 @@ pub fn compute_image_rects(
     }
 }
 
+/// Visual metadata for a Skyline `<input>` or `<textarea>` native leaf.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InputPaintInfo {
+    pub value: String,
+    pub placeholder: String,
+    pub placeholder_color: [u8; 4],
+    pub password: bool,
+    pub multiline: bool,
+    pub disabled: bool,
+    pub focused: bool,
+    pub input_type: String,
+}
+
+/// Visual metadata for a native texture/view slot (`<canvas>`, `<video>`, `<map>`, `<web-view>`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeSlotInfo {
+    pub tag: String,
+    pub canvas_id: String,
+    pub src: String,
+}
+
 /// One Canvas2D / CoreGraphics / Skia friendly paint instruction.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -245,6 +268,37 @@ pub enum PaintCommand {
         natural_width: f32,
         natural_height: f32,
     },
+    DrawInput {
+        node_id: String,
+        value: String,
+        placeholder: String,
+        placeholder_color: [u8; 4],
+        color: [u8; 4],
+        font_size: f32,
+        font_weight: String,
+        font_family: String,
+        text_align: String,
+        password: bool,
+        multiline: bool,
+        disabled: bool,
+        focused: bool,
+        input_type: String,
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+    },
+    DrawNativeSlot {
+        node_id: String,
+        tag: String,
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+        radii: [f32; 4],
+        canvas_id: String,
+        src: String,
+    },
 }
 
 /// Complete painted frame emitted by `SkylinePage::layout_and_paint`.
@@ -270,6 +324,9 @@ pub struct PaintNodeSnapshot {
     pub image_src: Option<String>,
     pub image_mode: String,
     pub image_natural_size: (f32, f32),
+    pub input_info: Option<InputPaintInfo>,
+    pub native_slot_info: Option<NativeSlotInfo>,
+    pub is_sticky_header: bool,
     pub is_scroll_view: bool,
     pub scroll_left: f32,
     pub scroll_top: f32,
@@ -323,11 +380,25 @@ impl PaintNodeSnapshot {
             let child = &self.children[i];
             if child.visual.has_z_index {
                 child.visual.z_index
+            } else if child.is_sticky_header {
+                1000
             } else {
                 0
             }
         });
         indices
+    }
+
+    /// Translate this snapshot and its entire descendant subtree by `(dx, dy)`.
+    pub fn translate_subtree(&mut self, dx: f32, dy: f32) {
+        if dx.abs() < 1e-4 && dy.abs() < 1e-4 {
+            return;
+        }
+        self.x += dx;
+        self.y += dy;
+        for child in &mut self.children {
+            child.translate_subtree(dx, dy);
+        }
     }
 }
 
@@ -493,6 +564,45 @@ fn paint_node(node: &PaintNodeSnapshot, commands: &mut Vec<PaintCommand>) {
                     max_lines: node.max_lines,
                     ellipsis: node.visual.ellipsis || node.max_lines.is_some(),
                     nowrap: node.visual.nowrap,
+                });
+            }
+
+            // 2d. Native `<input>` / `<textarea>` text value or placeholder.
+            if let Some(input) = &node.input_info {
+                commands.push(PaintCommand::DrawInput {
+                    node_id: node.id.clone(),
+                    value: input.value.clone(),
+                    placeholder: input.placeholder.clone(),
+                    placeholder_color: input.placeholder_color,
+                    color: node.visual.color,
+                    font_size: node.visual.font_size,
+                    font_weight: node.visual.font_weight.clone(),
+                    font_family: node.visual.font_family.clone(),
+                    text_align: node.visual.text_align.clone(),
+                    password: input.password,
+                    multiline: input.multiline,
+                    disabled: input.disabled,
+                    focused: input.focused,
+                    input_type: input.input_type.clone(),
+                    x: node.x,
+                    y: node.y,
+                    width: node.width,
+                    height: node.height,
+                });
+            }
+
+            // 2e. Native texture/view slot (`<canvas>`, `<video>`, `<map>`, `<web-view>`).
+            if let Some(slot) = &node.native_slot_info {
+                commands.push(PaintCommand::DrawNativeSlot {
+                    node_id: node.id.clone(),
+                    tag: slot.tag.clone(),
+                    x: node.x,
+                    y: node.y,
+                    width: node.width,
+                    height: node.height,
+                    radii,
+                    canvas_id: slot.canvas_id.clone(),
+                    src: slot.src.clone(),
                 });
             }
 

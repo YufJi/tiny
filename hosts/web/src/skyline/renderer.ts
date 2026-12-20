@@ -158,6 +158,112 @@ export function createSkylineCanvasRenderer(
   let pendingQueue: Array<() => void> = []
   let initPromise: Promise<WasmSkylinePageLike> | null = null
   let disposed = false
+  let activeInputOverlay: {
+    nodeId: string
+    el: HTMLInputElement | HTMLTextAreaElement
+  } | null = null
+
+  const closeInputOverlay = (emitBlur = true): void => {
+    const overlay = activeInputOverlay
+    if (!overlay) return
+    activeInputOverlay = null
+    const val = overlay.el.value
+    overlay.el.remove()
+    wasmPage?.set_input_focused?.(undefined)
+    wasmPage?.set_input_value?.(overlay.nodeId, val)
+    if (emitBlur) {
+      eventSink?.({
+        id: overlay.nodeId,
+        targetId: overlay.nodeId,
+        name: 'blur',
+        pageId,
+        detail: { value: val },
+      })
+    }
+    schedulePaint()
+  }
+
+  const openInputOverlay = (hit: SkylineHitTestResult): void => {
+    if (disposed || !doc.createElement) return
+    const cmd = lastDisplayList?.commands.find(
+      (c): c is Extract<SkylineDisplayList['commands'][number], { op: 'drawInput' }> => (
+        c.op === 'drawInput' && c.nodeId === hit.targetId
+      ),
+    )
+    if (!cmd || cmd.disabled) return
+    if (activeInputOverlay?.nodeId === hit.targetId) {
+      activeInputOverlay.el.focus()
+      return
+    }
+    closeInputOverlay(true)
+    const el = doc.createElement(cmd.multiline ? 'textarea' : 'input') as
+      | HTMLInputElement
+      | HTMLTextAreaElement
+    el.dataset.tinySkylineInput = hit.targetId
+    if (!cmd.multiline && el instanceof HTMLInputElement) {
+      el.type = cmd.password ? 'password' : (cmd.inputType === 'number' || cmd.inputType === 'digit' ? 'number' : 'text')
+    }
+    el.value = cmd.value
+    el.placeholder = cmd.placeholder
+    const scrollTop = wasmPage?.scroll_top() ?? 0
+    el.style.position = 'absolute'
+    el.style.left = `${hit.rect.left}px`
+    el.style.top = `${hit.rect.top}px`
+    el.style.width = `${Math.max(20, hit.rect.width)}px`
+    el.style.height = `${Math.max(20, hit.rect.height)}px`
+    el.style.boxSizing = 'border-box'
+    el.style.padding = '4px 6px'
+    el.style.margin = '0'
+    el.style.border = 'none'
+    el.style.outline = 'none'
+    el.style.background = 'transparent'
+    el.style.fontSize = `${Math.max(10, cmd.fontSize || 15)}px`
+    el.style.fontFamily = cmd.fontFamily || '-apple-system, BlinkMacSystemFont, sans-serif'
+    el.style.color = `rgba(${cmd.color[0]}, ${cmd.color[1]}, ${cmd.color[2]}, ${(cmd.color[3] / 255).toFixed(3)})`
+    el.style.zIndex = '50'
+    void scrollTop
+    container.appendChild(el)
+    activeInputOverlay = { nodeId: hit.targetId, el }
+    wasmPage?.set_input_focused?.(hit.targetId)
+    schedulePaint()
+    el.focus()
+    eventSink?.({
+      id: hit.targetId,
+      targetId: hit.targetId,
+      name: 'focus',
+      pageId,
+      detail: { value: el.value, height: 0 },
+    })
+    el.addEventListener('input', () => {
+      const nextVal = el.value
+      wasmPage?.set_input_value?.(hit.targetId, nextVal)
+      eventSink?.({
+        id: hit.targetId,
+        targetId: hit.targetId,
+        name: 'input',
+        pageId,
+        detail: {
+          value: nextVal,
+          cursor: el.selectionStart ?? nextVal.length,
+          keyCode: 0,
+        },
+      })
+    })
+    el.addEventListener('keydown', (evt) => {
+      if (!cmd.multiline && (evt as KeyboardEvent).key === 'Enter') {
+        eventSink?.({
+          id: hit.targetId,
+          targetId: hit.targetId,
+          name: 'confirm',
+          pageId,
+          detail: { value: el.value },
+        })
+      }
+    })
+    el.addEventListener('blur', () => {
+      if (activeInputOverlay?.el === el) closeInputOverlay(true)
+    })
+  }
 
   const imageCache = new SkylineImageCache(
     (nodeId, _src, naturalWidth, naturalHeight) => {
@@ -526,6 +632,11 @@ export function createSkylineCanvasRenderer(
     emitPointerEvent('touchend', state.targetHit, evt.clientX, evt.clientY, evt.pointerId)
     if (!state.moved && !state.longpressed) {
       const releaseHit = runHitTest(evt.clientX, evt.clientY) ?? state.targetHit
+      if (releaseHit.tag === 'input' || releaseHit.tag === 'textarea') {
+        openInputOverlay(releaseHit)
+      } else if (activeInputOverlay) {
+        closeInputOverlay(true)
+      }
       emitPointerEvent('tap', releaseHit, evt.clientX, evt.clientY, evt.pointerId)
     }
   }
@@ -700,6 +811,7 @@ export function createSkylineCanvasRenderer(
       hoverTimers.clear()
       if (activePointer?.longpressTimer) clearTimeout(activePointer.longpressTimer)
       activePointer = null
+      closeInputOverlay(false)
       gestureArena.dispose()
       imageCache.dispose()
       wasmPage?.free?.()

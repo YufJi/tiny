@@ -9,7 +9,11 @@ import {
   type TreePatchPayload,
 } from '../../tree-protocol/protocol'
 import { LogicTreeAdapter } from '../logic-tree/adapter'
-import type { LogicFrameworkContext, PageBackendSelector } from '../logic-tree/glass/adapter'
+import type {
+  BuiltinComponentProvider,
+  LogicFrameworkContext,
+  PageBackendSelector,
+} from '../logic-tree/glass/adapter'
 import { NodeOperationLedger } from '../logic-tree/node-operation-ledger'
 import { attachRenderInbound, type RenderWxsEffect } from './inbound'
 import type { ServiceRenderPage, ServiceRenderPort } from './port'
@@ -72,6 +76,8 @@ export type ServiceRenderBridgeOptions = RenderProjectionOptions & {
   treeProtocol?: TreeProtocolOptions
   /** Optional per-page glass-easel backend factory (WebView Shadow vs Skyline Composed). */
   selectBackend?: PageBackendSelector
+  /** Optional host/glue-supplied built-in component provider (keeps kernel pure). */
+  builtinComponents?: BuiltinComponentProvider
 }
 
 /**
@@ -170,6 +176,9 @@ export class ServiceRenderBridge implements ServiceRenderPort {
       afterRender: (pageId, callback) => this.completeAfterRender(pageId, callback),
       ...(this.options.wxsRuntime ? { wxsRuntime: this.options.wxsRuntime } : {}),
       ...(this.options.selectBackend ? { selectBackend: this.options.selectBackend } : {}),
+      ...(this.options.builtinComponents
+        ? { builtinComponents: this.options.builtinComponents }
+        : {}),
       wxsScope: 'thread',
       nodeOperationLedger: this.nodeOperationLedger,
       ...createRenderRpc(this.connection),

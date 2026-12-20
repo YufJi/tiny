@@ -385,10 +385,11 @@ export class GlassStyleRegistry {
     pagePath: string,
     loadStyle: StyleLoader,
     componentSchemas: MiniProgramComponentSchema[],
+    defaultSheets: SkylineStyleSheetPayload[] = [],
   ): SkylineStyleSheetPayload[] {
     const page = manifest.pages.find((entry) => entry.path === pagePath)
     if (!page) return []
-    const result: SkylineStyleSheetPayload[] = []
+    const result: SkylineStyleSheetPayload[] = [...defaultSheets]
     const seen = new Set<string>()
 
     const pushSheet = (style: StyleArtifact | undefined, scopeId: number): void => {

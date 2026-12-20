@@ -168,6 +168,14 @@ final class TinyKitTests: XCTestCase {
     let hit = surface.hitTestPoint(CGPoint(x: 50, y: 40))
     XCTAssertEqual(hit?["targetId"] as? String, "v1")
 
+    // 5. Patch an <input> node and verify DrawInput + live value update via UniFFI.
+    surface.receive(frame: """
+      {"protocolVersion":1,"messages":[{"protocolVersion":1,"messageId":"m3","kind":"event","domain":"tree","method":"patch","source":"service","target":"render","pageId":"page-sky-1","payload":{"pageId":"page-sky-1","nodeOps":[{"op":"createElement","id":"inp1","tag":"input","stylingName":"input"},{"op":"setAttribute","id":"inp1","name":"placeholder","value":"Hello iOS"},{"op":"setStyle","id":"inp1","value":"width:200px;height:36px;"},{"op":"appendChild","parent":"r1","child":"inp1"}],"ack":["ack-2"]},"timestamp":3}]}
+      """)
+    let inpHit = surface.hitTestPoint(CGPoint(x: 50, y: 95))
+    XCTAssertEqual(inpHit?["targetId"] as? String, "inp1")
+    XCTAssertEqual(inpHit?["tag"] as? String, "input")
+
     surface.destroy()
   }
 

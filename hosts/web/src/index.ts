@@ -40,6 +40,8 @@ export {
   SkylineGestureArena,
   type SkylineGestureEventDetail,
 } from './skyline/gesture-arena'
+export { createSkylineBuiltinComponentProvider } from './skyline/components/provider'
+export { SKYLINE_BUILTIN_COMPONENT_STYLES } from './skyline/components/styles'
 export type {
   SkylineBorderSide,
   SkylineDisplayList,

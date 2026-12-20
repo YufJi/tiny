@@ -109,6 +109,7 @@ pub enum SkylineOp {
     },
     CreateText {
         id: String,
+        #[serde(default)]
         text: String,
     },
     CreateFragment {
@@ -148,6 +149,7 @@ pub enum SkylineOp {
     },
     SetId {
         id: String,
+        #[serde(default)]
         value: String,
     },
     SetStyleScope {
@@ -173,10 +175,12 @@ pub enum SkylineOp {
     },
     SetStyle {
         id: String,
+        #[serde(default)]
         value: String,
     },
     SetAnimatedStyle {
         id: String,
+        #[serde(default)]
         value: String,
     },
     ClearAnimatedStyle {
@@ -187,6 +191,7 @@ pub enum SkylineOp {
     SetAttribute {
         id: String,
         name: String,
+        #[serde(default)]
         value: Value,
     },
     RemoveAttribute {
@@ -195,11 +200,13 @@ pub enum SkylineOp {
     },
     SetText {
         id: String,
+        #[serde(default)]
         text: String,
     },
     SetDataset {
         id: String,
         name: String,
+        #[serde(default)]
         value: Value,
     },
     SetListenerStats {

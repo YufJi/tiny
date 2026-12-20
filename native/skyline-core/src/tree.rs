@@ -14,7 +14,9 @@ use float_pigment_forest::{
 use float_pigment_css::typing::{Display as LayoutDisplay, Overflow as LayoutOverflow};
 use serde_json::Value;
 
-use crate::display_list::{build_display_list, DisplayList, PaintNodeSnapshot, RichTextRun};
+use crate::display_list::{
+    build_display_list, DisplayList, InputPaintInfo, NativeSlotInfo, PaintNodeSnapshot, RichTextRun,
+};
 use crate::hit_test::hit_test_tree;
 use crate::layout::{apply_layout_style, fallback_measure_text};
 use crate::ops::{
@@ -377,6 +379,7 @@ pub struct SkylinePage {
     root_id: Option<String>,
     nodes: HashMap<String, ShadowNode>,
     text_measurer: TextMeasurer,
+    focused_input_id: Option<String>,
     last_paint_tree: Option<PaintNodeSnapshot>,
     dirty: bool,
 }
@@ -390,6 +393,7 @@ impl SkylinePage {
             root_id: None,
             nodes: HashMap::new(),
             text_measurer: Arc::new(fallback_measure_text),
+            focused_input_id: None,
             last_paint_tree: None,
             dirty: true,
         }
@@ -811,6 +815,33 @@ impl SkylinePage {
         None
     }
 
+    /// Track which `<input>` / `<textarea>` currently holds host focus.
+    pub fn set_input_focused(&mut self, id: Option<&str>) {
+        let next = id.map(|s| s.to_string());
+        if self.focused_input_id != next {
+            self.focused_input_id = next;
+            self.dirty = true;
+        }
+    }
+
+    /// Sync a live value typed into a host `<input>` / `<textarea>` directly onto the ShadowNode.
+    pub fn set_input_value(&mut self, id: &str, value: &str) -> bool {
+        let Some(node) = self.nodes.get_mut(id) else {
+            return false;
+        };
+        if node.tag != "input" && node.tag != "textarea" {
+            return false;
+        }
+        let current = attr_string(&node.attributes, &["value"]).unwrap_or_default();
+        if current == value {
+            return false;
+        }
+        node.attributes
+            .insert("value".to_string(), Value::String(value.to_string()));
+        self.dirty = true;
+        true
+    }
+
     fn detach_from_parent(&mut self, child_id: &str) {
         if let Some(old_parent_id) = self.nodes.get(child_id).and_then(|n| n.parent.clone()) {
             self.remove_child_internal(&old_parent_id, child_id);
@@ -981,7 +1012,7 @@ impl SkylinePage {
 
         // 1. Style recalculation pass (top-down with ancestor query stack + inherited properties).
         let mut ancestor_stack = Vec::new();
-        self.recalc_style_recursive(&root_id, &mut ancestor_stack, None, false);
+        self.recalc_style_recursive(&root_id, &mut ancestor_stack, None, false, None);
 
         // 2. Execute float-pigment-forest layout starting from root.
         let vw = self.viewport.width.max(1.0);
@@ -1006,7 +1037,7 @@ impl SkylinePage {
         }
 
         // 3. Collect absolute page coordinates & paint tree snapshot.
-        let snapshot = self.collect_layout_and_snapshot(&root_id, 0.0, 0.0);
+        let snapshot = self.collect_layout_and_snapshot(&root_id, 0.0, 0.0, Some((0.0, self.scroll_top)));
         self.last_paint_tree = snapshot;
         self.dirty = false;
     }
@@ -1017,8 +1048,25 @@ impl SkylinePage {
         ancestors: &mut Vec<NodeQueryData>,
         parent_props: Option<&NodeProperties>,
         inside_rich_text: bool,
+        grid_item_width_px: Option<f32>,
     ) {
-        let (kind, tag, query_data, inline_styles, animated_styles, text, children, nat_w, nat_h, image_mode, scroll_x, scroll_y) = {
+        let (
+            kind,
+            tag,
+            query_data,
+            inline_styles,
+            animated_styles,
+            text,
+            children,
+            nat_w,
+            nat_h,
+            image_mode,
+            scroll_x,
+            scroll_y,
+            grid_cols,
+            grid_cross_gap,
+            grid_main_gap,
+        ) = {
             let Some(node) = self.nodes.get(node_id) else {
                 return;
             };
@@ -1035,6 +1083,11 @@ impl SkylinePage {
                 attr_string(&node.attributes, &["mode"]).unwrap_or_else(|| "scaleToFill".to_string()),
                 node.allows_scroll_x(),
                 node.allows_scroll_y(),
+                attr_f32(&node.attributes, &["cross-axis-count", "crossAxisCount"])
+                    .map(|v| v.max(1.0).round() as usize)
+                    .unwrap_or(2),
+                attr_f32(&node.attributes, &["cross-axis-gap", "crossAxisGap"]).unwrap_or(0.0),
+                attr_f32(&node.attributes, &["main-axis-gap", "mainAxisGap"]).unwrap_or(0.0),
             )
         };
 
@@ -1074,6 +1127,32 @@ impl SkylinePage {
                             } else if scroll_y {
                                 forest.as_ref().set_overflow_y(LayoutOverflow::Scroll);
                             }
+                        } else if tag == "grid-view" {
+                            forest
+                                .as_ref()
+                                .set_flex_direction(float_pigment_css::typing::FlexDirection::Row);
+                            forest
+                                .as_ref()
+                                .set_flex_wrap(float_pigment_css::typing::FlexWrap::Wrap);
+                            if grid_cross_gap > 0.0 {
+                                forest
+                                    .as_ref()
+                                    .set_column_gap(float_pigment_layout::DefLength::Points(
+                                        Len::from_f32(grid_cross_gap),
+                                    ));
+                            }
+                            if grid_main_gap > 0.0 {
+                                forest
+                                    .as_ref()
+                                    .set_row_gap(float_pigment_layout::DefLength::Points(
+                                        Len::from_f32(grid_main_gap),
+                                    ));
+                            }
+                        }
+                        if let Some(col_w) = grid_item_width_px {
+                            forest.as_ref().set_width(float_pigment_layout::DefLength::Points(
+                                Len::from_f32(col_w.max(0.0)),
+                            ));
                         }
                     }
                 }
@@ -1178,12 +1257,21 @@ impl SkylinePage {
             node.visual = visual;
         }
 
+        let child_grid_width = if tag == "grid-view" && grid_cols > 0 {
+            let avail = self.viewport.width.max(1.0);
+            let total_gap = grid_cross_gap * ((grid_cols.saturating_sub(1)) as f32);
+            Some(((avail - total_gap) / (grid_cols as f32)).max(1.0))
+        } else {
+            None
+        };
+
         for child_id in children {
             self.recalc_style_recursive(
                 &child_id,
                 ancestors,
                 Some(&props),
                 inside_rich_text || is_rich_text_root,
+                child_grid_width,
             );
         }
 
@@ -1323,6 +1411,7 @@ impl SkylinePage {
         node_id: &str,
         parent_abs_x: f32,
         parent_abs_y: f32,
+        sticky_ctx: Option<(f32, f32)>,
     ) -> Option<PaintNodeSnapshot> {
         let is_rich_root = self
             .nodes
@@ -1343,13 +1432,22 @@ impl SkylinePage {
             x,
             y,
             width,
-            height,
+            mut height,
             max_lines,
             image_src,
             image_mode,
             image_natural_size,
+            input_info,
+            native_slot_info,
             is_scroll_view,
+            is_sticky_header,
+            is_grid_masonry,
+            grid_cols,
+            grid_cross_gap,
+            grid_main_gap,
+            cur_scroll_top,
         ) = {
+            let focused_id = self.focused_input_id.clone();
             let node = self.nodes.get_mut(node_id)?;
             let white_space = node
                 .computed_props
@@ -1391,6 +1489,48 @@ impl SkylinePage {
             } else {
                 String::new()
             };
+            let input_info = if node.tag == "input" || node.tag == "textarea" {
+                let input_type = attr_string(&node.attributes, &["type"]).unwrap_or_else(|| "text".to_string());
+                let password = node
+                    .attributes
+                    .get("password")
+                    .map(is_truthy_attr)
+                    .unwrap_or(false)
+                    || input_type == "safe-password";
+                let disabled = node
+                    .attributes
+                    .get("disabled")
+                    .map(is_truthy_attr)
+                    .unwrap_or(false);
+                Some(InputPaintInfo {
+                    value: attr_string(&node.attributes, &["value"]).unwrap_or_default(),
+                    placeholder: attr_string(&node.attributes, &["placeholder"]).unwrap_or_default(),
+                    placeholder_color: [140, 145, 155, 255],
+                    password,
+                    multiline: node.tag == "textarea",
+                    disabled,
+                    focused: focused_id.as_deref() == Some(node.id.as_str()),
+                    input_type,
+                })
+            } else {
+                None
+            };
+            let native_slot_info = if matches!(node.tag.as_str(), "canvas" | "video" | "map" | "web-view") {
+                Some(NativeSlotInfo {
+                    tag: node.tag.clone(),
+                    canvas_id: attr_string(&node.attributes, &["canvas-id", "canvasId", "id"]).unwrap_or_default(),
+                    src: attr_string(&node.attributes, &["src"]).unwrap_or_default(),
+                })
+            } else {
+                None
+            };
+            let is_grid_masonry = node.tag == "grid-view"
+                && attr_string(&node.attributes, &["type"]).as_deref() == Some("masonry");
+            let grid_cols = attr_f32(&node.attributes, &["cross-axis-count", "crossAxisCount"])
+                .map(|v| v.max(1.0).round() as usize)
+                .unwrap_or(2);
+            let grid_cross_gap = attr_f32(&node.attributes, &["cross-axis-gap", "crossAxisGap"]).unwrap_or(0.0);
+            let grid_main_gap = attr_f32(&node.attributes, &["main-axis-gap", "mainAxisGap"]).unwrap_or(0.0);
             (
                 node.tag.clone(),
                 node.kind == ShadowNodeKind::Text,
@@ -1405,14 +1545,80 @@ impl SkylinePage {
                 image_src,
                 image_mode,
                 (node.natural_width, node.natural_height),
+                input_info,
+                native_slot_info,
                 node.tag == "scroll-view",
+                node.tag == "sticky-header",
+                is_grid_masonry,
+                grid_cols,
+                grid_cross_gap,
+                grid_main_gap,
+                node.scroll_top,
             )
         };
 
+        let child_sticky_ctx = if is_scroll_view {
+            Some((y, cur_scroll_top))
+        } else {
+            sticky_ctx
+        };
         let mut child_snapshots = Vec::with_capacity(children.len());
         for child_id in children {
-            if let Some(child_snap) = self.collect_layout_and_snapshot(&child_id, x, y) {
+            if let Some(child_snap) =
+                self.collect_layout_and_snapshot(&child_id, x, y, child_sticky_ctx)
+            {
                 child_snapshots.push(child_snap);
+            }
+        }
+
+        // Masonry `<grid-view type="masonry">` packs children into the shortest column.
+        if is_grid_masonry && grid_cols > 0 && !child_snapshots.is_empty() {
+            let col_w = ((width - grid_cross_gap * ((grid_cols - 1) as f32)) / (grid_cols as f32)).max(1.0);
+            let mut col_y = vec![y; grid_cols];
+            for child in &mut child_snapshots {
+                let (best_col, &cur_y) = col_y
+                    .iter()
+                    .enumerate()
+                    .min_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
+                    .unwrap();
+                let target_x = x + (best_col as f32) * (col_w + grid_cross_gap);
+                let dx = target_x - child.x;
+                let dy = cur_y - child.y;
+                child.translate_subtree(dx, dy);
+                self.translate_shadow_coords(&child.id, dx, dy);
+                col_y[best_col] = cur_y + child.height + grid_main_gap;
+            }
+            let max_bottom = col_y
+                .into_iter()
+                .map(|v| (v - grid_main_gap).max(y))
+                .fold(y, f32::max);
+            height = (max_bottom - y).max(height);
+            if let Some(node) = self.nodes.get_mut(node_id) {
+                node.height = height;
+            }
+        }
+
+        // `<sticky-header>` pins to the top edge of its enclosing `<scroll-view>` within its section.
+        if let Some((sv_y, sv_scroll_top)) = child_sticky_ctx {
+            let has_sticky = child_snapshots.iter().any(|c| c.is_sticky_header);
+            if has_sticky {
+                let section_bottom = child_snapshots
+                    .iter()
+                    .map(|c| c.y + c.height)
+                    .fold(y + height, f32::max);
+                let pin_top = sv_y + sv_scroll_top;
+                for child in &mut child_snapshots {
+                    if !child.is_sticky_header {
+                        continue;
+                    }
+                    let max_top = (section_bottom - child.height).max(child.y);
+                    let target_y = child.y.max(pin_top).min(max_top);
+                    let dy = target_y - child.y;
+                    if dy.abs() > 0.01 {
+                        child.translate_subtree(0.0, dy);
+                        self.translate_shadow_coords(&child.id, 0.0, dy);
+                    }
+                }
             }
         }
 
@@ -1469,6 +1675,9 @@ impl SkylinePage {
             image_src,
             image_mode,
             image_natural_size,
+            input_info,
+            native_slot_info,
+            is_sticky_header,
             is_scroll_view,
             scroll_left,
             scroll_top,
@@ -1479,6 +1688,22 @@ impl SkylinePage {
             visual,
             children: child_snapshots,
         })
+    }
+
+    fn translate_shadow_coords(&mut self, node_id: &str, dx: f32, dy: f32) {
+        if dx.abs() < 1e-4 && dy.abs() < 1e-4 {
+            return;
+        }
+        let children = if let Some(node) = self.nodes.get_mut(node_id) {
+            node.abs_x += dx;
+            node.abs_y += dy;
+            node.children.clone()
+        } else {
+            return;
+        };
+        for cid in children {
+            self.translate_shadow_coords(&cid, dx, dy);
+        }
     }
 
     fn find_descendant_by_dom_id(&self, parent_id: &str, target_dom_id: &str) -> Option<(f32, f32)> {

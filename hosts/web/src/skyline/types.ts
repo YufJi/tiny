@@ -24,6 +24,8 @@ export interface WasmSkylinePageLike {
   scroll_node_by?(id: string, deltaX: number, deltaY: number): string
   scroll_node_to?(id: string, scrollLeft: number | undefined, scrollTop: number | undefined): string
   find_scrollable_at?(x: number, y: number, allowX: boolean, allowY: boolean): string | undefined
+  set_input_focused?(id: string | undefined): void
+  set_input_value?(id: string, value: string): boolean
   free?: () => void
 }
 
@@ -142,6 +144,39 @@ export type SkylinePaintCommand =
     dstRect: [number, number, number, number]
     naturalWidth: number
     naturalHeight: number
+  }
+  | {
+    op: 'drawInput'
+    nodeId: string
+    value: string
+    placeholder: string
+    placeholderColor: SkylineRgba
+    color: SkylineRgba
+    fontSize: number
+    fontWeight: string
+    fontFamily: string
+    textAlign: string
+    password: boolean
+    multiline: boolean
+    disabled: boolean
+    focused: boolean
+    inputType: string
+    x: number
+    y: number
+    width: number
+    height: number
+  }
+  | {
+    op: 'drawNativeSlot'
+    nodeId: string
+    tag: string
+    x: number
+    y: number
+    width: number
+    height: number
+    radii: [number, number, number, number]
+    canvasId: string
+    src: string
   }
 
 export type SkylineDisplayList = {

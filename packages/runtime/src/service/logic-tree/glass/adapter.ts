@@ -24,7 +24,10 @@ import {
 } from './styles'
 import {
   GlassDefinitionRegistry,
+  type BuiltinComponentProvider,
 } from './definitions'
+import type { SkylineStyleSheetPayload } from '../../../tree-protocol/protocol'
+export type { BuiltinComponentProvider } from './definitions'
 import type { MiniProgramComponentSchema } from '../../../component/schema'
 import type { StyleLoader, TemplateRegistry } from '../../../shared/template'
 import { toJsonSafe } from '../../../shared/events'
@@ -63,6 +66,8 @@ export type GlassEaselAdapterOptions = {
   backend: glassEasel.GeneralBackendContext
   /** Optional per-page backend factory (WebView Shadow vs Skyline Composed). */
   selectBackend?: PageBackendSelector
+  /** Optional host/glue-supplied built-in component provider (keeps kernel pure). */
+  builtinComponents?: BuiltinComponentProvider
   manifest: Manifest
   templates: TemplateRegistry
   /** Host hook mapping compiler-normalized app-root `url(...)` values to loadable URLs. */
@@ -256,6 +261,7 @@ export class GlassEaselRuntimeAdapter {
       manifest: options.manifest,
       styles: this.styles,
       componentSchemas: this.componentSchemas,
+      ...(options.builtinComponents ? { builtinComponents: options.builtinComponents } : {}),
       pageComponentOptions: new Map(),
       ...(options.isComponentPage ? { isComponentPage: options.isComponentPage } : {}),
       ...(options.logicPageOptions ? { logicPageOptions: options.logicPageOptions } : {}),
@@ -306,8 +312,15 @@ export class GlassEaselRuntimeAdapter {
     pagePath: string,
     loadStyle: StyleLoader,
     componentSchemas: MiniProgramComponentSchema[],
+    defaultSheets: SkylineStyleSheetPayload[] = [],
   ) {
-    return this.styles.skylineStylesForPage(manifest, pagePath, loadStyle, componentSchemas)
+    return this.styles.skylineStylesForPage(
+      manifest,
+      pagePath,
+      loadStyle,
+      componentSchemas,
+      defaultSheets,
+    )
   }
 
   registerPage(page: PageArtifact, data: Record<string, unknown> = {}): glassEasel.GeneralComponentDefinition {

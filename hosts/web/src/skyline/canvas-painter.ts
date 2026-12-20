@@ -357,6 +357,63 @@ function drawImageCommand(
   ctx.restore()
 }
 
+function drawInputCommand(
+  ctx: CanvasRenderingContext2D,
+  cmd: Extract<SkylinePaintCommand, { op: 'drawInput' }>,
+): void {
+  // When the host input overlay is actively focused on top of this rect, skip double-painting text.
+  if (cmd.focused) return
+  const displayValue = cmd.value
+    ? (cmd.password ? '•'.repeat(cmd.value.length) : cmd.value)
+    : cmd.placeholder
+  if (!displayValue) return
+  const fontSize = Math.max(10, cmd.fontSize || 15)
+  const padX = 6
+  const padY = cmd.multiline ? 6 : Math.max(0, (cmd.height - fontSize) * 0.5)
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(cmd.x, cmd.y, cmd.width, cmd.height)
+  ctx.clip()
+  ctx.font = buildFontString('normal', cmd.fontWeight || '400', fontSize, cmd.fontFamily)
+  ctx.fillStyle = cmd.value ? rgbaCss(cmd.color) : rgbaCss(cmd.placeholderColor)
+  ctx.textBaseline = 'top'
+  const align = cmd.textAlign === 'center' || cmd.textAlign === 'right' ? cmd.textAlign : 'left'
+  ctx.textAlign = align
+  const drawX = align === 'center'
+    ? cmd.x + cmd.width * 0.5
+    : (align === 'right' ? cmd.x + cmd.width - padX : cmd.x + padX)
+  if (cmd.multiline) {
+    const lineHeight = fontSize * 1.35
+    const { lines } = wrapTextLines(ctx, displayValue, Math.max(1, cmd.width - padX * 2), false)
+    lines.forEach((line, idx) => {
+      ctx.fillText(line, drawX, cmd.y + padY + idx * lineHeight)
+    })
+  } else {
+    ctx.fillText(displayValue, drawX, cmd.y + padY)
+  }
+  ctx.restore()
+}
+
+function drawNativeSlotCommand(
+  ctx: CanvasRenderingContext2D,
+  cmd: Extract<SkylinePaintCommand, { op: 'drawNativeSlot' }>,
+): void {
+  if (cmd.width <= 0 || cmd.height <= 0) return
+  ctx.save()
+  traceRoundedRect(ctx, cmd.x, cmd.y, cmd.width, cmd.height, cmd.radii)
+  ctx.fillStyle = '#f2f3f5'
+  ctx.fill()
+  ctx.strokeStyle = '#d0d7de'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  ctx.fillStyle = '#646a73'
+  ctx.font = '12px -apple-system, BlinkMacSystemFont, sans-serif'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(`<${cmd.tag}>`, cmd.x + cmd.width * 0.5, cmd.y + cmd.height * 0.5)
+  ctx.restore()
+}
+
 /** Paint a complete Rust `SkylineDisplayList` onto a Canvas2D context. */
 export function paintSkylineDisplayList(
   canvas: HTMLCanvasElement,
@@ -450,6 +507,12 @@ export function paintSkylineDisplayList(
         break
       case 'drawImage':
         drawImageCommand(ctx, cmd, imageCache)
+        break
+      case 'drawInput':
+        drawInputCommand(ctx, cmd)
+        break
+      case 'drawNativeSlot':
+        drawNativeSlotCommand(ctx, cmd)
         break
     }
   }

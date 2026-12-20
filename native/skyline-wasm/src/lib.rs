@@ -191,4 +191,12 @@ impl WasmSkylinePage {
     ) -> Option<String> {
         self.page.find_scrollable_at(x, y, allow_x, allow_y)
     }
+
+    pub fn set_input_focused(&mut self, id: Option<String>) {
+        self.page.set_input_focused(id.as_deref());
+    }
+
+    pub fn set_input_value(&mut self, id: &str, value: &str) -> bool {
+        self.page.set_input_value(id, value)
+    }
 }

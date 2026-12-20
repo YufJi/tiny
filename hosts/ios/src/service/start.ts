@@ -8,6 +8,7 @@ import type {
 } from '@tiny/runtime'
 import { connectHostBridge, installHostBridge } from '@tiny/bridge'
 import type { Transport, TransportFrame } from '@tiny/bridge'
+import { createSkylineBuiltinComponentProvider } from '@tiny/host-web'
 import { installHostShims } from './shims'
 import { answerSyncFrame } from './sync-frame'
 import { createRemoteCanvasAdapter } from './canvas'
@@ -454,6 +455,7 @@ export function startTinyService(app: TinyIOSApp): void {
       manifest: app.manifest,
       initialPath,
       launchOptions,
+      builtinComponents: createSkylineBuiltinComponentProvider(),
       maxPageStack: 10,
       loadTemplates,
       loadStyle: (stylePath) => app.styles[stylePath] ?? '',

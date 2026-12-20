@@ -5,14 +5,23 @@ import type { AssetUrlResolver } from '../../shared/assets'
 import {
   registerLogicNodeForElement,
   type LogicBackendElement,
+  type LogicWxsBinding,
 } from './backend'
 
 type ComposedNodeType = 'element' | 'text' | 'fragment' | 'root'
+
+export type AttributeTransformHook = (
+  tagName: string,
+  name: string,
+  value: unknown,
+  context: { ownerPath: string; resolveAssetUrl?: AssetUrlResolver },
+) => unknown
 
 type ComposedOperationHost = {
   emit: (operation: NodeOperation) => void
   idFor: (node: ComposedLogicBackendElement) => string
   resolveAssetUrl?: AssetUrlResolver
+  transformAttribute?: AttributeTransformHook
 }
 
 const SCOPE_MARKER_CLASS = TINY_ENGINE_NAMING.scopeMarkerClass
@@ -54,6 +63,7 @@ export class ComposedLogicBackendElement implements glassEasel.composedBackend.E
   readonly scopedClasses: Array<{ name: string; scope?: number }> = []
   readonly dataset = new Map<string, unknown>()
   readonly listeners: Array<{ type: string; capture: boolean; mutLevel: number }> = []
+  readonly wxsBindings: LogicWxsBinding[] = []
   children: ComposedLogicBackendElement[] = []
   parentNode: ComposedLogicBackendElement | null = null
   /** Kept null for compatibility with `LogicBackendElement` tree walkers. */
@@ -339,18 +349,14 @@ export class ComposedLogicBackendElement implements glassEasel.composedBackend.E
 
   setAttribute(name: string, value: unknown): void {
     let nextValue = value
-    if (
-      this.tagName === 'image'
-      && name === 'src'
-      && typeof value === 'string'
-      && value.length > 0
-      && this.opHost?.resolveAssetUrl
-    ) {
+    if (this.opHost?.transformAttribute) {
       const ownerHost = (this.__wxElement as unknown as {
         ownerShadowRoot?: { getHostNode?: () => { is?: string } | null }
       } | undefined)?.ownerShadowRoot?.getHostNode?.()
-      const resolved = this.opHost.resolveAssetUrl(value, { sourcePath: ownerHost?.is ?? '' })
-      if (resolved) nextValue = resolved
+      nextValue = this.opHost.transformAttribute(this.tagName, name, value, {
+        ownerPath: ownerHost?.is ?? '',
+        ...(this.opHost.resolveAssetUrl ? { resolveAssetUrl: this.opHost.resolveAssetUrl } : {}),
+      })
     }
     this.attributes.set(name, nextValue)
     const nodeId = this.operationId()
@@ -396,6 +402,32 @@ export class ComposedLogicBackendElement implements glassEasel.composedBackend.E
     }
   }
 
+  recordWxsBinding(
+    event: string,
+    moduleId: string,
+    exportPath: string[],
+    flags: { catch: boolean; capture: boolean; mutated: boolean },
+  ): void {
+    this.clearWxsBinding(event, flags.capture)
+    this.wxsBindings.push({
+      event,
+      moduleId,
+      exportPath: [...exportPath],
+      catch: flags.catch,
+      capture: flags.capture,
+      mutated: flags.mutated,
+    })
+  }
+
+  clearWxsBinding(event: string, capture: boolean): void {
+    for (let i = this.wxsBindings.length - 1; i >= 0; i -= 1) {
+      const existing = this.wxsBindings[i]!
+      if (existing.event === event && existing.capture === capture) {
+        this.wxsBindings.splice(i, 1)
+      }
+    }
+  }
+
   private attachChild(child: ComposedLogicBackendElement, at: number): void {
     if (child.parentNode) {
       const existing = child.parentNode.children.indexOf(child)
@@ -410,8 +442,10 @@ export type ComposedLogicBackendOptions = {
   nodeOperations?: NodeOperationSink
   /** Shared view-id allocator so Shadow and Composed nodes never collide. */
   allocateViewId?: () => string
-  /** Optional asset URL resolver used to normalize `<image src>` for Web & iOS Skyline surfaces. */
+  /** Optional asset URL resolver passed to host-supplied attribute transformers. */
   resolveAssetUrl?: AssetUrlResolver
+  /** Optional host/renderer attribute transform hook (keeps kernel free of tag-specific logic). */
+  transformAttribute?: AttributeTransformHook
 }
 
 /**
@@ -441,6 +475,7 @@ export class ComposedLogicBackendContext implements glassEasel.composedBackend.C
           emit: options.nodeOperations,
           idFor: ensureId,
           ...(options.resolveAssetUrl ? { resolveAssetUrl: options.resolveAssetUrl } : {}),
+          ...(options.transformAttribute ? { transformAttribute: options.transformAttribute } : {}),
         }
       : undefined
     this.root = new ComposedLogicBackendElement('root', 'root', 'root', this.opHost)
