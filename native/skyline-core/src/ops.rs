@@ -246,6 +246,50 @@ pub struct NodeRect {
     pub height: f32,
     pub scroll_left: f32,
     pub scroll_top: f32,
+    #[serde(default)]
+    pub scroll_width: f32,
+    #[serde(default)]
+    pub scroll_height: f32,
+}
+
+/// One Skyline gesture-handler ancestor encountered along a hit-test path.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GestureTarget {
+    pub id: String,
+    /// Canonical gesture kind: `"tap" | "double-tap" | "long-press" | "pan" | "horizontal-drag" | "vertical-drag" | "scale" | "force-press"`.
+    pub kind: String,
+    /// Developer-assigned `tag` attribute used for `simultaneous-handlers` / `wait-for` negotiation.
+    #[serde(default)]
+    pub tag: String,
+    /// Optional `native-view` binding (`"scroll-view"` etc.).
+    #[serde(default)]
+    pub native_view: String,
+    #[serde(default)]
+    pub simultaneous_handlers: Vec<String>,
+    #[serde(default)]
+    pub wait_for: Vec<String>,
+    #[serde(default)]
+    pub max_duration: Option<f32>,
+    #[serde(default)]
+    pub min_distance: Option<f32>,
+    #[serde(default)]
+    pub pointers: Option<u32>,
+}
+
+/// Result returned when a `<scroll-view>` changes scroll offset.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScrollChangeEvent {
+    pub id: String,
+    pub scroll_left: f32,
+    pub scroll_top: f32,
+    pub scroll_width: f32,
+    pub scroll_height: f32,
+    pub delta_x: f32,
+    pub delta_y: f32,
+    pub hit_upper: bool,
+    pub hit_lower: bool,
 }
 
 /// Hit-test output for pointer/touch events on the Skyline surface.
@@ -263,6 +307,9 @@ pub struct HitTestResult {
     pub rect: NodeRect,
     /// Ancestor chain from target up to root (view IDs), for event routing and hover tracking.
     pub path: Vec<String>,
+    /// Ordered Skyline gesture handlers along `path` (innermost first).
+    #[serde(default)]
+    pub gestures: Vec<GestureTarget>,
 }
 
 /// Tree inspection snapshot for DevTools & acceptance assertions.

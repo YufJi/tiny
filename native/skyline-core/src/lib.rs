@@ -11,10 +11,11 @@ pub mod ops;
 pub mod style;
 pub mod tree;
 
-pub use display_list::{DisplayList, Matrix2D, PaintCommand};
+pub use display_list::{compute_image_rects, DisplayList, Matrix2D, PaintCommand, RichTextRun};
 pub use ops::{
-    HitTestResult, InspectSkylineNode, NodeRect, SkylineFeatureFlags, SkylineOp, SkylineViewport,
-    StyleSheetInput, TextMeasureRequest, TextMeasureResult,
+    GestureTarget, HitTestResult, InspectSkylineNode, NodeRect, ScrollChangeEvent,
+    SkylineFeatureFlags, SkylineOp, SkylineViewport, StyleSheetInput, TextMeasureRequest,
+    TextMeasureResult,
 };
 pub use style::{GradientStop, PaintBorderSide, PaintBorders, PaintFill};
 pub use tree::{SkylinePage, TextMeasurer};
@@ -242,5 +243,141 @@ mod tests {
         let cs = page.get_computed_style("v", &["display".into(), "box-sizing".into()]);
         assert_eq!(cs["display"], "block");
         assert_eq!(cs["box-sizing"], "content-box");
+    }
+
+    #[test]
+    fn rich_text_with_nested_span_decode_and_max_lines() {
+        let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+        page.append_style_sheet(StyleSheetInput {
+            path: "pages/rich/rich.wxss".into(),
+            content: ".hl { color: #ff0000; font-weight: 700; }".into(),
+            scope_id: None,
+        });
+        page.apply_ops(&[
+            SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+            SkylineOp::SetRoot { id: "root".into() },
+            SkylineOp::CreateElement { id: "txt".into(), tag: "text".into(), styling_name: Some("text".into()) },
+            SkylineOp::SetAttribute { id: "txt".into(), name: "decode".into(), value: json!(true) },
+            SkylineOp::SetAttribute { id: "txt".into(), name: "max-lines".into(), value: json!(2) },
+            SkylineOp::SetStyle { id: "txt".into(), value: "font-size: 16px; color: #111111;".into() },
+            SkylineOp::CreateText { id: "t1".into(), text: "Hello&nbsp;".into() },
+            SkylineOp::CreateElement { id: "sp".into(), tag: "span".into(), styling_name: Some("span".into()) },
+            SkylineOp::AddClass { id: "sp".into(), value: "hl".into(), scope: None },
+            SkylineOp::CreateText { id: "t2".into(), text: "Skyline".into() },
+            SkylineOp::AppendChild { parent: "sp".into(), child: "t2".into() },
+            SkylineOp::AppendChild { parent: "txt".into(), child: "t1".into() },
+            SkylineOp::AppendChild { parent: "txt".into(), child: "sp".into() },
+            SkylineOp::AppendChild { parent: "root".into(), child: "txt".into() },
+        ]);
+
+        let dl = page.layout_and_paint();
+        let rich = dl.commands.iter().find_map(|c| match c {
+            PaintCommand::DrawRichText { runs, max_lines, .. } => Some((runs, max_lines)),
+            _ => None,
+        });
+        let (runs, max_lines) = rich.expect("DrawRichText command emitted");
+        assert_eq!(*max_lines, Some(2));
+        assert_eq!(runs.len(), 2);
+        assert_eq!(runs[0].text, "Hello\u{00A0}");
+        assert_eq!(runs[1].text, "Skyline");
+        assert_eq!(runs[1].color, [255, 0, 0, 255]);
+        assert_eq!(runs[1].font_weight, "700");
+    }
+
+    #[test]
+    fn image_width_fix_and_mode_rects() {
+        let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+        page.apply_ops(&[
+            SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+            SkylineOp::SetRoot { id: "root".into() },
+            SkylineOp::CreateElement { id: "img".into(), tag: "image".into(), styling_name: Some("image".into()) },
+            SkylineOp::SetAttribute { id: "img".into(), name: "src".into(), value: json!("assets/hero.png") },
+            SkylineOp::SetAttribute { id: "img".into(), name: "mode".into(), value: json!("widthFix") },
+            SkylineOp::SetStyle { id: "img".into(), value: "width: 200px;".into() },
+            SkylineOp::AppendChild { parent: "root".into(), child: "img".into() },
+        ]);
+
+        // Natural 400x200 image in widthFix mode at width=200px -> height=100px!
+        assert!(page.set_image_metrics("img", 400.0, 200.0));
+        let dl = page.layout_and_paint();
+        let rects = page.measure(&["img".into()]);
+        assert!((rects["img"].width - 200.0).abs() < 0.5);
+        assert!((rects["img"].height - 100.0).abs() < 0.5);
+        assert!(dl.commands.iter().any(|c| matches!(c, PaintCommand::DrawImage { src, mode, .. } if src == "assets/hero.png" && mode == "widthFix")));
+
+        // Verify aspectFit and aspectFill geometry helper directly.
+        let (_, fit_dst) = compute_image_rects("aspectFit", 100.0, 100.0, 200.0, 100.0);
+        assert_eq!(fit_dst, [0.0, 25.0, 100.0, 50.0]);
+        let (fill_src, fill_dst) = compute_image_rects("aspectFill", 100.0, 100.0, 200.0, 100.0);
+        assert_eq!(fill_src, [50.0, 0.0, 100.0, 100.0]);
+        assert_eq!(fill_dst, [0.0, 0.0, 100.0, 100.0]);
+    }
+
+    #[test]
+    fn scroll_view_clips_scrolls_and_updates_hit_test() {
+        let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+        page.apply_ops(&[
+            SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+            SkylineOp::SetRoot { id: "root".into() },
+            SkylineOp::CreateElement { id: "sv".into(), tag: "scroll-view".into(), styling_name: Some("scroll-view".into()) },
+            SkylineOp::SetAttribute { id: "sv".into(), name: "scroll-y".into(), value: json!(true) },
+            SkylineOp::SetStyle { id: "sv".into(), value: "width: 200px; height: 100px;".into() },
+            SkylineOp::CreateElement { id: "i1".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::SetId { id: "i1".into(), value: "item-1".into() },
+            SkylineOp::SetStyle { id: "i1".into(), value: "width: 200px; height: 80px; flex-shrink: 0;".into() },
+            SkylineOp::CreateElement { id: "i2".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::SetId { id: "i2".into(), value: "item-2".into() },
+            SkylineOp::SetStyle { id: "i2".into(), value: "width: 200px; height: 80px; flex-shrink: 0;".into() },
+            SkylineOp::CreateElement { id: "i3".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::SetId { id: "i3".into(), value: "item-3".into() },
+            SkylineOp::SetStyle { id: "i3".into(), value: "width: 200px; height: 80px; flex-shrink: 0;".into() },
+            SkylineOp::AppendChild { parent: "sv".into(), child: "i1".into() },
+            SkylineOp::AppendChild { parent: "sv".into(), child: "i2".into() },
+            SkylineOp::AppendChild { parent: "sv".into(), child: "i3".into() },
+            SkylineOp::AppendChild { parent: "root".into(), child: "sv".into() },
+        ]);
+
+        let _ = page.layout_and_paint();
+        // Initially (50, 40) hits i1.
+        assert_eq!(page.hit_test(50.0, 40.0).unwrap().target_id, "i1");
+        // Scroll down by 120px -> i2 (80..160) & i3 (160..240) enter viewport!
+        let change = page.scroll_node_by("sv", 0.0, 120.0).expect("scroll changed");
+        assert!((change.scroll_top - 120.0).abs() < 0.5);
+        assert!((change.scroll_height - 240.0).abs() < 0.5);
+        assert!(change.hit_lower);
+
+        let _ = page.layout_and_paint();
+        // At (50, 60) in viewport, scrolled Y = 60 + 120 = 180 -> hits i3!
+        assert_eq!(page.hit_test(50.0, 60.0).unwrap().target_id, "i3");
+        assert_eq!(page.find_scrollable_at(50.0, 60.0, false, true).as_deref(), Some("sv"));
+    }
+
+    #[test]
+    fn gesture_handler_chain_extracted_by_hit_test() {
+        let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+        page.apply_ops(&[
+            SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+            SkylineOp::SetRoot { id: "root".into() },
+            SkylineOp::CreateElement { id: "pan".into(), tag: "pan-gesture-handler".into(), styling_name: Some("pan-gesture-handler".into()) },
+            SkylineOp::SetAttribute { id: "pan".into(), name: "tag".into(), value: json!("outer-pan") },
+            SkylineOp::SetAttribute { id: "pan".into(), name: "simultaneous-handlers".into(), value: json!(["inner-tap"]) },
+            SkylineOp::CreateElement { id: "tap".into(), tag: "tap-gesture-handler".into(), styling_name: Some("tap-gesture-handler".into()) },
+            SkylineOp::SetAttribute { id: "tap".into(), name: "tag".into(), value: json!("inner-tap") },
+            SkylineOp::CreateElement { id: "box".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::SetStyle { id: "box".into(), value: "width: 120px; height: 80px;".into() },
+            SkylineOp::AppendChild { parent: "tap".into(), child: "box".into() },
+            SkylineOp::AppendChild { parent: "pan".into(), child: "tap".into() },
+            SkylineOp::AppendChild { parent: "root".into(), child: "pan".into() },
+        ]);
+
+        let _ = page.layout_and_paint();
+        let hit = page.hit_test(40.0, 40.0).expect("hit box");
+        assert_eq!(hit.target_id, "box");
+        assert_eq!(hit.gestures.len(), 2);
+        assert_eq!(hit.gestures[0].kind, "tap");
+        assert_eq!(hit.gestures[0].tag, "inner-tap");
+        assert_eq!(hit.gestures[1].kind, "pan");
+        assert_eq!(hit.gestures[1].tag, "outer-pan");
+        assert_eq!(hit.gestures[1].simultaneous_handlers, vec!["inner-tap"]);
     }
 }

@@ -1080,6 +1080,7 @@ dependencies = [
  "serde_json",
  "thiserror",
  "tiny-host-core",
+ "tiny-skyline-core",
  "uniffi",
 ]
 

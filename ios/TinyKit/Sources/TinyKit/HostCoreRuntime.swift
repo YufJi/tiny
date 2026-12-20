@@ -59,7 +59,7 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
   private var currentNetworkType = "wifi"
   private var initialPageId: String?
   private var smokeNavigationStarted = false
-  private var surfaces: [String: NativeRenderSurface] = [:]
+  private var surfaces: [String: any TinyRenderSurface] = [:]
   private var storage: [String: Any] = [:]
   /// Scopes granted through `identity.authorize`, the iOS mock of WeChat's
   /// permission model.
@@ -332,7 +332,7 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
     payload: [String: Any]
   ) {
     let targetPageId = pageId.isEmpty ? (activePageId ?? "") : pageId
-    guard !targetPageId.isEmpty, let surface = surfaces[targetPageId] else {
+    guard !targetPageId.isEmpty, let surface = surfaces[targetPageId] as? NativeRenderSurface else {
       try? core?.renderHostResult(
         requestId: requestId,
         result: ["status": "error", "errMsg": "showKeyboard:fail page is not active"]
@@ -634,7 +634,7 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
     appVisible = visible
     if !visible, let activePageId {
       cancelPendingNativeKeyboardShow(reason: "app is hidden")
-      surfaces[activePageId]?.webView.endEditing(true)
+      (surfaces[activePageId] as? NativeRenderSurface)?.webView.endEditing(true)
       nativeKeyboard?.endEditing()
     }
     try? core?.command([
@@ -706,14 +706,24 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
     surfaces[pageId]?.receive(frame: frame)
   }
 
-  func createPage(pageId: String, path: String) {
-    let surface = NativeRenderSurface(
-      pageId: pageId,
-      appId: app.id,
-      runtimeRoot: runtimeRoot,
-      appRoot: appRoot,
-      templatesSource: renderTemplatesSource
-    )
+  func createPage(pageId: String, path: String, renderer: String) {
+    let surface: any TinyRenderSurface
+    if renderer == "skyline" {
+      do {
+        surface = try SkylineRenderSurface(pageId: pageId, appId: app.id, appRoot: appRoot)
+      } catch {
+        fail("failed to create SkylineRenderSurface for \(pageId): \(error)")
+        return
+      }
+    } else {
+      surface = NativeRenderSurface(
+        pageId: pageId,
+        appId: app.id,
+        runtimeRoot: runtimeRoot,
+        appRoot: appRoot,
+        templatesSource: renderTemplatesSource
+      )
+    }
     surface.view.frame = container.bounds
     surface.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     surface.onFrame = { [weak self] frame in
@@ -753,7 +763,7 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
       nativeKeyboard = nil
       nativeKeyboardPageId = nil
       if let previousId {
-        surfaces[previousId]?.sameLayerHost.detachAll()
+        (surfaces[previousId] as? NativeRenderSurface)?.sameLayerHost.detachAll()
       }
     }
     guard let newSurface = surfaces[pageId] else {
@@ -836,8 +846,8 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
   }
 
   private func animatePageTransition(
-    from oldSurface: NativeRenderSurface?,
-    to newSurface: NativeRenderSurface,
+    from oldSurface: (any TinyRenderSurface)?,
+    to newSurface: any TinyRenderSurface,
     kind: PageTransitionKind,
     interactive: Bool,
     pageId: String
@@ -983,8 +993,8 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
   }
 
   private func cancelInteractiveBack(
-    current: NativeRenderSurface,
-    previous: NativeRenderSurface,
+    current: any TinyRenderSurface,
+    previous: any TinyRenderSurface,
     width: CGFloat
   ) {
     pageTransitionInProgress = true
@@ -1161,13 +1171,13 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
         cancelPendingNativeKeyboardShow(reason: "keyboard hidden")
       }
       if let targetPageId {
-        surfaces[targetPageId]?.webView.endEditing(true)
+        (surfaces[targetPageId] as? NativeRenderSurface)?.webView.endEditing(true)
       }
       if let keyboard = nativeKeyboard,
          requestedOwnerId == nil || keyboard.ownerId == requestedOwnerId {
         keyboard.endEditing()
         if let targetPageId {
-          surfaces[targetPageId]?.sameLayerHost.detach(
+          (surfaces[targetPageId] as? NativeRenderSurface)?.sameLayerHost.detach(
             marker: sameLayerMarker(keyboard.ownerId)
           )
         }
@@ -1250,7 +1260,7 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
     payload: [String: Any]
   ) {
     let targetPageId = pageId.isEmpty ? (activePageId ?? "") : pageId
-    guard !targetPageId.isEmpty, let surface = surfaces[targetPageId] else {
+    guard !targetPageId.isEmpty, let surface = surfaces[targetPageId] as? NativeRenderSurface else {
       try? core?.renderHostResult(requestId: requestId, result: ["status": "error"])
       return
     }

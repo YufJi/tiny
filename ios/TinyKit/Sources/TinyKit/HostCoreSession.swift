@@ -6,7 +6,7 @@ import Foundation
 protocol HostCoreActionSink: AnyObject {
   func sendServiceFrame(_ frame: String)
   func sendRenderFrame(pageId: String, frame: String)
-  func createPage(pageId: String, path: String)
+  func createPage(pageId: String, path: String, renderer: String)
   func activatePage(pageId: String)
   func destroyPage(pageId: String)
   func setAppVisible(_ visible: Bool)
@@ -163,7 +163,8 @@ final class HostCoreSession {
       case "createPage":
         if let pageId = action["pageId"] as? String,
            let path = action["path"] as? String {
-          sink?.createPage(pageId: pageId, path: path)
+          let renderer = action["renderer"] as? String ?? "webview"
+          sink?.createPage(pageId: pageId, path: path, renderer: renderer)
         }
       case "activatePage":
         if let pageId = action["pageId"] as? String {

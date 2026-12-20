@@ -295,6 +295,13 @@ impl StyleEngine {
         format!(
             "page {{ {default_display} {default_box_sizing} width: 100%; min-height: 100%; }}\n\
              view {{ {default_display} {default_box_sizing} }}\n\
+             scroll-view {{ {default_display} {default_box_sizing} overflow: hidden; }}\n\
+             text {{ {default_box_sizing} }}\n\
+             span {{ display: inline; }}\n\
+             image {{ {default_box_sizing} display: block; overflow: hidden; }}\n\
+             tap-gesture-handler, double-tap-gesture-handler, long-press-gesture-handler, \
+             pan-gesture-handler, horizontal-drag-gesture-handler, vertical-drag-gesture-handler, \
+             scale-gesture-handler, force-press-gesture-handler {{ {default_display} {default_box_sizing} }}\n\
              .__wx_builtin_component_hidden__ {{ display: none !important; }}\n\
              .__wx_display_block__ {{ display: block; }}\n"
         )

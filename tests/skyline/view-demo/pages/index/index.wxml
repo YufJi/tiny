@@ -30,5 +30,26 @@
     <view id="anim-box" class="anim-box">Worklet Box</view>
   </view>
 
-  <view id="rect-info" class="meta">Rect: {{rectSummary}}</view>
+  <view class="row">
+    <image id="demo-img" class="demo-img" src="/assets/badge.png" mode="aspectFit" bindload="onImageLoad" />
+    <view class="rich-box">
+      <text id="rich-text" class="rich-line" decode max-lines="2">Rich <span class="rich-accent">Skyline</span>&nbsp;Text ({{imgInfo}})</text>
+      <view id="rect-info" class="meta">Rect: {{rectSummary}}</view>
+    </view>
+  </view>
+
+  <view class="row">
+    <scroll-view id="demo-scroll" class="demo-scroll" scroll-y bindscroll="onScroll">
+      <view id="sv-item-1" class="sv-item">Scroll Item 1</view>
+      <view id="sv-item-2" class="sv-item">Scroll Item 2</view>
+      <view id="sv-item-3" class="sv-item">Scroll Item 3</view>
+      <view id="sv-item-4" class="sv-item" bindtap="onTapScrollItem4">Scroll Item 4</view>
+    </scroll-view>
+    <pan-gesture-handler id="demo-pan" tag="box-pan" worklet:ongesture="onPanGesture">
+      <view id="pan-box" class="pan-box">
+        <view class="pan-title">Pan Me</view>
+        <view id="pan-status" class="pan-sub">dx={{panDx}} sv={{scrollTop}} hit4={{hitItem4}}</view>
+      </view>
+    </pan-gesture-handler>
+  </view>
 </view>

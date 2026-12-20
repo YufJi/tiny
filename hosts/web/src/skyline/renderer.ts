@@ -7,12 +7,15 @@ import type {
   TreeRenderer,
 } from '@tiny/runtime'
 import { createCanvasTextMeasurer, paintSkylineDisplayList } from './canvas-painter'
+import { SkylineGestureArena } from './gesture-arena'
+import { SkylineImageCache } from './image-cache'
 import type {
   SkylineDisplayList,
   SkylineHitTestResult,
   SkylineHoverConfig,
   SkylineInspectNode,
   SkylineNodeRect,
+  SkylineScrollChangeEvent,
   WasmSkylinePageFactory,
   WasmSkylinePageLike,
 } from './types'
@@ -156,6 +159,42 @@ export function createSkylineCanvasRenderer(
   let initPromise: Promise<WasmSkylinePageLike> | null = null
   let disposed = false
 
+  const imageCache = new SkylineImageCache(
+    (nodeId, _src, naturalWidth, naturalHeight) => {
+      if (disposed || !wasmPage) return
+      wasmPage.set_image_metrics?.(nodeId, naturalWidth, naturalHeight)
+      schedulePaint()
+      eventSink?.({
+        id: nodeId,
+        targetId: nodeId,
+        name: 'load',
+        pageId,
+        detail: { width: naturalWidth, height: naturalHeight },
+      })
+    },
+    (nodeId, _src, errMsg) => {
+      if (disposed) return
+      eventSink?.({
+        id: nodeId,
+        targetId: nodeId,
+        name: 'error',
+        pageId,
+        detail: { errMsg },
+      })
+    },
+  )
+
+  const gestureArena = new SkylineGestureArena((nodeId, detail) => {
+    if (disposed) return
+    eventSink?.({
+      id: nodeId,
+      targetId: nodeId,
+      name: 'ongesture',
+      pageId,
+      detail,
+    })
+  })
+
   // Track render waiters resolved once layout_and_paint finishes.
   let paintScheduled = false
   let renderWaiters: Array<() => void> = []
@@ -229,7 +268,13 @@ export function createSkylineCanvasRenderer(
       const raw = wasmPage.layout_and_paint()
       const displayList = JSON.parse(raw) as SkylineDisplayList
       lastDisplayList = displayList
-      paintSkylineDisplayList(canvas, ctx, displayList, Number(view?.devicePixelRatio) || 2)
+      paintSkylineDisplayList(
+        canvas,
+        ctx,
+        displayList,
+        Number(view?.devicePixelRatio) || 2,
+        imageCache,
+      )
     } catch (error) {
       diagnosticSink?.({
         severity: 'error',
@@ -308,11 +353,54 @@ export function createSkylineCanvasRenderer(
     pointerId: number
     startX: number
     startY: number
+    lastX: number
+    lastY: number
     targetHit: SkylineHitTestResult
+    scrollNodeId?: string
     moved: boolean
     longpressed: boolean
     longpressTimer?: ReturnType<typeof setTimeout>
   } | null = null
+
+  const emitScrollEvents = (rawJson: string | undefined): boolean => {
+    if (!rawJson || rawJson === 'null') return false
+    const change = JSON.parse(rawJson) as SkylineScrollChangeEvent | null
+    if (!change) return false
+    eventSink?.({
+      id: change.id,
+      targetId: change.id,
+      name: 'scroll',
+      pageId,
+      detail: {
+        scrollLeft: change.scrollLeft,
+        scrollTop: change.scrollTop,
+        scrollWidth: change.scrollWidth,
+        scrollHeight: change.scrollHeight,
+        deltaX: change.deltaX,
+        deltaY: change.deltaY,
+      },
+    })
+    if (change.hitUpper) {
+      eventSink?.({
+        id: change.id,
+        targetId: change.id,
+        name: 'scrolltoupper',
+        pageId,
+        detail: { direction: Math.abs(change.deltaX) > Math.abs(change.deltaY) ? 'left' : 'top' },
+      })
+    }
+    if (change.hitLower) {
+      eventSink?.({
+        id: change.id,
+        targetId: change.id,
+        name: 'scrolltolower',
+        pageId,
+        detail: { direction: Math.abs(change.deltaX) > Math.abs(change.deltaY) ? 'right' : 'bottom' },
+      })
+    }
+    schedulePaint()
+    return true
+  }
 
   const runHitTest = (clientX: number, clientY: number): SkylineHitTestResult | null => {
     if (!wasmPage) return null
@@ -369,12 +457,20 @@ export function createSkylineCanvasRenderer(
     if (evt.button !== 0 && evt.pointerType === 'mouse') return
     const hit = runHitTest(evt.clientX, evt.clientY)
     if (!hit) return
+    const bounds = canvas.getBoundingClientRect()
+    const localX = evt.clientX - bounds.left
+    const localY = evt.clientY - bounds.top
+    gestureArena.onPointerDown(evt.pointerId, localX, localY, evt.timeStamp || Date.now(), hit.gestures ?? [])
+    const scrollNodeId = wasmPage?.find_scrollable_at?.(localX, localY, true, true)
     if (activePointer?.longpressTimer) clearTimeout(activePointer.longpressTimer)
     const state = {
       pointerId: evt.pointerId,
       startX: evt.clientX,
       startY: evt.clientY,
+      lastX: evt.clientX,
+      lastY: evt.clientY,
       targetHit: hit,
+      ...(scrollNodeId ? { scrollNodeId } : {}),
       moved: false,
       longpressed: false,
       longpressTimer: setTimeout(() => {
@@ -390,6 +486,14 @@ export function createSkylineCanvasRenderer(
 
   const onPointerMove = (evt: PointerEvent): void => {
     if (!activePointer || activePointer.pointerId !== evt.pointerId) return
+    const bounds = canvas.getBoundingClientRect()
+    const localX = evt.clientX - bounds.left
+    const localY = evt.clientY - bounds.top
+    gestureArena.onPointerMove(evt.pointerId, localX, localY, evt.timeStamp || Date.now())
+    const stepDx = evt.clientX - activePointer.lastX
+    const stepDy = evt.clientY - activePointer.lastY
+    activePointer.lastX = evt.clientX
+    activePointer.lastY = evt.clientY
     const dx = evt.clientX - activePointer.startX
     const dy = evt.clientY - activePointer.startY
     if (Math.hypot(dx, dy) > TAP_DRIFT_PX) {
@@ -399,11 +503,22 @@ export function createSkylineCanvasRenderer(
         activePointer.longpressTimer = undefined
       }
     }
+    if (activePointer.moved && activePointer.scrollNodeId && !gestureArena.hasActiveDragClaim) {
+      const raw = wasmPage?.scroll_node_by?.(activePointer.scrollNodeId, -stepDx, -stepDy)
+      emitScrollEvents(raw)
+    }
     emitPointerEvent('touchmove', activePointer.targetHit, evt.clientX, evt.clientY, evt.pointerId)
   }
 
   const onPointerUp = (evt: PointerEvent): void => {
     if (!activePointer || activePointer.pointerId !== evt.pointerId) return
+    const bounds = canvas.getBoundingClientRect()
+    gestureArena.onPointerUp(
+      evt.pointerId,
+      evt.clientX - bounds.left,
+      evt.clientY - bounds.top,
+      evt.timeStamp || Date.now(),
+    )
     const state = activePointer
     activePointer = null
     if (state.longpressTimer) clearTimeout(state.longpressTimer)
@@ -417,6 +532,7 @@ export function createSkylineCanvasRenderer(
 
   const onPointerCancel = (evt: PointerEvent): void => {
     if (!activePointer || activePointer.pointerId !== evt.pointerId) return
+    gestureArena.onPointerCancel(evt.pointerId)
     const state = activePointer
     activePointer = null
     if (state.longpressTimer) clearTimeout(state.longpressTimer)
@@ -426,6 +542,15 @@ export function createSkylineCanvasRenderer(
 
   const onWheel = (evt: WheelEvent): void => {
     if (!wasmPage) return
+    const bounds = canvas.getBoundingClientRect()
+    const x = evt.clientX - bounds.left
+    const y = evt.clientY - bounds.top
+    const preferX = Math.abs(evt.deltaX) > Math.abs(evt.deltaY)
+    const scrollId = wasmPage.find_scrollable_at?.(x, y, preferX || evt.deltaX !== 0, !preferX || evt.deltaY !== 0)
+    if (scrollId) {
+      const raw = wasmPage.scroll_node_by?.(scrollId, evt.deltaX, evt.deltaY)
+      if (emitScrollEvents(raw)) return
+    }
     const next = wasmPage.scroll_top() + evt.deltaY
     wasmPage.set_scroll_top(next)
     schedulePaint()
@@ -466,6 +591,11 @@ export function createSkylineCanvasRenderer(
     computedStyle: (id: string, props: string[]) => (
       wasmPage ? JSON.parse(wasmPage.get_computed_style(id, JSON.stringify(props))) : {}
     ),
+    scrollNodeBy: (id: string, dx: number, dy: number) => {
+      const raw = wasmPage?.scroll_node_by?.(id, dx, dy)
+      emitScrollEvents(raw)
+      return raw ? JSON.parse(raw) : null
+    },
   }
 
   // Kick off WASM instantiation immediately so it is ready by the time `tree.flow` arrives.
@@ -570,6 +700,8 @@ export function createSkylineCanvasRenderer(
       hoverTimers.clear()
       if (activePointer?.longpressTimer) clearTimeout(activePointer.longpressTimer)
       activePointer = null
+      gestureArena.dispose()
+      imageCache.dispose()
       wasmPage?.free?.()
       wasmPage = null
       canvas.remove()

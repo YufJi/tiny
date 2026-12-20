@@ -4,7 +4,7 @@
 //! Rust `float-pigment-css` + `float-pigment-forest` + `DisplayList` + `HitTest`
 //! engine drives the Canvas2D Skyline surface on Web and native surfaces on iOS/Android.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use js_sys::Function;
 use serde::Serialize;
@@ -13,6 +13,11 @@ use tiny_skyline_core::{
     TextMeasureRequest, TextMeasureResult,
 };
 use wasm_bindgen::prelude::*;
+
+struct SendJsFunction(Function);
+// SAFETY: wasm32 browser execution is single-threaded.
+unsafe impl Send for SendJsFunction {}
+unsafe impl Sync for SendJsFunction {}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -51,12 +56,12 @@ impl WasmSkylinePage {
 
     /// Register a host JS text measurer `(reqJson: string) => { width: number, height: number } | string`.
     pub fn set_text_measurer(&mut self, callback: Function) {
-        let cb = Rc::new(callback);
-        self.page.set_text_measurer(Rc::new(move |req: &TextMeasureRequest| {
+        let cb = Arc::new(SendJsFunction(callback));
+        self.page.set_text_measurer(Arc::new(move |req: &TextMeasureRequest| {
             let Ok(req_json) = serde_json::to_string(req) else {
                 return tiny_skyline_core::layout::fallback_measure_text(req);
             };
-            let result = cb.call1(&JsValue::NULL, &JsValue::from_str(&req_json));
+            let result = cb.0.call1(&JsValue::NULL, &JsValue::from_str(&req_json));
             if let Ok(val) = result {
                 if let Some(json_str) = val.as_string() {
                     if let Ok(parsed) = serde_json::from_str::<TextMeasureResult>(&json_str) {
@@ -159,5 +164,31 @@ impl WasmSkylinePage {
         let tree = self.page.inspect_tree();
         serde_json::to_string(&tree)
             .map_err(|e| JsValue::from_str(&format!("failed to serialize inspect tree: {e}")))
+    }
+
+    pub fn set_image_metrics(&mut self, id: &str, natural_width: f32, natural_height: f32) -> bool {
+        self.page.set_image_metrics(id, natural_width, natural_height)
+    }
+
+    pub fn scroll_node_by(&mut self, id: &str, delta_x: f32, delta_y: f32) -> Result<String, JsValue> {
+        let changed = self.page.scroll_node_by(id, delta_x, delta_y);
+        serde_json::to_string(&changed)
+            .map_err(|e| JsValue::from_str(&format!("failed to serialize scroll change: {e}")))
+    }
+
+    pub fn scroll_node_to(&mut self, id: &str, scroll_left: Option<f32>, scroll_top: Option<f32>) -> Result<String, JsValue> {
+        let changed = self.page.scroll_node_to(id, scroll_left, scroll_top);
+        serde_json::to_string(&changed)
+            .map_err(|e| JsValue::from_str(&format!("failed to serialize scroll change: {e}")))
+    }
+
+    pub fn find_scrollable_at(
+        &mut self,
+        x: f32,
+        y: f32,
+        allow_x: bool,
+        allow_y: bool,
+    ) -> Option<String> {
+        self.page.find_scrollable_at(x, y, allow_x, allow_y)
     }
 }

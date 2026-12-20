@@ -201,6 +201,7 @@ export class LogicTreeAdapter {
     })
     this.composedBackend = new ComposedLogicBackendContext({
       ...(recordNodeOp ? { nodeOperations: recordNodeOp } : {}),
+      ...(options.resolveAssetUrl ? { resolveAssetUrl: options.resolveAssetUrl } : {}),
     })
     this.componentDefinitions = options.componentDefinitions
     this.manifest = options.manifest
@@ -1279,6 +1280,27 @@ export class LogicTreeAdapter {
         ...(extraFields ? { extraFields } : {}),
         handleListenerReturn,
       })
+      // Skyline `*-gesture-handler` supports `on-gesture-event="fn"` and `worklet:ongesture="fn"`
+      // in addition to standard `bind:ongesture="fn"`.
+      if (payload.name === 'ongesture' && (node as unknown) instanceof ComposedLogicBackendElement) {
+        const composedNode = node as unknown as ComposedLogicBackendElement
+        const handlerName = composedNode.attributes.get('worklet:ongesture')
+          ?? composedNode.attributes.get('worklet:on-gesture-event')
+          ?? composedNode.attributes.get('on-gesture-event')
+          ?? composedNode.attributes.get('onGestureEvent')
+        if (typeof handlerName === 'string' && handlerName.length > 0) {
+          const ownerHost = (element as unknown as {
+            ownerShadowRoot?: { getHostNode?: () => glassEasel.GeneralComponent | null }
+          }).ownerShadowRoot?.getHostNode?.()
+          const caller = (ownerHost as unknown as {
+            getMethodCaller?: () => Record<string, unknown>
+          } | undefined)?.getMethodCaller?.()
+          const fn = caller?.[handlerName]
+          if (typeof fn === 'function') {
+            ;(fn as (evt: unknown) => void).call(caller, detail)
+          }
+        }
+      }
       onListenerReturn?.(listenerReturn)
     } finally {
       this.activeTouches = undefined

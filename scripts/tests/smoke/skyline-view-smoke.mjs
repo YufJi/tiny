@@ -179,7 +179,9 @@ try {
   await skyFrame.waitForFunction(
     () => {
       const dl = window.__tinySkylineDebug?.displayList
-      return Boolean(dl?.commands?.some((c) => c.op === 'drawText' && c.text.includes('Rect: 170x')))
+      const hasRect = dl?.commands?.some((c) => c.op === 'drawText' && c.text.includes('Rect: 170x'))
+      const hasImg = dl?.commands?.some((c) => c.op === 'drawRichText' && c.runs?.some((r) => r.text.includes('64x64')))
+      return Boolean(hasRect && hasImg)
     },
     null,
     { timeout: 15_000 },
@@ -208,6 +210,9 @@ try {
     const navBtn = findById(tree, 'nav-webview')
     const animBox = findById(tree, 'anim-box')
     const rectInfo = findById(tree, 'rect-info')
+    const demoImg = findById(tree, 'demo-img')
+    const demoScroll = findById(tree, 'demo-scroll')
+    const panBox = findById(tree, 'pan-box')
 
     const ctx = canvas.getContext('2d')
     const dpr = window.devicePixelRatio || 2
@@ -216,8 +221,15 @@ try {
       const py = Math.round((rect.top + Math.min(8, rect.height * 0.25)) * dpr)
       return [...ctx.getImageData(px, py, 1, 1).data]
     }
+    const sampleCornerPixel = (rect) => {
+      const px = Math.round((rect.left + 8) * dpr)
+      const py = Math.round((rect.top + 8) * dpr)
+      return [...ctx.getImageData(px, py, 1, 1).data]
+    }
 
     const texts = dl.commands.filter((c) => c.op === 'drawText').map((c) => c.text)
+    const richCmd = dl.commands.find((c) => c.op === 'drawRichText')
+    const imgCmd = dl.commands.find((c) => c.op === 'drawImage')
     return {
       domViews,
       canvasSize: { w: canvas.width, h: canvas.height },
@@ -228,9 +240,15 @@ try {
       navBtnRect: navBtn?.rect,
       animBoxId: animBox?.id,
       animBoxRect: animBox?.rect,
+      demoImgRect: demoImg?.rect,
+      demoScrollRect: demoScroll?.rect,
+      panBoxRect: panBox?.rect,
       rectInfoText: rectInfo?.children?.[0]?.text,
       pageCardPixel: pageCard ? samplePixel(pageCard.rect) : null,
       badgePixel: badgeBox ? samplePixel(badgeBox.rect) : null,
+      imgEdgePixel: demoImg ? sampleCornerPixel(demoImg.rect) : null,
+      richRuns: richCmd?.runs ?? [],
+      imgCmd,
       texts,
     }
   })
@@ -253,7 +271,18 @@ try {
   )
   assert(initialAudit.texts.some((t) => t.includes('(skyline)')), `Expected renderer=skyline in text: ${JSON.stringify(initialAudit.texts)}`)
   assert(initialAudit.texts.some((t) => t.includes('Slot OK')), 'Expected composed <slot /> text in badge')
-  console.log('✓ Skyline Canvas2D render, DPR pixels, rpx layout, styleScope isolation & <slot /> verified')
+  // Verify <text> + <span> rich inline runs + decode + max-lines.
+  assert(
+    initialAudit.richRuns.some((r) => r.text === 'Skyline' && r.color[0] === 235 && r.color[1] === 47 && r.color[2] === 150 && r.fontWeight === '700'),
+    `Expected pink bold Skyline span run, got ${JSON.stringify(initialAudit.richRuns)}`,
+  )
+  // Verify <image> decoded 64x64 PNG & painted real orange #fa541c pixels on canvas.
+  assert(initialAudit.imgCmd?.naturalWidth === 64 && initialAudit.imgCmd?.naturalHeight === 64, `Image metrics missing: ${JSON.stringify(initialAudit.imgCmd)}`)
+  assert(
+    initialAudit.imgEdgePixel[0] > 230 && initialAudit.imgEdgePixel[1] > 60 && initialAudit.imgEdgePixel[1] < 110 && initialAudit.imgEdgePixel[2] < 50,
+    `Expected orange #fa541c pixel from badge.png, got ${JSON.stringify(initialAudit.imgEdgePixel)}`,
+  )
+  console.log('✓ Skyline Canvas2D render, DPR pixels, rpx layout, styleScope isolation, <slot />, <text>/<span> & <image> verified')
 
   // Capture initial rendered Skyline screenshot for visual inspection.
   await page.locator('#app').screenshot({ path: screenshotPath })
@@ -298,6 +327,44 @@ try {
   assert(animCheck.opacity <= 0.5 && animCheck.hasTransform, `Worklet animated style did not reach DisplayList: ${JSON.stringify(animCheck)}`)
   await page.locator('#app').screenshot({ path: animatedScreenshotPath })
   console.log(`✓ Worklet timing + applyAnimatedStyle verified (opacity=${animCheck.opacity}, translated=${animCheck.hasTransform})`)
+
+  // 3b. Scroll <scroll-view> via wheel & tap scrolled-in item 4!
+  const svRect = initialAudit.demoScrollRect
+  await page.mouse.move(svRect.left + svRect.width * 0.5, svRect.top + svRect.height * 0.5)
+  await page.mouse.wheel(0, 120)
+  await skyFrame.waitForFunction(
+    () => window.__tinySkylineDebug?.displayList?.commands?.some((c) => c.op === 'drawText' && /sv=[1-9]\d*/.test(c.text)),
+    null,
+    { timeout: 10_000 },
+  )
+  // Click near bottom of scroll-view where Scroll Item 4 scrolled into view.
+  await page.mouse.click(svRect.left + svRect.width * 0.5, svRect.top + svRect.height - 18)
+  await skyFrame.waitForFunction(
+    () => window.__tinySkylineDebug?.displayList?.commands?.some((c) => c.op === 'drawText' && c.text.includes('hit4=1')),
+    null,
+    { timeout: 10_000 },
+  )
+  console.log('✓ <scroll-view> wheel scroll, bindscroll & scrolled hit-test verified')
+
+  // 3c. Drag across <pan-gesture-handler worklet:ongesture="onPanGesture">!
+  const panRect = initialAudit.panBoxRect
+  const panStartX = panRect.left + 20
+  const panStartY = panRect.top + panRect.height * 0.5
+  await page.mouse.move(panStartX, panStartY)
+  await page.mouse.down()
+  await page.mouse.move(panStartX + 20, panStartY, { steps: 3 })
+  await page.mouse.move(panStartX + 55, panStartY, { steps: 4 })
+  await page.mouse.up()
+  await skyFrame.waitForFunction(
+    () => window.__tinySkylineDebug?.displayList?.commands?.some((c) => {
+      if (c.op !== 'drawText') return false
+      const m = /dx=(\d+)/.exec(c.text)
+      return Boolean(m && Number(m[1]) >= 40)
+    }),
+    null,
+    { timeout: 10_000 },
+  )
+  console.log('✓ <pan-gesture-handler worklet:ongesture> drag gesture recognition verified')
 
   // 4. Hybrid navigation: Skyline -> WebView -> navigateBack -> Skyline!
   await clickAt(initialAudit.navBtnRect)

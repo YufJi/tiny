@@ -95,6 +95,68 @@ pub fn resolve_radii(
     ]
 }
 
+/// One styled inline run inside a Skyline `<text>` rich paragraph.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RichTextRun {
+    pub text: String,
+    pub color: [u8; 4],
+    pub font_size: f32,
+    pub font_weight: String,
+    pub font_style: String,
+    pub font_family: String,
+}
+
+/// Compute `(src_rect, dst_rect)` in `[x, y, width, height]` form for all 13 WeChat `<image mode="...">` modes.
+pub fn compute_image_rects(
+    mode: &str,
+    box_w: f32,
+    box_h: f32,
+    nat_w: f32,
+    nat_h: f32,
+) -> ([f32; 4], [f32; 4]) {
+    if box_w <= 0.0 || box_h <= 0.0 || nat_w <= 0.0 || nat_h <= 0.0 {
+        return (
+            [0.0, 0.0, nat_w.max(0.0), nat_h.max(0.0)],
+            [0.0, 0.0, box_w.max(0.0), box_h.max(0.0)],
+        );
+    }
+    let full_src = [0.0, 0.0, nat_w, nat_h];
+    let full_dst = [0.0, 0.0, box_w, box_h];
+    match mode {
+        "scaleToFill" | "widthFix" | "heightFix" | "" => (full_src, full_dst),
+        "aspectFit" => {
+            let scale = (box_w / nat_w).min(box_h / nat_h);
+            let dw = nat_w * scale;
+            let dh = nat_h * scale;
+            (full_src, [(box_w - dw) * 0.5, (box_h - dh) * 0.5, dw, dh])
+        }
+        "aspectFill" => {
+            let scale = (box_w / nat_w).max(box_h / nat_h);
+            let sw = box_w / scale;
+            let sh = box_h / scale;
+            ([(nat_w - sw) * 0.5, (nat_h - sh) * 0.5, sw, sh], full_dst)
+        }
+        _ => {
+            let dx = if mode.contains("left") {
+                0.0
+            } else if mode.contains("right") {
+                box_w - nat_w
+            } else {
+                (box_w - nat_w) * 0.5
+            };
+            let dy = if mode.contains("top") {
+                0.0
+            } else if mode.contains("bottom") {
+                box_h - nat_h
+            } else {
+                (box_h - nat_h) * 0.5
+            };
+            (full_src, [dx, dy, nat_w, nat_h])
+        }
+    }
+}
+
 /// One Canvas2D / CoreGraphics / Skia friendly paint instruction.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -156,6 +218,33 @@ pub enum PaintCommand {
         ellipsis: bool,
         nowrap: bool,
     },
+    DrawRichText {
+        node_id: String,
+        runs: Vec<RichTextRun>,
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+        line_height: f32,
+        text_align: String,
+        max_lines: Option<u32>,
+        ellipsis: bool,
+        nowrap: bool,
+    },
+    DrawImage {
+        node_id: String,
+        src: String,
+        mode: String,
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+        radii: [f32; 4],
+        src_rect: [f32; 4],
+        dst_rect: [f32; 4],
+        natural_width: f32,
+        natural_height: f32,
+    },
 }
 
 /// Complete painted frame emitted by `SkylinePage::layout_and_paint`.
@@ -173,8 +262,17 @@ pub struct DisplayList {
 #[derive(Debug, Clone)]
 pub struct PaintNodeSnapshot {
     pub id: String,
+    pub tag: String,
     pub is_text: bool,
     pub text: String,
+    pub rich_runs: Vec<RichTextRun>,
+    pub max_lines: Option<u32>,
+    pub image_src: Option<String>,
+    pub image_mode: String,
+    pub image_natural_size: (f32, f32),
+    pub is_scroll_view: bool,
+    pub scroll_left: f32,
+    pub scroll_top: f32,
     pub x: f32,
     pub y: f32,
     pub width: f32,
@@ -185,6 +283,9 @@ pub struct PaintNodeSnapshot {
 
 impl PaintNodeSnapshot {
     pub fn should_clip(&self) -> bool {
+        if self.is_scroll_view || self.tag == "image" {
+            return true;
+        }
         matches!(
             self.visual.overflow_x,
             Overflow::Hidden | Overflow::Scroll | Overflow::Auto
@@ -350,6 +451,51 @@ fn paint_node(node: &PaintNodeSnapshot, commands: &mut Vec<PaintCommand>) {
                 });
             }
 
+            // 2b. Image element content (`<image src="..." mode="..." />`).
+            if let Some(src) = &node.image_src {
+                if !src.is_empty() && node.width > 0.0 && node.height > 0.0 {
+                    let (nat_w, nat_h) = node.image_natural_size;
+                    let (src_rect, dst_rect) = compute_image_rects(
+                        &node.image_mode,
+                        node.width,
+                        node.height,
+                        nat_w,
+                        nat_h,
+                    );
+                    commands.push(PaintCommand::DrawImage {
+                        node_id: node.id.clone(),
+                        src: src.clone(),
+                        mode: node.image_mode.clone(),
+                        x: node.x,
+                        y: node.y,
+                        width: node.width,
+                        height: node.height,
+                        radii,
+                        src_rect,
+                        dst_rect,
+                        natural_width: nat_w,
+                        natural_height: nat_h,
+                    });
+                }
+            }
+
+            // 2c. Rich inline `<text>` paragraph runs (supports nested `<span>`/`<text>` + `max-lines`).
+            if !node.rich_runs.is_empty() {
+                commands.push(PaintCommand::DrawRichText {
+                    node_id: node.id.clone(),
+                    runs: node.rich_runs.clone(),
+                    x: node.x,
+                    y: node.y,
+                    width: node.width,
+                    height: node.height,
+                    line_height: node.visual.line_height,
+                    text_align: node.visual.text_align.clone(),
+                    max_lines: node.max_lines,
+                    ellipsis: node.visual.ellipsis || node.max_lines.is_some(),
+                    nowrap: node.visual.nowrap,
+                });
+            }
+
             // 3. Inset box shadows.
             for shadow in &node.visual.box_shadows {
                 if shadow.inset && shadow.color[3] > 0 {
@@ -381,8 +527,20 @@ fn paint_node(node: &PaintNodeSnapshot, commands: &mut Vec<PaintCommand>) {
         });
     }
 
+    let has_scroll_offset = node.is_scroll_view && (node.scroll_left != 0.0 || node.scroll_top != 0.0);
+    if has_scroll_offset {
+        commands.push(PaintCommand::Save);
+        commands.push(PaintCommand::Transform {
+            matrix: [1.0, 0.0, 0.0, 1.0, -node.scroll_left, -node.scroll_top],
+        });
+    }
+
     for idx in node.sorted_child_indices() {
         paint_node(&node.children[idx], commands);
+    }
+
+    if has_scroll_offset {
+        commands.push(PaintCommand::Restore);
     }
 
     if needs_save {

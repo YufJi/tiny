@@ -1,9 +1,11 @@
+import type { SkylineImageCache } from './image-cache'
 import type {
   SkylineDisplayList,
   SkylinePaintBorders,
   SkylinePaintCommand,
   SkylinePaintFill,
   SkylineRgba,
+  SkylineRichTextRun,
   SkylineTextMeasureRequest,
 } from './types'
 
@@ -253,12 +255,115 @@ function drawTextCommand(
   ctx.restore()
 }
 
+type PlacedSegment = {
+  run: SkylineRichTextRun
+  text: string
+  width: number
+}
+
+function drawRichTextCommand(
+  ctx: CanvasRenderingContext2D,
+  cmd: Extract<SkylinePaintCommand, { op: 'drawRichText' }>,
+): void {
+  if (!cmd.runs || cmd.runs.length === 0) return
+  const limit = !cmd.nowrap && cmd.width > 0 ? cmd.width : Infinity
+  const lineHeight = Math.max(12, cmd.lineHeight || 20)
+  const lines: PlacedSegment[][] = [[]]
+  let currentWidth = 0
+
+  for (const run of cmd.runs) {
+    const fontSize = Math.max(1, run.fontSize || 16)
+    ctx.font = buildFontString(run.fontStyle, run.fontWeight, fontSize, run.fontFamily)
+    const paragraphs = run.text.split('\n')
+    paragraphs.forEach((para, pIdx) => {
+      if (pIdx > 0) {
+        lines.push([])
+        currentWidth = 0
+      }
+      let buf = ''
+      let bufW = 0
+      for (const ch of para) {
+        const chW = ctx.measureText(ch).width
+        if (currentWidth + bufW + chW > limit + 0.25 && (lines[lines.length - 1]!.length > 0 || buf.length > 0)) {
+          if (buf.length > 0) {
+            lines[lines.length - 1]!.push({ run, text: buf, width: bufW })
+          }
+          lines.push([])
+          currentWidth = 0
+          buf = ch
+          bufW = chW
+        } else {
+          buf += ch
+          bufW += chW
+        }
+      }
+      if (buf.length > 0) {
+        lines[lines.length - 1]!.push({ run, text: buf, width: bufW })
+        currentWidth += bufW
+      }
+    })
+  }
+
+  const maxLines = cmd.maxLines && cmd.maxLines > 0 ? cmd.maxLines : lines.length
+  const truncated = lines.length > maxLines
+  const visibleLines = lines.slice(0, maxLines)
+  const align = cmd.textAlign === 'center' || cmd.textAlign === 'right' ? cmd.textAlign : 'left'
+
+  ctx.save()
+  ctx.textBaseline = 'top'
+  ctx.textAlign = 'left'
+  visibleLines.forEach((segments, lineIndex) => {
+    const lineWidth = segments.reduce((sum, seg) => sum + seg.width, 0)
+    let cursorX = cmd.x
+    if (align === 'center' && cmd.width > 0) cursorX = cmd.x + Math.max(0, (cmd.width - lineWidth) * 0.5)
+    else if (align === 'right' && cmd.width > 0) cursorX = cmd.x + Math.max(0, cmd.width - lineWidth)
+
+    const isLastTruncated = truncated && cmd.ellipsis && lineIndex === visibleLines.length - 1
+    segments.forEach((seg, segIdx) => {
+      const fontSize = Math.max(1, seg.run.fontSize || 16)
+      ctx.font = buildFontString(seg.run.fontStyle, seg.run.fontWeight, fontSize, seg.run.fontFamily)
+      ctx.fillStyle = rgbaCss(seg.run.color)
+      let text = seg.text
+      if (isLastTruncated && segIdx === segments.length - 1) {
+        text = `${text.slice(0, Math.max(0, text.length - 1))}…`
+      }
+      const verticalPad = Math.max(0, (lineHeight - fontSize) * 0.5)
+      ctx.fillText(text, cursorX, cmd.y + lineIndex * lineHeight + verticalPad)
+      cursorX += seg.width
+    })
+  })
+  ctx.restore()
+}
+
+function drawImageCommand(
+  ctx: CanvasRenderingContext2D,
+  cmd: Extract<SkylinePaintCommand, { op: 'drawImage' }>,
+  imageCache?: SkylineImageCache,
+): void {
+  if (!imageCache || !cmd.src) return
+  const img = imageCache.request(cmd.nodeId, cmd.src)
+  if (!img) return
+  const [sx, sy, sw, sh] = cmd.srcRect
+  const [dx, dy, dw, dh] = cmd.dstRect
+  if (dw <= 0 || dh <= 0) return
+  ctx.save()
+  traceRoundedRect(ctx, cmd.x, cmd.y, cmd.width, cmd.height, cmd.radii)
+  ctx.clip()
+  if (sw > 0 && sh > 0) {
+    ctx.drawImage(img, sx, sy, sw, sh, cmd.x + dx, cmd.y + dy, dw, dh)
+  } else {
+    ctx.drawImage(img, cmd.x + dx, cmd.y + dy, dw, dh)
+  }
+  ctx.restore()
+}
+
 /** Paint a complete Rust `SkylineDisplayList` onto a Canvas2D context. */
 export function paintSkylineDisplayList(
   canvas: HTMLCanvasElement,
   ctx: CanvasRenderingContext2D,
   displayList: SkylineDisplayList,
   dpr: number,
+  imageCache?: SkylineImageCache,
 ): void {
   const safeDpr = Math.max(1, Number.isFinite(dpr) ? dpr : 1)
   const width = Math.max(1, displayList.width)
@@ -339,6 +444,12 @@ export function paintSkylineDisplayList(
       }
       case 'drawText':
         drawTextCommand(ctx, cmd)
+        break
+      case 'drawRichText':
+        drawRichTextCommand(ctx, cmd)
+        break
+      case 'drawImage':
+        drawImageCommand(ctx, cmd, imageCache)
         break
     }
   }

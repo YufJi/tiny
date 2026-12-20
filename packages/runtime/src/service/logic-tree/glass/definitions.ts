@@ -97,6 +97,51 @@ const PAGE_LIFECYCLE_KEYS = new Set([
   'onSaveExitState',
 ])
 
+const SKYLINE_GESTURE_TAGS = [
+  'tap-gesture-handler',
+  'double-tap-gesture-handler',
+  'long-press-gesture-handler',
+  'pan-gesture-handler',
+  'horizontal-drag-gesture-handler',
+  'vertical-drag-gesture-handler',
+  'scale-gesture-handler',
+  'force-press-gesture-handler',
+] as const
+
+const SKYLINE_GESTURE_PROPS = [
+  'tag',
+  'nativeView',
+  'simultaneousHandlers',
+  'waitFor',
+  'onGestureEvent',
+  'shouldAcceptGesture',
+  'shouldResponseOnMove',
+  'maxDuration',
+  'minDistance',
+  'pointers',
+  'maxDelay',
+  'maxDelta',
+  'force',
+] as const
+
+function camelToKebab(name: string): string {
+  return name.replace(/[A-Z]/g, (ch) => `-${ch.toLowerCase()}`)
+}
+
+function createSlotOnlyTemplate() {
+  const factory = (_R: unknown, _C: unknown, _D: unknown, _U: unknown, A: unknown) => ({
+    C: (_c: unknown, _t: unknown, _e: unknown, _b: unknown, _f: unknown, S: (name: string) => void) => {
+      S('')
+    },
+    B: A ?? {},
+  })
+  const groupFn = Object.assign(() => factory, { _: { '': factory } })
+  return {
+    groupList: { __skyline_slot__: groupFn },
+    content: () => factory,
+  }
+}
+
 export type GlassDefinitionHost = {
   componentSpace: glassEasel.ComponentSpace
   templates: TemplateRegistry
@@ -257,6 +302,14 @@ export class GlassDefinitionRegistry {
     const childStyleScope = pageIsolation === 'isolated' ? undefined : pageScope
     const using = this.resolveComponentUsing(page.path, page.configuration, childStyleScope)
     const effective = (page.configuration?.effective ?? {}) as Record<string, unknown>
+    const appConfig = this.host.manifest.app?.configuration?.effective as
+      | Record<string, unknown>
+      | undefined
+    const isSkyline = effective.renderer === 'skyline'
+      || (effective.renderer !== 'webview' && appConfig?.renderer === 'skyline')
+    if (isSkyline) {
+      this.attachSkylineGestureComponents(using)
+    }
     const pagePlaceholders = readComponentPlaceholders(effective)
     for (const tag of Object.values(pagePlaceholders)) {
       if (!using[tag]) using[tag] = tag
@@ -879,5 +932,48 @@ export class GlassDefinitionRegistry {
       }
     }
     return methods
+  }
+
+  private attachSkylineGestureComponents(
+    using: Record<string, string | glassEasel.GeneralComponentDefinition>,
+  ): void {
+    for (const tag of SKYLINE_GESTURE_TAGS) {
+      if (using[tag]) continue
+      const cacheKey = `__skyline_builtin__:${tag}`
+      let definition = this.componentDefinitions.get(cacheKey)
+      if (!definition) {
+        const slotTemplate = createSlotOnlyTemplate()
+        let builder: any = this.host.componentSpace
+          .defineWithMethodCaller(cacheKey)
+          .template(slotTemplate as never)
+          .options({ multipleSlots: false, writeIdToDOM: true })
+        for (const prop of SKYLINE_GESTURE_PROPS) {
+          const attrName = camelToKebab(prop)
+          builder = builder.property(prop, {
+            type: null,
+            observer(this: glassEasel.GeneralComponent, nextValue: unknown) {
+              const backend = this.getBackendElement?.() as {
+                setAttribute?: (name: string, val: unknown) => void
+              } | null
+              backend?.setAttribute?.(attrName, nextValue)
+            },
+          })
+        }
+        builder = builder.lifetime('workletChange', function (
+          this: glassEasel.GeneralComponent,
+          name: string,
+          value: unknown,
+        ) {
+          const backend = this.getBackendElement?.() as {
+            setAttribute?: (attr: string, val: unknown) => void
+          } | null
+          backend?.setAttribute?.(`worklet:${name}`, value)
+        })
+        const registered = builder.registerComponent() as glassEasel.GeneralComponentDefinition
+        definition = registered
+        this.componentDefinitions.set(cacheKey, registered)
+      }
+      if (definition) using[tag] = definition
+    }
   }
 }

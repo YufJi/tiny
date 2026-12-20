@@ -100,7 +100,7 @@ async function buildPackages() {
 async function readStyles(manifest, compiledDir) {
   const styles = {}
   for (const style of manifest.styles ?? []) {
-    for (const stylePath of [style.outputPath, style.lowPriorityPath]) {
+    for (const stylePath of [style.outputPath, style.lowPriorityPath, style.rawOutputPath]) {
       if (!stylePath || styles[stylePath] !== undefined) continue
       const file = path.join(compiledDir, stylePath)
       if (fs.existsSync(file)) styles[stylePath] = await fsp.readFile(file, 'utf8')

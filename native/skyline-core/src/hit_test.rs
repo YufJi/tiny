@@ -102,10 +102,15 @@ fn hit_test_node(
     }
 
     // Test children in reverse paint order (topmost z-index / latest sibling first).
+    let (child_px, child_py) = if node.is_scroll_view {
+        (tx + node.scroll_left, ty + node.scroll_top)
+    } else {
+        (tx, ty)
+    };
     let order = node.sorted_child_indices();
     for &idx in order.iter().rev() {
         let child = &node.children[idx];
-        if let Some(hit) = hit_test_node(child, tx, ty, ancestors) {
+        if let Some(hit) = hit_test_node(child, child_px, child_py, ancestors) {
             return Some(hit);
         }
     }

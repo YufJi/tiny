@@ -34,9 +34,16 @@ export {
   paintSkylineDisplayList,
   wrapTextLines,
 } from './skyline/canvas-painter'
+export { SkylineImageCache } from './skyline/image-cache'
+export {
+  SKYLINE_GESTURE_STATE,
+  SkylineGestureArena,
+  type SkylineGestureEventDetail,
+} from './skyline/gesture-arena'
 export type {
   SkylineBorderSide,
   SkylineDisplayList,
+  SkylineGestureTarget,
   SkylineGradientStop,
   SkylineHitTestResult,
   SkylineHoverConfig,
@@ -46,6 +53,8 @@ export type {
   SkylinePaintCommand,
   SkylinePaintFill,
   SkylineRgba,
+  SkylineRichTextRun,
+  SkylineScrollChangeEvent,
   SkylineTextMeasureRequest,
   WasmSkylinePageFactory,
   WasmSkylinePageLike,

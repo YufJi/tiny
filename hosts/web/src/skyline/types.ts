@@ -20,6 +20,10 @@ export interface WasmSkylinePageLike {
   measure(idsJson: string): string
   get_computed_style(id: string, propsJson: string): string
   inspect_tree(): string
+  set_image_metrics?(id: string, naturalWidth: number, naturalHeight: number): boolean
+  scroll_node_by?(id: string, deltaX: number, deltaY: number): string
+  scroll_node_to?(id: string, scrollLeft: number | undefined, scrollTop: number | undefined): string
+  find_scrollable_at?(x: number, y: number, allowX: boolean, allowY: boolean): string | undefined
   free?: () => void
 }
 
@@ -50,6 +54,15 @@ export type SkylinePaintBorders = {
   right: SkylineBorderSide
   bottom: SkylineBorderSide
   left: SkylineBorderSide
+}
+
+export type SkylineRichTextRun = {
+  text: string
+  color: SkylineRgba
+  fontSize: number
+  fontWeight: string
+  fontStyle: string
+  fontFamily: string
 }
 
 export type SkylinePaintCommand =
@@ -101,6 +114,35 @@ export type SkylinePaintCommand =
     ellipsis: boolean
     nowrap: boolean
   }
+  | {
+    op: 'drawRichText'
+    nodeId: string
+    runs: SkylineRichTextRun[]
+    x: number
+    y: number
+    width: number
+    height: number
+    lineHeight: number
+    textAlign: string
+    maxLines: number | null
+    ellipsis: boolean
+    nowrap: boolean
+  }
+  | {
+    op: 'drawImage'
+    nodeId: string
+    src: string
+    mode: string
+    x: number
+    y: number
+    width: number
+    height: number
+    radii: [number, number, number, number]
+    srcRect: [number, number, number, number]
+    dstRect: [number, number, number, number]
+    naturalWidth: number
+    naturalHeight: number
+  }
 
 export type SkylineDisplayList = {
   width: number
@@ -120,6 +162,32 @@ export type SkylineNodeRect = {
   height: number
   scrollLeft: number
   scrollTop: number
+  scrollWidth?: number
+  scrollHeight?: number
+}
+
+export type SkylineGestureTarget = {
+  id: string
+  kind: string
+  tag: string
+  nativeView: string
+  simultaneousHandlers: string[]
+  waitFor: string[]
+  maxDuration: number | null
+  minDistance: number | null
+  pointers: number | null
+}
+
+export type SkylineScrollChangeEvent = {
+  id: string
+  scrollLeft: number
+  scrollTop: number
+  scrollWidth: number
+  scrollHeight: number
+  deltaX: number
+  deltaY: number
+  hitUpper: boolean
+  hitLower: boolean
 }
 
 export type SkylineHitTestResult = {
@@ -133,6 +201,7 @@ export type SkylineHitTestResult = {
   pageY: number
   rect: SkylineNodeRect
   path: string[]
+  gestures?: SkylineGestureTarget[]
 }
 
 export type SkylineHoverConfig = {

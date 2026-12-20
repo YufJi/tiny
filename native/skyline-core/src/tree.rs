@@ -2,22 +2,25 @@
 
 use std::collections::HashMap;
 use std::num::NonZeroUsize;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use float_pigment_css::length_num::LengthNum;
 use float_pigment_css::property::NodeProperties;
 use float_pigment_css::sheet::PropertyMeta;
 use float_pigment_forest::{
     ChildOperation, Len, MeasureMode, Node as ForestNode, NodePtr, OptionNum, OptionSize, Size,
+    StyleSetter,
 };
+use float_pigment_css::typing::{Display as LayoutDisplay, Overflow as LayoutOverflow};
 use serde_json::Value;
 
-use crate::display_list::{build_display_list, DisplayList, PaintNodeSnapshot};
+use crate::display_list::{build_display_list, DisplayList, PaintNodeSnapshot, RichTextRun};
 use crate::hit_test::hit_test_tree;
 use crate::layout::{apply_layout_style, fallback_measure_text};
 use crate::ops::{
-    HitTestResult, InspectSkylineNode, NodeRect, SkylineFeatureFlags, SkylineOp, SkylineViewport,
-    StyleSheetInput, TextMeasureRequest, TextMeasureResult,
+    GestureTarget, HitTestResult, InspectSkylineNode, NodeRect, ScrollChangeEvent,
+    SkylineFeatureFlags, SkylineOp, SkylineViewport, StyleSheetInput, TextMeasureRequest,
+    TextMeasureResult,
 };
 use crate::style::{
     display_name, format_computed_style, parse_style_declarations, resolve_visual_style,
@@ -25,7 +28,7 @@ use crate::style::{
 };
 
 /// Host-provided text measurer (Canvas2D on Web, CoreText on iOS).
-pub type TextMeasurer = Rc<dyn Fn(&TextMeasureRequest) -> TextMeasureResult>;
+pub type TextMeasurer = Arc<dyn Fn(&TextMeasureRequest) -> TextMeasureResult + Send + Sync>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShadowNodeKind {
@@ -38,6 +41,10 @@ pub enum ShadowNodeKind {
 struct ForestHandle {
     ptr: NodePtr,
 }
+
+// SAFETY: Every `ForestHandle` is owned exclusively by one `SkylinePage` and never shared
+// across pages, so moving a `SkylinePage` inside a `Mutex` (e.g. UniFFI on iOS) is sound.
+unsafe impl Send for ForestHandle {}
 
 impl ForestHandle {
     fn new() -> Self {
@@ -102,11 +109,28 @@ struct ShadowNode {
     abs_y: f32,
     width: f32,
     height: f32,
+    /// Per-node `<scroll-view>` scroll offsets and content dimensions.
+    scroll_left: f32,
+    scroll_top: f32,
+    content_width: f32,
+    content_height: f32,
+    pending_scroll_top: Option<f32>,
+    pending_scroll_left: Option<f32>,
+    pending_scroll_into_view: Option<String>,
+    at_upper: bool,
+    at_lower: bool,
+    /// Decoded intrinsic dimensions for `<image>` nodes (updated by host).
+    natural_width: f32,
+    natural_height: f32,
 }
 
 impl ShadowNode {
     fn new_element(id: String, tag: String, styling_name: Option<String>) -> Self {
         let style_tag = styling_name.unwrap_or_else(|| tag.clone());
+        let forest = ForestHandle::new();
+        if tag == "text" || tag == "image" {
+            forest.as_ref().set_measurable(true);
+        }
         Self {
             id,
             kind: ShadowNodeKind::Element,
@@ -129,13 +153,24 @@ impl ShadowNode {
             dataset: HashMap::new(),
             parent: None,
             children: Vec::new(),
-            forest: Some(ForestHandle::new()),
+            forest: Some(forest),
             computed_props: None,
             visual: ResolvedVisualStyle::default(),
             abs_x: 0.0,
             abs_y: 0.0,
             width: 0.0,
             height: 0.0,
+            scroll_left: 0.0,
+            scroll_top: 0.0,
+            content_width: 0.0,
+            content_height: 0.0,
+            pending_scroll_top: None,
+            pending_scroll_left: None,
+            pending_scroll_into_view: None,
+            at_upper: true,
+            at_lower: false,
+            natural_width: 0.0,
+            natural_height: 0.0,
         }
     }
 
@@ -171,6 +206,17 @@ impl ShadowNode {
             abs_y: 0.0,
             width: 0.0,
             height: 0.0,
+            scroll_left: 0.0,
+            scroll_top: 0.0,
+            content_width: 0.0,
+            content_height: 0.0,
+            pending_scroll_top: None,
+            pending_scroll_left: None,
+            pending_scroll_into_view: None,
+            at_upper: true,
+            at_lower: false,
+            natural_width: 0.0,
+            natural_height: 0.0,
         }
     }
 
@@ -204,6 +250,17 @@ impl ShadowNode {
             abs_y: 0.0,
             width: 0.0,
             height: 0.0,
+            scroll_left: 0.0,
+            scroll_top: 0.0,
+            content_width: 0.0,
+            content_height: 0.0,
+            pending_scroll_top: None,
+            pending_scroll_left: None,
+            pending_scroll_into_view: None,
+            at_upper: true,
+            at_lower: false,
+            natural_width: 0.0,
+            natural_height: 0.0,
         }
     }
 
@@ -260,9 +317,54 @@ impl ShadowNode {
             bottom: top + self.height,
             width: self.width,
             height: self.height,
-            scroll_left: 0.0,
-            scroll_top: 0.0,
+            scroll_left: self.scroll_left,
+            scroll_top: self.scroll_top,
+            scroll_width: self.content_width.max(self.width),
+            scroll_height: self.content_height.max(self.height),
         }
+    }
+
+    fn allows_scroll_x(&self) -> bool {
+        self.tag == "scroll-view"
+            && self
+                .attributes
+                .get("scroll-x")
+                .or_else(|| self.attributes.get("scrollX"))
+                .map(is_truthy_attr)
+                .unwrap_or(false)
+    }
+
+    fn allows_scroll_y(&self) -> bool {
+        self.tag == "scroll-view"
+            && self
+                .attributes
+                .get("scroll-y")
+                .or_else(|| self.attributes.get("scrollY"))
+                .map(is_truthy_attr)
+                .unwrap_or(false)
+    }
+
+    fn to_gesture_target(&self) -> Option<GestureTarget> {
+        let kind = gesture_kind_for_tag(&self.tag)?;
+        let tag = attr_string(&self.attributes, &["tag"]).unwrap_or_default();
+        let native_view = attr_string(&self.attributes, &["native-view", "nativeView"]).unwrap_or_default();
+        let simultaneous_handlers =
+            attr_string_list(&self.attributes, &["simultaneous-handlers", "simultaneousHandlers"]);
+        let wait_for = attr_string_list(&self.attributes, &["wait-for", "waitFor"]);
+        let max_duration = attr_f32(&self.attributes, &["max-duration", "maxDuration"]);
+        let min_distance = attr_f32(&self.attributes, &["min-distance", "minDistance"]);
+        let pointers = attr_f32(&self.attributes, &["pointers"]).map(|v| v.max(1.0) as u32);
+        Some(GestureTarget {
+            id: self.id.clone(),
+            kind: kind.to_string(),
+            tag,
+            native_view,
+            simultaneous_handlers,
+            wait_for,
+            max_duration,
+            min_distance,
+            pointers,
+        })
     }
 }
 
@@ -287,7 +389,7 @@ impl SkylinePage {
             scroll_top: 0.0,
             root_id: None,
             nodes: HashMap::new(),
-            text_measurer: Rc::new(fallback_measure_text),
+            text_measurer: Arc::new(fallback_measure_text),
             last_paint_tree: None,
             dirty: true,
         }
@@ -512,6 +614,23 @@ impl SkylinePage {
                                 })
                                 .unwrap_or_default();
                         }
+                        "scroll-top" | "scrollTop" => {
+                            if let Some(px) = parse_scroll_attr_px(value, self.viewport.width) {
+                                node.pending_scroll_top = Some(px);
+                            }
+                        }
+                        "scroll-left" | "scrollLeft" => {
+                            if let Some(px) = parse_scroll_attr_px(value, self.viewport.width) {
+                                node.pending_scroll_left = Some(px);
+                            }
+                        }
+                        "scroll-into-view" | "scrollIntoView" => {
+                            if let Some(target) = value.as_str() {
+                                if !target.trim().is_empty() {
+                                    node.pending_scroll_into_view = Some(target.trim().to_string());
+                                }
+                            }
+                        }
                         _ => {}
                     }
                     node.attributes.insert(name.clone(), value.clone());
@@ -576,6 +695,120 @@ impl SkylinePage {
             .map(is_truthy_attr)
             .unwrap_or(false);
         Some((node.hover_classes.clone(), start_ms, stay_ms, stop))
+    }
+
+    /// Update decoded intrinsic dimensions for an `<image>` node (used by `mode`, `widthFix`, `heightFix`).
+    pub fn set_image_metrics(&mut self, id: &str, natural_width: f32, natural_height: f32) -> bool {
+        let Some(node) = self.nodes.get_mut(id) else {
+            return false;
+        };
+        if (node.natural_width - natural_width).abs() < 0.01
+            && (node.natural_height - natural_height).abs() < 0.01
+        {
+            return false;
+        }
+        node.natural_width = natural_width.max(0.0);
+        node.natural_height = natural_height.max(0.0);
+        if let Some(forest) = &node.forest {
+            unsafe {
+                forest.as_ref().mark_self_dirty();
+            }
+        }
+        self.dirty = true;
+        true
+    }
+
+    /// Scroll a `<scroll-view>` node by `(delta_x, delta_y)` in CSS pixels.
+    pub fn scroll_node_by(
+        &mut self,
+        id: &str,
+        delta_x: f32,
+        delta_y: f32,
+    ) -> Option<ScrollChangeEvent> {
+        self.ensure_layout();
+        let (allow_x, allow_y, cur_x, cur_y) = {
+            let node = self.nodes.get(id)?;
+            (node.allows_scroll_x(), node.allows_scroll_y(), node.scroll_left, node.scroll_top)
+        };
+        if !allow_x && !allow_y {
+            return None;
+        }
+        let next_x = if allow_x { Some(cur_x + delta_x) } else { None };
+        let next_y = if allow_y { Some(cur_y + delta_y) } else { None };
+        self.scroll_node_to(id, next_x, next_y)
+    }
+
+    /// Scroll a `<scroll-view>` node to explicit offsets `(scroll_left, scroll_top)`.
+    pub fn scroll_node_to(
+        &mut self,
+        id: &str,
+        scroll_left: Option<f32>,
+        scroll_top: Option<f32>,
+    ) -> Option<ScrollChangeEvent> {
+        self.ensure_layout();
+        let node = self.nodes.get_mut(id)?;
+        if node.tag != "scroll-view" {
+            return None;
+        }
+        let max_x = (node.content_width - node.width).max(0.0);
+        let max_y = (node.content_height - node.height).max(0.0);
+        let old_x = node.scroll_left;
+        let old_y = node.scroll_top;
+        let new_x = scroll_left.unwrap_or(old_x).clamp(0.0, max_x);
+        let new_y = scroll_top.unwrap_or(old_y).clamp(0.0, max_y);
+        let dx = new_x - old_x;
+        let dy = new_y - old_y;
+        if dx.abs() < 0.01 && dy.abs() < 0.01 {
+            return None;
+        }
+        node.scroll_left = new_x;
+        node.scroll_top = new_y;
+        let upper_threshold = attr_f32(&node.attributes, &["upper-threshold", "upperThreshold"]).unwrap_or(50.0);
+        let lower_threshold = attr_f32(&node.attributes, &["lower-threshold", "lowerThreshold"]).unwrap_or(50.0);
+        let near_upper = (node.allows_scroll_y() && new_y <= upper_threshold)
+            || (node.allows_scroll_x() && new_x <= upper_threshold);
+        let near_lower = (node.allows_scroll_y() && max_y > 0.0 && (max_y - new_y) <= lower_threshold)
+            || (node.allows_scroll_x() && max_x > 0.0 && (max_x - new_x) <= lower_threshold);
+        let hit_upper = near_upper && !node.at_upper && (dx < 0.0 || dy < 0.0);
+        let hit_lower = near_lower && !node.at_lower && (dx > 0.0 || dy > 0.0);
+        node.at_upper = near_upper;
+        node.at_lower = near_lower;
+        let scroll_width = node.content_width.max(node.width);
+        let scroll_height = node.content_height.max(node.height);
+        self.dirty = true;
+        Some(ScrollChangeEvent {
+            id: id.to_string(),
+            scroll_left: new_x,
+            scroll_top: new_y,
+            scroll_width,
+            scroll_height,
+            delta_x: dx,
+            delta_y: dy,
+            hit_upper,
+            hit_lower,
+        })
+    }
+
+    /// Find the innermost `<scroll-view>` at viewport `(x, y)` that accepts scrolling along the given axes.
+    pub fn find_scrollable_at(
+        &mut self,
+        viewport_x: f32,
+        viewport_y: f32,
+        allow_x: bool,
+        allow_y: bool,
+    ) -> Option<String> {
+        let hit = self.hit_test(viewport_x, viewport_y)?;
+        for id in hit.path {
+            if let Some(node) = self.nodes.get(&id) {
+                if node.tag == "scroll-view"
+                    && ((allow_x && node.allows_scroll_x() && node.content_width > node.width + 0.5)
+                        || (allow_y && node.allows_scroll_y() && node.content_height > node.height + 0.5))
+                {
+                    return Some(id);
+                }
+            }
+        }
+        None
     }
 
     fn detach_from_parent(&mut self, child_id: &str) {
@@ -748,7 +981,7 @@ impl SkylinePage {
 
         // 1. Style recalculation pass (top-down with ancestor query stack + inherited properties).
         let mut ancestor_stack = Vec::new();
-        self.recalc_style_recursive(&root_id, &mut ancestor_stack, None);
+        self.recalc_style_recursive(&root_id, &mut ancestor_stack, None, false);
 
         // 2. Execute float-pigment-forest layout starting from root.
         let vw = self.viewport.width.max(1.0);
@@ -783,22 +1016,30 @@ impl SkylinePage {
         node_id: &str,
         ancestors: &mut Vec<NodeQueryData>,
         parent_props: Option<&NodeProperties>,
+        inside_rich_text: bool,
     ) {
-        let (kind, query_data, inline_styles, animated_styles, text, children) = {
+        let (kind, tag, query_data, inline_styles, animated_styles, text, children, nat_w, nat_h, image_mode, scroll_x, scroll_y) = {
             let Some(node) = self.nodes.get(node_id) else {
                 return;
             };
             (
                 node.kind,
+                node.tag.clone(),
                 node.to_query_data(),
                 node.inline_styles.clone(),
                 node.animated_styles.clone(),
                 node.text.clone(),
                 node.children.clone(),
+                node.natural_width,
+                node.natural_height,
+                attr_string(&node.attributes, &["mode"]).unwrap_or_else(|| "scaleToFill".to_string()),
+                node.allows_scroll_x(),
+                node.allows_scroll_y(),
             )
         };
 
         let is_text = kind == ShadowNodeKind::Text;
+        let is_rich_text_root = !is_text && tag == "text" && !inside_rich_text;
         let props = if is_text {
             // Text nodes inherit typography from their parent element.
             NodeProperties::new(parent_props)
@@ -822,10 +1063,22 @@ impl SkylinePage {
         if let Some(node) = self.nodes.get_mut(node_id) {
             if let Some(forest) = &node.forest {
                 unsafe {
-                    apply_layout_style(forest.as_ref(), &props, &self.viewport, is_text);
+                    if inside_rich_text {
+                        // Inline runs inside a `<text>` root are measured & painted as one paragraph.
+                        forest.as_ref().set_display(LayoutDisplay::None);
+                    } else {
+                        apply_layout_style(forest.as_ref(), &props, &self.viewport, is_text);
+                        if tag == "scroll-view" {
+                            if scroll_x && !scroll_y {
+                                forest.as_ref().set_overflow_x(LayoutOverflow::Scroll);
+                            } else if scroll_y {
+                                forest.as_ref().set_overflow_y(LayoutOverflow::Scroll);
+                            }
+                        }
+                    }
                 }
-                if is_text {
-                    let measurer = Rc::clone(&self.text_measurer);
+                if is_text && !inside_rich_text {
+                    let measurer = Arc::clone(&self.text_measurer);
                     let font_size = visual.font_size;
                     let font_weight = visual.font_weight.clone();
                     let font_style = visual.font_style.clone();
@@ -878,6 +1131,47 @@ impl SkylinePage {
                     unsafe {
                         forest.as_ref().mark_self_dirty();
                     }
+                } else if tag == "image" && !inside_rich_text {
+                    let mode_clone = image_mode.clone();
+                    forest.as_ref().set_measure_func(Some(Box::new(
+                        move |_ptr,
+                              max_width,
+                              width_mode,
+                              max_height,
+                              height_mode,
+                              _min_w,
+                              _min_h,
+                              _max_content_w,
+                              _max_content_h| {
+                            let default_w = 320.0_f32;
+                            let default_h = 240.0_f32;
+                            let (w, h) = if mode_clone == "widthFix" && nat_w > 0.0 && nat_h > 0.0 {
+                                let target_w = match width_mode {
+                                    MeasureMode::Exactly | MeasureMode::AtMost => {
+                                        let mw = max_width.to_f32();
+                                        if mw.is_finite() && mw > 0.0 && mw < 1e6 { mw } else { nat_w }
+                                    }
+                                    MeasureMode::Undefined => nat_w,
+                                };
+                                (target_w, target_w * (nat_h / nat_w))
+                            } else if mode_clone == "heightFix" && nat_w > 0.0 && nat_h > 0.0 {
+                                let target_h = match height_mode {
+                                    MeasureMode::Exactly | MeasureMode::AtMost => {
+                                        let mh = max_height.to_f32();
+                                        if mh.is_finite() && mh > 0.0 && mh < 1e6 { mh } else { nat_h }
+                                    }
+                                    MeasureMode::Undefined => nat_h,
+                                };
+                                (target_h * (nat_w / nat_h), target_h)
+                            } else {
+                                (default_w, default_h)
+                            };
+                            Size::new(Len::from_f32(w.max(0.0)), Len::from_f32(h.max(0.0)))
+                        },
+                    )));
+                    unsafe {
+                        forest.as_ref().mark_self_dirty();
+                    }
                 }
             }
             node.computed_props = Some(props.clone());
@@ -885,11 +1179,142 @@ impl SkylinePage {
         }
 
         for child_id in children {
-            self.recalc_style_recursive(&child_id, ancestors, Some(&props));
+            self.recalc_style_recursive(
+                &child_id,
+                ancestors,
+                Some(&props),
+                inside_rich_text || is_rich_text_root,
+            );
+        }
+
+        // After styling all inline children of a `<text>` root, install its paragraph measure func.
+        if is_rich_text_root {
+            let runs = self.collect_rich_runs(node_id);
+            let joined: String = runs.iter().map(|r| r.text.as_str()).collect();
+            if let Some(node) = self.nodes.get(node_id) {
+                let max_lines = attr_u64(&node.attributes, &["max-lines", "maxLines"], 0);
+                let font_size = node.visual.font_size;
+                let font_weight = node.visual.font_weight.clone();
+                let font_style = node.visual.font_style.clone();
+                let font_family = node.visual.font_family.clone();
+                let line_height = node.visual.line_height;
+                let nowrap = node.visual.nowrap;
+                let measurer = Arc::clone(&self.text_measurer);
+                if let Some(forest) = &node.forest {
+                    forest.as_ref().set_measure_func(Some(Box::new(
+                        move |_ptr,
+                              max_width,
+                              width_mode,
+                              _max_height,
+                              _height_mode,
+                              _min_w,
+                              _min_h,
+                              _max_content_w,
+                              _max_content_h| {
+                            let limit = match width_mode {
+                                MeasureMode::Undefined => None,
+                                MeasureMode::Exactly | MeasureMode::AtMost => {
+                                    let w = max_width.to_f32();
+                                    if w.is_finite() && w > 0.0 && w < 1e6 { Some(w) } else { None }
+                                }
+                            };
+                            let req = TextMeasureRequest {
+                                text: joined.clone(),
+                                font_size,
+                                font_weight: font_weight.clone(),
+                                font_style: font_style.clone(),
+                                font_family: font_family.clone(),
+                                line_height,
+                                max_width: limit,
+                                nowrap,
+                            };
+                            let measured = measurer(&req);
+                            let clamped_h = if max_lines > 0 {
+                                measured.height.min(line_height * (max_lines as f32))
+                            } else {
+                                measured.height
+                            };
+                            let final_w = match width_mode {
+                                MeasureMode::Exactly => limit.unwrap_or(measured.width),
+                                MeasureMode::AtMost => limit
+                                    .map(|cap| measured.width.min(cap))
+                                    .unwrap_or(measured.width),
+                                MeasureMode::Undefined => measured.width,
+                            };
+                            Size::new(Len::from_f32(final_w.max(0.0)), Len::from_f32(clamped_h.max(0.0)))
+                        },
+                    )));
+                    unsafe {
+                        forest.as_ref().mark_self_dirty();
+                    }
+                }
+            }
         }
 
         if !is_text {
             ancestors.pop();
+        }
+    }
+
+    fn collect_rich_runs(&self, text_root_id: &str) -> Vec<RichTextRun> {
+        let Some(root) = self.nodes.get(text_root_id) else {
+            return Vec::new();
+        };
+        let decode = root
+            .attributes
+            .get("decode")
+            .map(is_truthy_attr)
+            .unwrap_or(false);
+        let space = attr_string(&root.attributes, &["space"]);
+        let mut runs = Vec::new();
+        self.collect_rich_runs_inner(text_root_id, decode, space.as_deref(), &mut runs);
+        if let Some(first) = runs.first_mut() {
+            first.text = first.text.trim_start_matches(' ').to_string();
+        }
+        if let Some(last) = runs.last_mut() {
+            last.text = last.text.trim_end_matches(' ').to_string();
+        }
+        runs.retain(|r| !r.text.is_empty());
+        runs
+    }
+
+    fn collect_rich_runs_inner(
+        &self,
+        node_id: &str,
+        decode: bool,
+        space: Option<&str>,
+        out: &mut Vec<RichTextRun>,
+    ) {
+        let Some(node) = self.nodes.get(node_id) else {
+            return;
+        };
+        if node.kind == ShadowNodeKind::Text {
+            let white_space = node
+                .computed_props
+                .as_ref()
+                .map(|p| p.white_space())
+                .unwrap_or(float_pigment_css::typing::WhiteSpace::Normal);
+            let mut text = collapse_inline_whitespace(&node.text, white_space);
+            if decode {
+                text = decode_wxml_entities(&text);
+            }
+            if let Some(sp) = space {
+                text = apply_wxml_space(&text, sp);
+            }
+            if !text.is_empty() {
+                out.push(RichTextRun {
+                    text,
+                    color: node.visual.color,
+                    font_size: node.visual.font_size,
+                    font_weight: node.visual.font_weight.clone(),
+                    font_style: node.visual.font_style.clone(),
+                    font_family: node.visual.font_family.clone(),
+                });
+            }
+            return;
+        }
+        for child_id in &node.children {
+            self.collect_rich_runs_inner(child_id, decode, space, out);
         }
     }
 
@@ -899,7 +1324,32 @@ impl SkylinePage {
         parent_abs_x: f32,
         parent_abs_y: f32,
     ) -> Option<PaintNodeSnapshot> {
-        let (is_text, text, visual, children, x, y, width, height) = {
+        let is_rich_root = self
+            .nodes
+            .get(node_id)
+            .map(|n| n.kind == ShadowNodeKind::Element && n.tag == "text")
+            .unwrap_or(false);
+        let rich_runs = if is_rich_root {
+            self.collect_rich_runs(node_id)
+        } else {
+            Vec::new()
+        };
+        let (
+            tag,
+            is_text,
+            text,
+            visual,
+            children,
+            x,
+            y,
+            width,
+            height,
+            max_lines,
+            image_src,
+            image_mode,
+            image_natural_size,
+            is_scroll_view,
+        ) = {
             let node = self.nodes.get_mut(node_id)?;
             let white_space = node
                 .computed_props
@@ -929,15 +1379,33 @@ impl SkylinePage {
             node.abs_y = abs_y;
             node.width = w;
             node.height = h;
+            let max_lines_val = attr_u64(&node.attributes, &["max-lines", "maxLines"], 0);
+            let max_lines = if max_lines_val > 0 { Some(max_lines_val as u32) } else { None };
+            let image_src = if node.tag == "image" {
+                attr_string(&node.attributes, &["src"])
+            } else {
+                None
+            };
+            let image_mode = if node.tag == "image" {
+                attr_string(&node.attributes, &["mode"]).unwrap_or_else(|| "scaleToFill".to_string())
+            } else {
+                String::new()
+            };
             (
+                node.tag.clone(),
                 node.kind == ShadowNodeKind::Text,
                 display_text,
                 node.visual.clone(),
-                node.children.clone(),
+                if is_rich_root { Vec::new() } else { node.children.clone() },
                 abs_x,
                 abs_y,
                 w,
                 h,
+                max_lines,
+                image_src,
+                image_mode,
+                (node.natural_width, node.natural_height),
+                node.tag == "scroll-view",
             )
         };
 
@@ -948,10 +1416,62 @@ impl SkylinePage {
             }
         }
 
+        let (scroll_left, scroll_top) = if is_scroll_view {
+            let mut max_right = x + width;
+            let mut max_bottom = y + height;
+            for cs in &child_snapshots {
+                max_right = max_right.max(cs.x + cs.width);
+                max_bottom = max_bottom.max(cs.y + cs.height);
+            }
+            let content_w = (max_right - x).max(width);
+            let content_h = (max_bottom - y).max(height);
+            let into_view = self
+                .nodes
+                .get_mut(node_id)
+                .and_then(|n| n.pending_scroll_into_view.take());
+            let target_pos = into_view.and_then(|dom_id| self.find_descendant_by_dom_id(node_id, &dom_id));
+            if let Some(node) = self.nodes.get_mut(node_id) {
+                node.content_width = content_w;
+                node.content_height = content_h;
+                let max_x = (content_w - width).max(0.0);
+                let max_y = (content_h - height).max(0.0);
+                if let Some(sx) = node.pending_scroll_left.take() {
+                    node.scroll_left = sx;
+                }
+                if let Some(sy) = node.pending_scroll_top.take() {
+                    node.scroll_top = sy;
+                }
+                if let Some((tx, ty)) = target_pos {
+                    if node.allows_scroll_x() {
+                        node.scroll_left = tx - x;
+                    }
+                    if node.allows_scroll_y() {
+                        node.scroll_top = ty - y;
+                    }
+                }
+                node.scroll_left = node.scroll_left.clamp(0.0, max_x);
+                node.scroll_top = node.scroll_top.clamp(0.0, max_y);
+                (node.scroll_left, node.scroll_top)
+            } else {
+                (0.0, 0.0)
+            }
+        } else {
+            (0.0, 0.0)
+        };
+
         Some(PaintNodeSnapshot {
             id: node_id.to_string(),
+            tag,
             is_text,
             text,
+            rich_runs,
+            max_lines,
+            image_src,
+            image_mode,
+            image_natural_size,
+            is_scroll_view,
+            scroll_left,
+            scroll_top,
             x,
             y,
             width,
@@ -961,12 +1481,32 @@ impl SkylinePage {
         })
     }
 
+    fn find_descendant_by_dom_id(&self, parent_id: &str, target_dom_id: &str) -> Option<(f32, f32)> {
+        let node = self.nodes.get(parent_id)?;
+        for cid in &node.children {
+            if let Some(child) = self.nodes.get(cid) {
+                if child.dom_id == target_dom_id {
+                    return Some((child.abs_x, child.abs_y));
+                }
+                if let Some(found) = self.find_descendant_by_dom_id(cid, target_dom_id) {
+                    return Some(found);
+                }
+            }
+        }
+        None
+    }
+
     /// Hit-test viewport coordinates `(x, y)` against the laid-out Skyline tree.
     pub fn hit_test(&mut self, viewport_x: f32, viewport_y: f32) -> Option<HitTestResult> {
         self.ensure_layout();
         let root = self.last_paint_tree.as_ref()?;
         let raw = hit_test_tree(root, viewport_x, viewport_y, self.scroll_top)?;
         let target = self.nodes.get(&raw.target_id)?;
+        let gestures: Vec<GestureTarget> = raw
+            .path
+            .iter()
+            .filter_map(|id| self.nodes.get(id)?.to_gesture_target())
+            .collect();
         Some(HitTestResult {
             target_id: target.id.clone(),
             tag: target.tag.clone(),
@@ -978,6 +1518,7 @@ impl SkylinePage {
             page_y: viewport_y + self.scroll_top,
             rect: target.node_rect(self.scroll_top),
             path: raw.path,
+            gestures,
         })
     }
 
@@ -1120,5 +1661,142 @@ fn collapse_text_for_whitespace(
         WhiteSpace::Normal | WhiteSpace::NoWrap => {
             raw.split_whitespace().collect::<Vec<_>>().join(" ")
         }
+    }
+}
+
+/// Collapse internal whitespace runs for inline spans while keeping boundary spaces between runs.
+fn collapse_inline_whitespace(
+    raw: &str,
+    white_space: float_pigment_css::typing::WhiteSpace,
+) -> String {
+    use float_pigment_css::typing::WhiteSpace;
+    match white_space {
+        WhiteSpace::Pre | WhiteSpace::PreWrap | WhiteSpace::WxPreEdit => raw.to_string(),
+        WhiteSpace::PreLine => collapse_text_for_whitespace(raw, white_space),
+        WhiteSpace::Normal | WhiteSpace::NoWrap => {
+            let mut out = String::with_capacity(raw.len());
+            let mut prev_ws = false;
+            for ch in raw.chars() {
+                if ch.is_whitespace() && ch != '\u{00A0}' && ch != '\u{2002}' && ch != '\u{2003}' {
+                    if !prev_ws {
+                        out.push(' ');
+                        prev_ws = true;
+                    }
+                } else {
+                    out.push(ch);
+                    prev_ws = false;
+                }
+            }
+            out
+        }
+    }
+}
+
+fn attr_string(attrs: &HashMap<String, Value>, keys: &[&str]) -> Option<String> {
+    for key in keys {
+        if let Some(val) = attrs.get(*key) {
+            match val {
+                Value::String(s) => return Some(s.clone()),
+                Value::Number(n) => return Some(n.to_string()),
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
+fn attr_f32(attrs: &HashMap<String, Value>, keys: &[&str]) -> Option<f32> {
+    for key in keys {
+        if let Some(val) = attrs.get(*key) {
+            match val {
+                Value::Number(n) => {
+                    if let Some(v) = n.as_f64() {
+                        return Some(v as f32);
+                    }
+                }
+                Value::String(s) => {
+                    if let Ok(v) = s.trim().trim_end_matches("px").parse::<f32>() {
+                        return Some(v);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
+fn attr_string_list(attrs: &HashMap<String, Value>, keys: &[&str]) -> Vec<String> {
+    for key in keys {
+        if let Some(val) = attrs.get(*key) {
+            match val {
+                Value::Array(items) => {
+                    return items
+                        .iter()
+                        .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                        .collect();
+                }
+                Value::String(s) => {
+                    return s
+                        .split(|c: char| c == ',' || c.is_whitespace())
+                        .map(|p| p.trim())
+                        .filter(|p| !p.is_empty())
+                        .map(|p| p.to_string())
+                        .collect();
+                }
+                _ => {}
+            }
+        }
+    }
+    Vec::new()
+}
+
+fn parse_scroll_attr_px(value: &Value, viewport_width: f32) -> Option<f32> {
+    match value {
+        Value::Number(n) => n.as_f64().map(|v| v as f32),
+        Value::String(s) => {
+            let trimmed = s.trim();
+            if let Some(rpx) = trimmed.strip_suffix("rpx") {
+                rpx.trim().parse::<f32>().ok().map(|v| v * (viewport_width / 750.0))
+            } else {
+                trimmed.trim_end_matches("px").trim().parse::<f32>().ok()
+            }
+        }
+        _ => None,
+    }
+}
+
+fn gesture_kind_for_tag(tag: &str) -> Option<&'static str> {
+    match tag {
+        "tap-gesture-handler" => Some("tap"),
+        "double-tap-gesture-handler" => Some("double-tap"),
+        "long-press-gesture-handler" => Some("long-press"),
+        "pan-gesture-handler" => Some("pan"),
+        "horizontal-drag-gesture-handler" => Some("horizontal-drag"),
+        "vertical-drag-gesture-handler" => Some("vertical-drag"),
+        "scale-gesture-handler" => Some("scale"),
+        "force-press-gesture-handler" => Some("force-press"),
+        _ => None,
+    }
+}
+
+fn decode_wxml_entities(input: &str) -> String {
+    input
+        .replace("&nbsp;", "\u{00A0}")
+        .replace("&ensp;", "\u{2002}")
+        .replace("&emsp;", "\u{2003}")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
+}
+
+fn apply_wxml_space(input: &str, mode: &str) -> String {
+    match mode {
+        "ensp" => input.replace(' ', "\u{2002}"),
+        "emsp" => input.replace(' ', "\u{2003}"),
+        "nbsp" => input.replace(' ', "\u{00A0}"),
+        _ => input.to_string(),
     }
 }

@@ -3,6 +3,10 @@ Page({
     count: 0,
     renderer: '',
     rectSummary: 'pending',
+    imgInfo: 'loading',
+    scrollTop: 0,
+    panDx: 0,
+    hitItem4: 0,
     animated: false,
   },
 
@@ -36,6 +40,29 @@ Page({
         })
       })
       .exec()
+  },
+
+  onImageLoad(e) {
+    const w = e?.detail?.width ?? 0
+    const h = e?.detail?.height ?? 0
+    this.setData({ imgInfo: `${w}x${h}` })
+  },
+
+  onScroll(e) {
+    const top = Math.round(e?.detail?.scrollTop ?? 0)
+    this.setData({ scrollTop: top })
+  },
+
+  onTapScrollItem4() {
+    this.setData({ hitItem4: this.data.hitItem4 + 1 })
+  },
+
+  onPanGesture(evt) {
+    'worklet'
+    const dx = Math.round(evt?.translationX ?? 0)
+    if (evt?.state === 2 || evt?.state === 3) {
+      this.setData({ panDx: dx })
+    }
   },
 
   onIncrement(e) {

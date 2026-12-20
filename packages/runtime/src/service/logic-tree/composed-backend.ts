@@ -1,6 +1,7 @@
 import * as glassEasel from 'glass-easel'
 import { TINY_ENGINE_NAMING } from '@tiny/manifest'
 import type { NodeOperation, NodeOperationSink } from '../../tree-protocol/protocol'
+import type { AssetUrlResolver } from '../../shared/assets'
 import {
   registerLogicNodeForElement,
   type LogicBackendElement,
@@ -11,6 +12,7 @@ type ComposedNodeType = 'element' | 'text' | 'fragment' | 'root'
 type ComposedOperationHost = {
   emit: (operation: NodeOperation) => void
   idFor: (node: ComposedLogicBackendElement) => string
+  resolveAssetUrl?: AssetUrlResolver
 }
 
 const SCOPE_MARKER_CLASS = TINY_ENGINE_NAMING.scopeMarkerClass
@@ -23,6 +25,7 @@ function isWebviewMarkerClass(className: string): boolean {
 
 function normalizeSkylineTag(tagName: string): string {
   if (tagName === TINY_ENGINE_NAMING.pageTag) return 'page'
+  if (tagName.startsWith('__skyline_builtin__:')) return tagName.slice('__skyline_builtin__:'.length)
   return tagName
 }
 
@@ -335,9 +338,23 @@ export class ComposedLogicBackendElement implements glassEasel.composedBackend.E
   }
 
   setAttribute(name: string, value: unknown): void {
-    this.attributes.set(name, value)
+    let nextValue = value
+    if (
+      this.tagName === 'image'
+      && name === 'src'
+      && typeof value === 'string'
+      && value.length > 0
+      && this.opHost?.resolveAssetUrl
+    ) {
+      const ownerHost = (this.__wxElement as unknown as {
+        ownerShadowRoot?: { getHostNode?: () => { is?: string } | null }
+      } | undefined)?.ownerShadowRoot?.getHostNode?.()
+      const resolved = this.opHost.resolveAssetUrl(value, { sourcePath: ownerHost?.is ?? '' })
+      if (resolved) nextValue = resolved
+    }
+    this.attributes.set(name, nextValue)
     const nodeId = this.operationId()
-    if (nodeId) this.emit({ op: 'setAttribute', id: nodeId, name, value })
+    if (nodeId) this.emit({ op: 'setAttribute', id: nodeId, name, value: nextValue })
   }
 
   removeAttribute(name: string): void {
@@ -393,6 +410,8 @@ export type ComposedLogicBackendOptions = {
   nodeOperations?: NodeOperationSink
   /** Shared view-id allocator so Shadow and Composed nodes never collide. */
   allocateViewId?: () => string
+  /** Optional asset URL resolver used to normalize `<image src>` for Web & iOS Skyline surfaces. */
+  resolveAssetUrl?: AssetUrlResolver
 }
 
 /**
@@ -421,6 +440,7 @@ export class ComposedLogicBackendContext implements glassEasel.composedBackend.C
       ? {
           emit: options.nodeOperations,
           idFor: ensureId,
+          ...(options.resolveAssetUrl ? { resolveAssetUrl: options.resolveAssetUrl } : {}),
         }
       : undefined
     this.root = new ComposedLogicBackendElement('root', 'root', 'root', this.opHost)
@@ -461,8 +481,10 @@ export class ComposedLogicBackendContext implements glassEasel.composedBackend.C
   }
 
   createElement(logicalName: string, stylingName: string): ComposedLogicBackendElement {
-    const normalizedTag = normalizeSkylineTag(logicalName)
     const normalizedStyling = normalizeSkylineTag(stylingName || logicalName)
+    const normalizedTag = logicalName === 'tiny-*' || logicalName === ''
+      ? normalizedStyling
+      : normalizeSkylineTag(logicalName)
     const node = new ComposedLogicBackendElement('element', normalizedTag, normalizedStyling, this.opHost)
     const id = this.ensureViewId(node)
     this.opHost?.emit({
