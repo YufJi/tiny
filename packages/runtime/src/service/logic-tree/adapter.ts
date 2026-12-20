@@ -207,6 +207,7 @@ export class LogicTreeAdapter {
     this.composedBackend = new ComposedLogicBackendContext({
       ...(recordNodeOp ? { nodeOperations: recordNodeOp } : {}),
       ...(options.resolveAssetUrl ? { resolveAssetUrl: options.resolveAssetUrl } : {}),
+      resolveSourcePath: (node) => this.glass.sourcePathForNode(node),
       ...(options.builtinComponents?.transformAttribute
         ? { transformAttribute: options.builtinComponents.transformAttribute }
         : {}),
@@ -437,6 +438,14 @@ export class LogicTreeAdapter {
 
   /** Take and clear the node operations attributed to a page. */
   takeNodeOperations(pageId: string): NodeOperation[] | undefined {
+    if (this.nodeOperationLedger) {
+      this.nodeOperationLedger.begin(pageId)
+      try {
+        this.composedBackend.refreshDeferredAttributes()
+      } finally {
+        this.nodeOperationLedger.end(pageId)
+      }
+    }
     return this.nodeOperationLedger?.take(pageId)
   }
 

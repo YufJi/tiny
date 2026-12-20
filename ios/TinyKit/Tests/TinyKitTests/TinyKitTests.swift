@@ -211,4 +211,18 @@ final class TinyKitTests: XCTestCase {
     XCTAssertTrue(createActions.contains("\"type\":\"createPage\""))
     XCTAssertTrue(createActions.contains("\"renderer\":\"skyline\""))
   }
+  func testWeuiIconFontRegistersForSkylineGlyphs() {
+    XCTAssertTrue(SkylineWeuiFont.registerIfNeeded())
+    let font = UIFont(name: "weui", size: 23)
+    XCTAssertNotNil(font)
+    // U+EA06 is the success glyph in the weui PUA font.
+    let attributed = NSAttributedString(
+      string: "\u{EA06}",
+      attributes: [.font: font ?? UIFont.systemFont(ofSize: 23)]
+    )
+    let size = attributed.size()
+    XCTAssertGreaterThan(size.width, 0)
+    XCTAssertGreaterThan(size.height, 0)
+  }
+
 }

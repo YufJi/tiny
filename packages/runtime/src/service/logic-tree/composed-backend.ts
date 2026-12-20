@@ -14,13 +14,14 @@ export type AttributeTransformHook = (
   tagName: string,
   name: string,
   value: unknown,
-  context: { ownerPath: string; resolveAssetUrl?: AssetUrlResolver },
+  context: { sourcePath: string; resolveAssetUrl?: AssetUrlResolver },
 ) => unknown
 
 type ComposedOperationHost = {
   emit: (operation: NodeOperation) => void
   idFor: (node: ComposedLogicBackendElement) => string
   resolveAssetUrl?: AssetUrlResolver
+  resolveSourcePath?: (node: unknown) => string | undefined
   transformAttribute?: AttributeTransformHook
 }
 
@@ -64,6 +65,8 @@ export class ComposedLogicBackendElement implements glassEasel.composedBackend.E
   readonly dataset = new Map<string, unknown>()
   readonly listeners: Array<{ type: string; capture: boolean; mutLevel: number }> = []
   readonly wxsBindings: LogicWxsBinding[] = []
+  /** Raw attribute values awaiting owner path resolution (element was not attached yet). */
+  private readonly deferredAttributes = new Map<string, unknown>()
   children: ComposedLogicBackendElement[] = []
   parentNode: ComposedLogicBackendElement | null = null
   /** Kept null for compatibility with `LogicBackendElement` tree walkers. */
@@ -350,13 +353,18 @@ export class ComposedLogicBackendElement implements glassEasel.composedBackend.E
   setAttribute(name: string, value: unknown): void {
     let nextValue = value
     if (this.opHost?.transformAttribute) {
-      const ownerHost = (this.__wxElement as unknown as {
-        ownerShadowRoot?: { getHostNode?: () => { is?: string } | null }
-      } | undefined)?.ownerShadowRoot?.getHostNode?.()
-      nextValue = this.opHost.transformAttribute(this.tagName, name, value, {
-        ownerPath: ownerHost?.is ?? '',
-        ...(this.opHost.resolveAssetUrl ? { resolveAssetUrl: this.opHost.resolveAssetUrl } : {}),
-      })
+      const sourcePath = this.opHost.resolveSourcePath?.(this.__wxElement) ?? ''
+      if (sourcePath.length > 0) {
+        this.deferredAttributes.delete(name)
+        nextValue = this.opHost.transformAttribute(this.tagName, name, value, {
+          sourcePath,
+          ...(this.opHost.resolveAssetUrl ? { resolveAssetUrl: this.opHost.resolveAssetUrl } : {}),
+        })
+      } else {
+        // Initial attributes are set before the element is attached; the owning
+        // page/component path is only discoverable once it joins the tree.
+        this.deferredAttributes.set(name, value)
+      }
     }
     this.attributes.set(name, nextValue)
     const nodeId = this.operationId()
@@ -435,6 +443,38 @@ export class ComposedLogicBackendElement implements glassEasel.composedBackend.E
     }
     child.parentNode = this
     this.children.splice(Math.max(0, Math.min(at, this.children.length)), 0, child)
+    child.resolveDeferredAttributes()
+  }
+
+  /** Resolve attributes that were set before this node had an owning page/component path. */
+  resolveDeferredAttributes(): void {
+    // glass-easel stores the composed slot name on the logical Element (`slot`),
+    // not as a host attribute. Mirror it so renderer layers (e.g. <scroll-view>
+    // custom refresher slots) can tell which slot a child was assigned to.
+    const slotName = (this.__wxElement as { slot?: string } | undefined)?.slot
+    if (slotName && this.attributes.get('slot') !== slotName) {
+      this.attributes.set('slot', slotName)
+      const slotNodeId = this.operationId()
+      if (slotNodeId) this.emit({ op: 'setAttribute', id: slotNodeId, name: 'slot', value: slotName })
+    }
+    if (!this.opHost?.transformAttribute) return
+    if (this.deferredAttributes.size > 0) {
+      const sourcePath = this.opHost.resolveSourcePath?.(this.__wxElement) ?? ''
+      if (sourcePath.length > 0) {
+        for (const [name, raw] of [...this.deferredAttributes]) {
+          this.deferredAttributes.delete(name)
+          const nextValue = this.opHost.transformAttribute(this.tagName, name, raw, {
+            sourcePath,
+            ...(this.opHost.resolveAssetUrl ? { resolveAssetUrl: this.opHost.resolveAssetUrl } : {}),
+          })
+          if (nextValue === this.attributes.get(name)) continue
+          this.attributes.set(name, nextValue)
+          const nodeId = this.operationId()
+          if (nodeId) this.emit({ op: 'setAttribute', id: nodeId, name, value: nextValue })
+        }
+      }
+    }
+    for (const child of this.children) child.resolveDeferredAttributes()
   }
 }
 
@@ -444,6 +484,8 @@ export type ComposedLogicBackendOptions = {
   allocateViewId?: () => string
   /** Optional asset URL resolver passed to host-supplied attribute transformers. */
   resolveAssetUrl?: AssetUrlResolver
+  /** Optional resolver mapping a glass-easel node to its owning page/component source path. */
+  resolveSourcePath?: (node: unknown) => string | undefined
   /** Optional host/renderer attribute transform hook (keeps kernel free of tag-specific logic). */
   transformAttribute?: AttributeTransformHook
 }
@@ -475,10 +517,16 @@ export class ComposedLogicBackendContext implements glassEasel.composedBackend.C
           emit: options.nodeOperations,
           idFor: ensureId,
           ...(options.resolveAssetUrl ? { resolveAssetUrl: options.resolveAssetUrl } : {}),
+          ...(options.resolveSourcePath ? { resolveSourcePath: options.resolveSourcePath } : {}),
           ...(options.transformAttribute ? { transformAttribute: options.transformAttribute } : {}),
         }
       : undefined
     this.root = new ComposedLogicBackendElement('root', 'root', 'root', this.opHost)
+  }
+
+  /** Re-attempt deferred attribute transforms once glass has wired the composed tree. */
+  refreshDeferredAttributes(): void {
+    for (const node of this.nodesByViewId.values()) node.resolveDeferredAttributes()
   }
 
   destroy(): void {}

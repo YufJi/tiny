@@ -40,6 +40,7 @@ private final class SkylineCoreTextMeasurer: SkylineTextMeasurer, @unchecked Sen
     let fontSize = CGFloat((req["fontSize"] as? NSNumber)?.doubleValue ?? 16.0)
     let fontWeight = req["fontWeight"] as? String ?? "400"
     let fontStyle = req["fontStyle"] as? String ?? "normal"
+    let fontFamily = req["fontFamily"] as? String
     let lineHeight = max(fontSize, CGFloat((req["lineHeight"] as? NSNumber)?.doubleValue ?? Double(fontSize * 1.35)))
     let nowrap = (req["nowrap"] as? Bool) ?? false
     let maxWidth: CGFloat
@@ -49,7 +50,7 @@ private final class SkylineCoreTextMeasurer: SkylineTextMeasurer, @unchecked Sen
       maxWidth = CGFloat.greatestFiniteMagnitude
     }
 
-    let font = skylineFont(size: fontSize, weight: fontWeight, style: fontStyle)
+    let font = skylineFont(size: fontSize, weight: fontWeight, style: fontStyle, family: fontFamily)
     let paragraph = NSMutableParagraphStyle()
     paragraph.minimumLineHeight = lineHeight
     paragraph.maximumLineHeight = lineHeight
@@ -73,8 +74,12 @@ private final class SkylineCoreTextMeasurer: SkylineTextMeasurer, @unchecked Sen
   }
 }
 
-private func skylineFont(size: CGFloat, weight: String, style: String) -> UIFont {
+private func skylineFont(size: CGFloat, weight: String, style: String, family: String? = nil) -> UIFont {
   let clamped = max(1, size)
+  if let family, family.lowercased().contains("weui"), SkylineWeuiFont.registerIfNeeded(),
+     let custom = UIFont(name: "weui", size: clamped) {
+    return custom
+  }
   let uiWeight: UIFont.Weight
   switch weight {
   case "100": uiWeight = .ultraLight
@@ -557,7 +562,8 @@ private final class SkylineCanvasView: UIView {
     let font = skylineFont(
       size: fontSize,
       weight: cmd["fontWeight"] as? String ?? "400",
-      style: cmd["fontStyle"] as? String ?? "normal"
+      style: cmd["fontStyle"] as? String ?? "normal",
+      family: cmd["fontFamily"] as? String
     )
     let color = skylineColor(cmd["color"] as? [Any])
     let paragraph = NSMutableParagraphStyle()
@@ -601,7 +607,8 @@ private final class SkylineCanvasView: UIView {
       let font = skylineFont(
         size: skylineCGFloat(run["fontSize"], default: 16),
         weight: run["fontWeight"] as? String ?? "400",
-        style: run["fontStyle"] as? String ?? "normal"
+        style: run["fontStyle"] as? String ?? "normal",
+        family: run["fontFamily"] as? String
       )
       let color = skylineColor(run["color"] as? [Any])
       combined.append(NSAttributedString(
@@ -689,13 +696,13 @@ private final class SkylineCanvasView: UIView {
       height: skylineCGFloat(cmd["height"])
     )
     let fontSize = max(10, skylineCGFloat(cmd["fontSize"], default: 15))
-    let font = skylineFont(size: fontSize, weight: cmd["fontWeight"] as? String ?? "400", style: "normal")
+    let font = skylineFont(size: fontSize, weight: cmd["fontWeight"] as? String ?? "400", style: "normal", family: cmd["fontFamily"] as? String)
     let color = isValue ? skylineColor(cmd["color"] as? [Any]) : skylineColor(cmd["placeholderColor"] as? [Any])
     let paragraph = NSMutableParagraphStyle()
     paragraph.alignment = nsTextAlignment(cmd["textAlign"] as? String)
     paragraph.lineBreakMode = multiline ? .byWordWrapping : .byClipping
-    let padX: CGFloat = 6
-    let padY: CGFloat = multiline ? 6 : max(0, (box.height - font.lineHeight) * 0.5)
+    let padX: CGFloat = 3
+    let padY: CGFloat = multiline ? 6 : max(0, (box.height - font.lineHeight) * 0.5) + 1
     let textRect = CGRect(
       x: box.minX + padX,
       y: box.minY + padY,
@@ -1222,7 +1229,7 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
       height: max(24, skylineCGFloat(rect["height"]))
     )
     let fontSize = max(10, skylineCGFloat(cmd["fontSize"], default: 15))
-    let font = skylineFont(size: fontSize, weight: cmd["fontWeight"] as? String ?? "400", style: "normal")
+    let font = skylineFont(size: fontSize, weight: cmd["fontWeight"] as? String ?? "400", style: "normal", family: cmd["fontFamily"] as? String)
     let color = skylineColor(cmd["color"] as? [Any])
     let value = cmd["value"] as? String ?? ""
     let placeholder = cmd["placeholder"] as? String ?? ""

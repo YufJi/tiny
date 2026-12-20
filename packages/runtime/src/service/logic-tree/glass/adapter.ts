@@ -386,6 +386,42 @@ export class GlassEaselRuntimeAdapter {
     return items
   }
 
+  /**
+   * Resolve the app-root source path of the page or custom component that owns
+   * `node` (e.g. `packageComponent/pages/media/image/image`). Host attribute
+   * transform hooks use it to normalize relative asset URLs on Skyline pages.
+   */
+  sourcePathForNode(node: unknown): string | undefined {
+    let current = node as {
+      parentNode?: unknown
+      ownerShadowRoot?: { getHostNode?: () => unknown } | null
+      getHostNode?: () => unknown
+    } | null | undefined
+    for (let depth = 0; current && depth < 64; depth += 1) {
+      if (typeof current === 'object') {
+        const mapped = this.componentPaths.get(current as object)
+        if (mapped) return mapped
+        const pageId = this.pageIdsByComponent.get(current as object)
+        if (pageId) {
+          const path = this.pageTrees.get(pageId)?.path
+          if (path) return path
+        }
+      }
+      const owner = current.ownerShadowRoot?.getHostNode?.()
+      if (owner && owner !== current) {
+        current = owner as typeof current
+        continue
+      }
+      const host = current.getHostNode?.()
+      if (host && host !== current) {
+        current = host as typeof current
+        continue
+      }
+      current = (current.parentNode ?? null) as typeof current
+    }
+    return undefined
+  }
+
   registerPageArtifact(page: PageArtifact): void {
     this.definitions.registerPageArtifact(page)
   }

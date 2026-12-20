@@ -144,3 +144,5 @@ export {
   listenForRenderHostEvents,
   type RenderHostEventBus,
 } from './render/host-events'
+
+export { installWeuiFont, WEUI_FONT_BASE64 } from './skyline/weui-font'

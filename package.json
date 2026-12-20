@@ -36,6 +36,7 @@
     "sdk:web:check": "node scripts/tests/smoke/sdk-web-smoke.mjs",
     "skyline:check": "node scripts/tests/smoke/skyline-view-smoke.mjs",
     "skyline:real-apps": "node scripts/tests/smoke/skyline-real-apps-smoke.mjs",
+    "skyline:oracle:diff": "node scripts/tests/parity/skyline-oracle-diff.mjs",
     "tiny:dev:check": "node scripts/tests/smoke/tiny-dev-smoke.mjs",
     "host-core:test": "cargo test --manifest-path native/Cargo.toml --workspace",
     "host-core:wasm": "cargo build --manifest-path native/host-core-wasm/Cargo.toml --target wasm32-unknown-unknown",

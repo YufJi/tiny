@@ -1,4 +1,4 @@
-import { bootSkylineRenderEntry } from '@tiny/host-web'
+import { bootSkylineRenderEntry, installWeuiFont } from '@tiny/host-web'
 import { createDefaultSkylinePageFactory } from '../skyline-wasm'
 import { installSafeAreaCssVariables } from './safe-area'
 import {
@@ -22,6 +22,7 @@ async function main(): Promise<void> {
   const config = readThreadConfig()
   if (config.safeAreaInset) installSafeAreaCssVariables(config.safeAreaInset)
   const pageId = readPageId()
+  await installWeuiFont(document)
   bootSkylineRenderEntry({
     createPage: createDefaultSkylinePageFactory(),
     ...(pageId ? { pageId } : {}),

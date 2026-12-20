@@ -83,29 +83,11 @@ export function registerSkylineFormControlComponents(
       .defineWithMethodCaller(skylineBuiltinTag('button'))
       .template(
         createSkylineTemplate((ctx, d) => {
-          const type = String(d.type ?? 'default')
-          const plain = Boolean(d.plain)
           const disabled = Boolean(d.disabled)
-          const mini = String(d.size ?? 'default') === 'mini'
-          const classes = ['sky-btn-inner']
-          if (mini) classes.push('sky-btn-mini')
-          if (plain) {
-            if (type === 'primary') classes.push('sky-btn-plain-primary')
-            else if (type === 'warn') classes.push('sky-btn-plain-warn')
-            else classes.push('sky-btn-plain')
-          } else {
-            if (type === 'primary') classes.push('sky-btn-primary')
-            else if (type === 'warn') classes.push('sky-btn-warn')
-          }
-          if (disabled) classes.push('sky-btn-disabled')
-          const textColor = plain
-            ? (type === 'primary' ? '#07c160' : (type === 'warn' ? '#fa5151' : '#353535'))
-            : (type === 'primary' || type === 'warn' ? '#ffffff' : '#111111')
           ctx.el(
             'view',
             {
-              class: classes.join(' '),
-              style: `color: ${textColor};`,
+              class: 'sky-btn-inner',
               attrs: {
                 'hover-class': disabled ? 'none' : String(d.hoverClass || 'button-hover'),
               },
@@ -113,7 +95,7 @@ export function registerSkylineFormControlComponents(
             },
             (c) => {
               c.if(d.loading ? 1 : 0, (lc) => {
-                if (d.loading) lc.text('◌ ')
+                if (d.loading) lc.el('view', { class: 'sky-btn-spinner' })
               })
               c.slot()
             },
@@ -158,21 +140,20 @@ export function registerSkylineFormControlComponents(
         createSkylineTemplate((ctx, d) => {
           const checked = Boolean(d._checked)
           const disabled = Boolean(d.disabled)
-          const color = String(d.color || '#07c160')
+          const color = String(d.color || '#04be02')
           const isCheckbox = String(d.type || 'switch') === 'checkbox'
           ctx.if(isCheckbox ? 1 : 0, (bc) => {
             if (isCheckbox) {
               bc.el(
                 'view',
                 {
-                  class: 'sky-check-box',
-                  style: `${checked ? `background-color: ${color}; border-color: ${color};` : ''}${disabled ? ' opacity: 0.45;' : ''}`,
+                  class: checked ? 'sky-check-box sky-check-box-checked' : 'sky-check-box',
                   on: { tap: '_toggle' },
                 },
                 (c) => {
                   c.if(checked ? 1 : 0, (cc) => {
                     if (checked) {
-                      cc.el('text', { style: 'color: #ffffff; font-size: 14px; font-weight: 700;' }, (t) => t.text('✓'))
+                      cc.el('text', { style: `color: ${color}; font-size: 18px; line-height: 1; font-weight: 700;` }, (t) => t.text('✓'))
                     }
                   })
                 },
@@ -180,13 +161,30 @@ export function registerSkylineFormControlComponents(
             } else {
               bc.el(
                 'view',
-                {
-                  class: 'sky-switch-track',
-                  style: `background-color: ${checked ? color : '#dfdfdf'}; justify-content: ${checked ? 'flex-end' : 'flex-start'};${disabled ? ' opacity: 0.45;' : ''}`,
-                  on: { tap: '_toggle' },
-                },
-                (c) => {
-                  c.el('view', { class: 'sky-switch-thumb' })
+                { class: 'sky-switch-wrapper' },
+                (wrap) => {
+                  wrap.el(
+                    'view',
+                    {
+                      class: checked
+                        ? 'sky-switch-input sky-switch-input-checked'
+                        : 'sky-switch-input',
+                      style: checked
+                        ? `background-color: ${color}; border-color: ${color};`
+                        : (disabled ? 'opacity: 0.45;' : ''),
+                      on: { tap: '_toggle' },
+                    },
+                    (track) => {
+                      track.if(checked ? 0 : 1, (pc) => {
+                        if (!checked) pc.el('view', { class: 'sky-switch-pocket' })
+                      })
+                      track.el('view', {
+                        class: checked
+                          ? 'sky-switch-thumb sky-switch-thumb-checked'
+                          : 'sky-switch-thumb',
+                      })
+                    },
+                  )
                 },
               )
             }
@@ -261,25 +259,28 @@ export function registerSkylineFormControlComponents(
         createSkylineTemplate((ctx, d) => {
           const checked = Boolean(d._checked)
           const disabled = Boolean(d.disabled)
-          const color = String(d.color || '#07c160')
+          const color = String(d.color || '#09bb07')
           ctx.el(
             'view',
             {
               class: 'sky-check-wrap',
-              style: disabled ? 'opacity: 0.45;' : '',
               on: { tap: '_toggle' },
             },
             (c) => {
               c.el(
                 'view',
                 {
-                  class: 'sky-check-box',
-                  style: checked ? `background-color: ${color}; border-color: ${color};` : '',
+                  class: checked ? 'sky-check-box sky-check-box-checked' : 'sky-check-box',
+                  style: disabled ? 'background-color: #e1e1e1;' : '',
                 },
                 (inner) => {
                   inner.if(checked ? 1 : 0, (cc) => {
                     if (checked) {
-                      cc.el('text', { style: 'color: #ffffff; font-size: 14px; font-weight: 700;' }, (t) => t.text('✓'))
+                      cc.el(
+                        'text',
+                        { style: `color: ${disabled ? '#adadad' : color}; font-size: 18px; line-height: 1; font-weight: 700;` },
+                        (t) => t.text('✓'),
+                      )
                     }
                   })
                 },
@@ -300,7 +301,7 @@ export function registerSkylineFormControlComponents(
         },
       })
       .property('disabled', { type: Boolean, value: false })
-      .property('color', { type: String, value: '#07c160' })
+      .property('color', { type: String, value: '#09bb07' })
       .lifetime('attached', function (this: glassEasel.GeneralComponent) {
         this.setData({ _checked: Boolean((this.data as Record<string, unknown>).checked) })
       })
@@ -355,27 +356,30 @@ export function registerSkylineFormControlComponents(
         createSkylineTemplate((ctx, d) => {
           const checked = Boolean(d._checked)
           const disabled = Boolean(d.disabled)
-          const color = String(d.color || '#07c160')
+          const color = String(d.color || '#09bb07')
           ctx.el(
             'view',
             {
               class: 'sky-check-wrap',
-              style: disabled ? 'opacity: 0.45;' : '',
               on: { tap: '_select' },
             },
             (c) => {
               c.el(
                 'view',
                 {
-                  class: 'sky-radio-box',
-                  style: checked ? `background-color: ${color}; border-color: ${color};` : '',
+                  class: checked ? 'sky-radio-box sky-radio-box-checked' : 'sky-radio-box',
+                  style: checked
+                    ? `background-color: ${color}; border-color: ${color};`
+                    : (disabled ? 'background-color: #e1e1e1;' : ''),
                 },
                 (inner) => {
                   inner.if(checked ? 1 : 0, (cc) => {
                     if (checked) {
-                      cc.el('view', {
-                        style: 'width: 8px; height: 8px; border-radius: 4px; background-color: #ffffff;',
-                      })
+                      cc.el(
+                        'text',
+                        { style: 'color: #ffffff; font-size: 16px; line-height: 1; font-weight: 700;' },
+                        (t) => t.text('✓'),
+                      )
                     }
                   })
                 },
@@ -434,7 +438,7 @@ export function registerSkylineFormControlComponents(
           const pct = `${(ratio * 100).toFixed(2)}%`
           const activeColor = String(d.activeColor || d.selectedColor || '#1aad19')
           const bgColor = String(d.backgroundColor || d.color || '#e9e9e9')
-          const blockSize = Math.max(12, Math.min(28, Number(d.blockSize ?? 24)))
+          const blockSize = Math.max(12, Math.min(28, Number(d.blockSize ?? 28)))
           const blockColor = String(d.blockColor || '#ffffff')
           const disabled = Boolean(d.disabled)
 
@@ -456,16 +460,16 @@ export function registerSkylineFormControlComponents(
                     'view',
                     {
                       class: 'sky-slider-rail',
-                      style: `background-color: ${bgColor}; height: 4px; margin: ${Math.ceil(blockSize / 2)}px 0;`,
+                      style: `background-color: ${bgColor}; height: 2px; margin: 10px 0;`,
                       on: { tap: '_onTrackTap' },
                     },
                     (rail) => {
                       rail.el('view', {
-                        style: `width: ${pct}; height: 4px; border-radius: 2px; background-color: ${activeColor};`,
+                        style: `width: ${pct}; height: 2px; border-radius: 6px; background-color: ${activeColor};`,
                       })
                       rail.el('view', {
                         class: 'sky-slider-thumb',
-                        style: `left: ${pct}; width: ${blockSize}px; height: ${blockSize}px; margin-left: -${blockSize / 2}px; top: -${(blockSize - 4) / 2}px; background-color: ${blockColor};`,
+                        style: `left: ${pct}; width: ${blockSize}px; height: ${blockSize}px; margin-left: -${blockSize / 2}px; top: 50%; margin-top: -${blockSize / 2}px; background-color: ${blockColor};`,
                       })
                     },
                   )
@@ -473,7 +477,7 @@ export function registerSkylineFormControlComponents(
               )
               wrap.if(d.showValue ? 1 : 0, (sc) => {
                 if (d.showValue) {
-                  sc.el('text', { style: 'font-size: 14px; color: #666666; min-width: 28px;' }, (t) => {
+                  sc.el('text', { class: 'sky-slider-value' }, (t) => {
                     t.text(String(val))
                   })
                 }
@@ -499,7 +503,7 @@ export function registerSkylineFormControlComponents(
       .property('selectedColor', { type: String, value: '#1aad19' })
       .property('activeColor', { type: String, value: '' })
       .property('backgroundColor', { type: String, value: '' })
-      .property('blockSize', { type: Number, value: 24 })
+      .property('blockSize', { type: Number, value: 28 })
       .property('blockColor', { type: String, value: '#ffffff' })
       .property('showValue', { type: Boolean, value: false })
       .property('name', { type: String, value: '' })

@@ -4,6 +4,7 @@
 //! implementing the composed `ShadowTree` -> `StyleEngine` -> `Layout` -> `DisplayList` + `HitTest`
 //! pipeline shared across WASM (Web Canvas2D) and native FFI (iOS/Android).
 
+pub mod css_vars;
 pub mod display_list;
 pub mod hit_test;
 pub mod layout;
@@ -474,4 +475,56 @@ mod tests {
         let r = page.measure(&["k".into()]);
         assert!((r["k"].width - 28.0).abs() < 0.5, "knob width={}", r["k"].width);
     }
+    #[test]
+    fn scroll_view_children_do_not_shrink_and_refresher_slot_is_hidden() {
+        let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+        page.append_style_sheet(StyleSheetInput {
+            path: "app.wxss".into(),
+            content: ".sv { display: flex; flex-direction: column; width: 200px; height: 100px; } .item { width: 200px; height: 80px; }".into(),
+            scope_id: None,
+        });
+        page.apply_ops(&[
+            SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+            SkylineOp::SetRoot { id: "root".into() },
+            SkylineOp::CreateElement { id: "sv".into(), tag: "scroll-view".into(), styling_name: Some("scroll-view".into()) },
+            SkylineOp::AddClass { id: "sv".into(), value: "sv".into(), scope: None },
+            SkylineOp::SetAttribute { id: "sv".into(), name: "scroll-y".into(), value: json!(true) },
+            SkylineOp::CreateElement { id: "slot".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::SetAttribute { id: "slot".into(), name: "slot".into(), value: json!("refresher") },
+            SkylineOp::SetStyle { id: "slot".into(), value: "width: 200px; height: 80px;".into() },
+            SkylineOp::CreateElement { id: "a".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::AddClass { id: "a".into(), value: "item".into(), scope: None },
+            SkylineOp::CreateElement { id: "b".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::AddClass { id: "b".into(), value: "item".into(), scope: None },
+            SkylineOp::AppendChild { parent: "sv".into(), child: "slot".into() },
+            SkylineOp::AppendChild { parent: "sv".into(), child: "a".into() },
+            SkylineOp::AppendChild { parent: "sv".into(), child: "b".into() },
+            SkylineOp::AppendChild { parent: "root".into(), child: "sv".into() },
+        ]);
+        let _ = page.layout_and_paint();
+        let r = page.measure(&["a".into(), "b".into(), "slot".into()]);
+        assert!((r["a"].height - 80.0).abs() < 0.5, "child a height={}", r["a"].height);
+        assert!((r["b"].height - 80.0).abs() < 0.5, "child b height={}", r["b"].height);
+        assert!(r["slot"].height < 0.5, "refresher slot height={}", r["slot"].height);
+    }
+
+    #[test]
+    fn css_variables_resolve_in_skyline_styles() {
+        let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+        page.append_style_sheet(StyleSheetInput {
+            path: "weui.wxss".into(),
+            content: "page { --brand: #1aad19; } .btn { width: 120px; height: 42px; background-color: var(--brand); }".into(),
+            scope_id: None,
+        });
+        page.apply_ops(&[
+            SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+            SkylineOp::SetRoot { id: "root".into() },
+            SkylineOp::CreateElement { id: "btn".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::AddClass { id: "btn".into(), value: "btn".into(), scope: None },
+            SkylineOp::AppendChild { parent: "root".into(), child: "btn".into() },
+        ]);
+        let dl = page.layout_and_paint();
+        assert!(dl.commands.iter().any(|c| matches!(c, crate::display_list::PaintCommand::DrawRect { node_id, fill: Some(crate::PaintFill::Solid { color }), .. } if node_id == "btn" && color == &[26, 173, 25, 255])));
+    }
+
 }

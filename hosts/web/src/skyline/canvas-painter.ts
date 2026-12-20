@@ -368,8 +368,8 @@ function drawInputCommand(
     : cmd.placeholder
   if (!displayValue) return
   const fontSize = Math.max(10, cmd.fontSize || 15)
-  const padX = 6
-  const padY = cmd.multiline ? 6 : Math.max(0, (cmd.height - fontSize) * 0.5)
+  const padX = 3
+  const padY = cmd.multiline ? 6 : Math.max(0, (cmd.height - fontSize) * 0.5) + 1
   ctx.save()
   ctx.beginPath()
   ctx.rect(cmd.x, cmd.y, cmd.width, cmd.height)

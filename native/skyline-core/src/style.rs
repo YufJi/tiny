@@ -315,6 +315,14 @@ impl StyleEngine {
         let mut resource = StyleSheetResource::new();
         let mut group = StyleSheetGroup::new();
 
+        // WeUI and Skyline apps declare design tokens on `page` (`--weui-*`) and read
+        // them with `var(...)`. float-pigment-css has no per-node custom-property
+        // lookup in its Rust group API, so resolve page-level tokens up front.
+        let mut css_vars: HashMap<String, String> = HashMap::new();
+        for sheet in &self.sheets {
+            crate::css_vars::collect_page_custom_properties(&sheet.content, &mut css_vars);
+        }
+
         // Always load Skyline UA defaults at index 0 in the global scope.
         resource.add_source(UA_SHEET_PATH, &self.ua_stylesheet());
         group.append_from_resource(&resource, UA_SHEET_PATH, None);
@@ -328,14 +336,15 @@ impl StyleEngine {
                 format!("{index}:{}", sheet.path)
             };
             let scope = sheet.scope_id.and_then(NonZeroUsize::new);
+            let resolved_content = crate::css_vars::substitute_css_variables(&sheet.content, &css_vars);
             // `float-pigment-css 0.10.5` treats `:host` in a `scope = None` (global) sheet
             // as matching every node in the tree (e.g. WeUI's `:host { width: 100% }` in
             // `app.wxss` stretches every inner element). Keep `:host` scoped to components only.
-            if scope.is_none() && sheet.content.contains(":host") {
-                let sanitized = sheet.content.replace(":host", ".__tiny_non_matching_global_host__");
+            if scope.is_none() && resolved_content.contains(":host") {
+                let sanitized = resolved_content.replace(":host", ".__tiny_non_matching_global_host__");
                 resource.add_source(&key, &sanitized);
             } else {
-                resource.add_source(&key, &sheet.content);
+                resource.add_source(&key, &resolved_content);
             }
             group.append_from_resource(&resource, &key, scope);
         }

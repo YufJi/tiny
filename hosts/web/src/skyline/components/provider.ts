@@ -1,4 +1,5 @@
 import type * as glassEasel from '@tiny/runtime/glass-easel'
+import { resolveAssetReference } from '@tiny/manifest'
 import type { BuiltinComponentProvider } from '@tiny/runtime'
 import { registerSkylineCoreComponents } from './components'
 import { registerSkylineFormControlComponents } from './form-controls'
@@ -121,9 +122,13 @@ export function createSkylineBuiltinComponentProvider(): BuiltinComponentProvide
         && typeof value === 'string'
         && value.length > 0
         && ctx.resolveAssetUrl
+        && ctx.sourcePath.length > 0
       ) {
-        const resolved = ctx.resolveAssetUrl(value, { sourcePath: ctx.ownerPath })
-        if (resolved) return resolved
+        const reference = resolveAssetReference(ctx.sourcePath, value)
+        if (reference) {
+          const resolved = ctx.resolveAssetUrl(reference.path, { sourcePath: ctx.sourcePath })
+          if (resolved) return resolved + reference.suffix
+        }
       }
       return value
     },

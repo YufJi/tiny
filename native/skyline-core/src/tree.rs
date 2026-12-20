@@ -25,7 +25,8 @@ use crate::ops::{
     TextMeasureResult,
 };
 use crate::style::{
-    display_name, format_computed_style, parse_style_declarations, resolve_visual_style,
+    display_name, format_computed_style, parse_style_declarations, resolve_color,
+    resolve_visual_style,
     NodeQueryData, ResolvedVisualStyle, ScopedClass, StyleEngine,
 };
 
@@ -1050,6 +1051,10 @@ impl SkylinePage {
         inside_rich_text: bool,
         grid_item_width_px: Option<f32>,
     ) {
+        let parent_is_scroll_view = ancestors
+            .last()
+            .map(|parent| parent.tag_name == "scroll-view")
+            .unwrap_or(false);
         let (
             kind,
             tag,
@@ -1091,6 +1096,10 @@ impl SkylinePage {
             )
         };
 
+        // Skyline `<scroll-view>` custom refresher slots are not part of normal flow:
+        // they only appear while pulling. WeChat hides the slot at rest.
+        let is_scroll_view_refresher_slot = parent_is_scroll_view
+            && query_data.attributes.get("slot").map(|v| v.as_str()) == Some("refresher");
         let is_text = kind == ShadowNodeKind::Text;
         let is_rich_text_root = !is_text && tag == "text" && !inside_rich_text;
         let props = if is_text {
@@ -1121,6 +1130,15 @@ impl SkylinePage {
                         forest.as_ref().set_display(LayoutDisplay::None);
                     } else {
                         apply_layout_style(forest.as_ref(), &props, &self.viewport, is_text);
+                        if is_scroll_view_refresher_slot {
+                            forest.as_ref().set_display(LayoutDisplay::None);
+                        }
+                        if parent_is_scroll_view && !is_text {
+                            // WeChat Skyline keeps scroll-view children at their natural size
+                            // along the scroll axis (default `flex-shrink: 0`), so overflowing
+                            // content scrolls instead of being squashed to the viewport.
+                            forest.as_ref().set_flex_shrink(0.0);
+                        }
                         if tag == "scroll-view" {
                             if scroll_x && !scroll_y {
                                 forest.as_ref().set_overflow_x(LayoutOverflow::Scroll);
@@ -1502,10 +1520,39 @@ impl SkylinePage {
                     .get("disabled")
                     .map(is_truthy_attr)
                     .unwrap_or(false);
+                let mut placeholder_color = [128, 128, 128, 255];
+                let placeholder_style = match node.attributes.get("placeholder-style") {
+                    Some(Value::String(text)) => Some(text.clone()),
+                    Some(Value::Object(obj)) => obj
+                        .get("color")
+                        .and_then(|c| c.as_str())
+                        .map(|color| format!("color: {color};")),
+                    _ => None,
+                };
+                if let Some(style) = placeholder_style {
+                    let decls = parse_style_declarations(&style);
+                    if !decls.is_empty() {
+                        let mut placeholder_props = NodeProperties::new(None);
+                        for meta in decls.iter() {
+                            match meta {
+                                PropertyMeta::Normal { property }
+                                | PropertyMeta::Important { property } => {
+                                    placeholder_props.merge_property(property, None, 16.0);
+                                }
+                                _ => {}
+                            }
+                        }
+                        placeholder_color = resolve_color(
+                            placeholder_props.color_ref(),
+                            placeholder_color,
+                            placeholder_color,
+                        );
+                    }
+                }
                 Some(InputPaintInfo {
                     value: attr_string(&node.attributes, &["value"]).unwrap_or_default(),
                     placeholder: attr_string(&node.attributes, &["placeholder"]).unwrap_or_default(),
-                    placeholder_color: [140, 145, 155, 255],
+                    placeholder_color,
                     password,
                     multiline: node.tag == "textarea",
                     disabled,

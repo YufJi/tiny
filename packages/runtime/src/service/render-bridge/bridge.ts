@@ -391,7 +391,7 @@ export class ServiceRenderBridge implements ServiceRenderPort {
 
   private sendTreeFlow(pageId: string): void {
     const ack = this.scheduler.takeCompletionBatch(pageId)
-    const nodeOps = this.nodeOperationLedger.take(pageId) ?? []
+    const nodeOps = this.logicTree?.takeNodeOperations(pageId) ?? []
     const payload = this.projection.buildServiceFlow(pageId, ack, this.wxsModules, nodeOps)
     if (!payload) return
     this.reportTreePayload('flow', pageId, payload)
@@ -411,7 +411,7 @@ export class ServiceRenderBridge implements ServiceRenderPort {
   private flushPage(pageId: string): void {
     if (!this.logicTree || !this.mountedPages.has(pageId)) return
     try {
-      const nodeOps = this.nodeOperationLedger.take(pageId)
+      const nodeOps = this.logicTree?.takeNodeOperations(pageId)
       const componentData = this.logicTree.updateComponentData(pageId)
       const hasComponentData = Object.keys(componentData).length > 0
       const definitions = nodeOps

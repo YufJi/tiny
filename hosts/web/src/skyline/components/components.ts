@@ -7,16 +7,22 @@ import {
 
 type RegisterFn = (tag: string, definition: glassEasel.GeneralComponentDefinition) => void
 
-const ICON_PRESETS: Record<string, { glyph: string; bg: string; fg: string; ringOnly?: boolean }> = {
-  success: { glyph: '✓', bg: '#07c160', fg: '#ffffff' },
-  success_no_circle: { glyph: '✓', bg: 'transparent', fg: '#07c160', ringOnly: true },
-  info: { glyph: 'i', bg: '#10aeff', fg: '#ffffff' },
-  warn: { glyph: '!', bg: '#f43530', fg: '#ffffff' },
-  waiting: { glyph: '◷', bg: '#10aeff', fg: '#ffffff' },
-  cancel: { glyph: '×', bg: '#f43530', fg: '#ffffff' },
-  download: { glyph: '↓', bg: '#07c160', fg: '#ffffff' },
-  search: { glyph: '⌕', bg: 'transparent', fg: '#888888', ringOnly: true },
-  clear: { glyph: '×', bg: '#b2b2b2', fg: '#ffffff' },
+const ICON_PRESETS: Record<string, { glyph: string; color: string }> = {
+  success: { glyph: '\uEA06', color: '#09bb07' },
+  info: { glyph: '\uEA03', color: '#10aeff' },
+  warn: { glyph: '\uEA0B', color: '#f76260' },
+  waiting: { glyph: '\uEA09', color: '#10aeff' },
+  safe_success: { glyph: '\uEA04', color: '#09bb07' },
+  safe_warn: { glyph: '\uEA05', color: '#ffbe00' },
+  success_circle: { glyph: '\uEA07', color: '#09bb07' },
+  success_no_circle: { glyph: '\uEA08', color: '#09bb07' },
+  waiting_circle: { glyph: '\uEA0A', color: '#10aeff' },
+  circle: { glyph: '\uEA01', color: '#c9c9c9' },
+  download: { glyph: '\uEA02', color: '#09bb07' },
+  info_circle: { glyph: '\uEA0C', color: '#09bb07' },
+  cancel: { glyph: '\uEA0D', color: '#f43530' },
+  search: { glyph: '\uEA0E', color: '#b2b2b2' },
+  clear: { glyph: '\uEA0F', color: '#b2b2b2' },
 }
 
 type RichBlock = {
@@ -94,18 +100,16 @@ export function registerSkylineCoreComponents(
           const type = String(d.type || 'info')
           const size = Math.max(10, Number(d.size ?? 23))
           const preset = ICON_PRESETS[type] ?? ICON_PRESETS.info!
-          const customColor = String(d.color || '')
-          const bg = preset.ringOnly ? 'transparent' : (customColor || preset.bg)
-          const fg = preset.ringOnly ? (customColor || preset.fg) : preset.fg
+          const color = String(d.color || preset.color)
           ctx.el(
             'view',
             {
-              style: `width: ${size}px; height: ${size}px; border-radius: ${size / 2}px; background-color: ${bg}; align-items: center; justify-content: center;`,
+              style: `display: flex; flex-direction: row; align-items: center; justify-content: center; width: ${size}px; height: ${size}px;`,
             },
             (c) => {
               c.el(
                 'text',
-                { style: `color: ${fg}; font-size: ${Math.max(10, Math.round(size * 0.65))}px; font-weight: 700;` },
+                { style: `font-family: weui; font-size: ${size}px; line-height: 1; color: ${color};` },
                 (t) => t.text(preset.glyph),
               )
             },

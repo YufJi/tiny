@@ -163,7 +163,7 @@ describe('Skyline built-in component provider (host glue layer)', () => {
     }
 
     const inpId = String(ops.find((op) => op.op === 'setId' && op.value === 'inp')?.id ?? '')
-    const swTrackId = String(ops.find((op) => op.op === 'addClass' && op.value === 'sky-switch-track')?.id ?? '')
+    const swTrackId = String(ops.find((op) => op.op === 'addClass' && op.value === 'sky-switch-input')?.id ?? '')
     const btnInnerId = String(ops.find((op) => op.op === 'addClass' && op.value === 'sky-btn-inner')?.id ?? '')
 
     sendEvent(inpId, 'input', { value: 'Skyline Form' })
