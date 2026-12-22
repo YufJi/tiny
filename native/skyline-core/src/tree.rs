@@ -383,6 +383,9 @@ pub struct SkylinePage {
     focused_input_id: Option<String>,
     last_paint_tree: Option<PaintNodeSnapshot>,
     dirty: bool,
+    /// Layout/style is fresh but the paint snapshot (scroll offsets, sticky headers,
+    /// hit-test geometry) needs a cheap re-collect without re-running CSS/layout.
+    paint_dirty: bool,
 }
 
 impl SkylinePage {
@@ -397,6 +400,7 @@ impl SkylinePage {
             focused_input_id: None,
             last_paint_tree: None,
             dirty: true,
+            paint_dirty: true,
         }
     }
 
@@ -427,7 +431,11 @@ impl SkylinePage {
 
     pub fn set_scroll_top(&mut self, scroll_top: f32) {
         let max_scroll = self.content_height().saturating_sub_f32(self.viewport.height);
-        self.scroll_top = scroll_top.clamp(0.0, max_scroll);
+        let next = scroll_top.clamp(0.0, max_scroll);
+        if (next - self.scroll_top).abs() > 0.001 {
+            self.scroll_top = next;
+            self.paint_dirty = true;
+        }
     }
 
     pub fn scroll_top(&self) -> f32 {
@@ -780,7 +788,9 @@ impl SkylinePage {
         node.at_lower = near_lower;
         let scroll_width = node.content_width.max(node.width);
         let scroll_height = node.content_height.max(node.height);
-        self.dirty = true;
+        // Scrolling does not change styles or layout: only the paint snapshot needs
+        // to re-collect scroll offsets/sticky positions before the next frame.
+        self.paint_dirty = true;
         Some(ScrollChangeEvent {
             id: id.to_string(),
             scroll_left: new_x,
@@ -997,50 +1007,69 @@ impl SkylinePage {
 
     /// Ensure styles and layout geometry are fresh without emitting a full `DisplayList`.
     pub fn ensure_layout(&mut self) {
-        if !self.dirty {
+        if self.dirty {
+            let Some(root_id) = self.root_id.clone() else {
+                self.last_paint_tree = None;
+                self.dirty = false;
+                self.paint_dirty = false;
+                return;
+            };
+            if !self.nodes.contains_key(&root_id) {
+                self.last_paint_tree = None;
+                self.dirty = false;
+                self.paint_dirty = false;
+                return;
+            }
+
+            // 1. Style recalculation pass (top-down with ancestor query stack + inherited properties).
+            let mut ancestor_stack = Vec::new();
+            self.recalc_style_recursive(&root_id, &mut ancestor_stack, None, false, None);
+
+            // 2. Execute float-pigment-forest layout starting from root.
+            let vw = self.viewport.width.max(1.0);
+            let vh = self.viewport.height.max(1.0);
+            if let Some(root_ptr) = self
+                .nodes
+                .get(&root_id)
+                .and_then(|n| n.forest.as_ref().map(ForestHandle::ptr))
+            {
+                unsafe {
+                    let root = &*root_ptr;
+                    root.mark_dirty_propagate_to_descendants();
+                    root.layout_with_containing_size(
+                        OptionSize::new(OptionNum::some(Len::from_f32(vw)), OptionNum::none()),
+                        Size::new(Len::from_f32(vw), Len::from_f32(vh)),
+                        OptionSize::new(
+                            OptionNum::some(Len::from_f32(vw)),
+                            OptionNum::some(Len::from_f32(vh)),
+                        ),
+                    );
+                }
+            }
+
+            self.dirty = false;
+            self.paint_dirty = true;
+        }
+
+        if !self.paint_dirty {
             return;
         }
         let Some(root_id) = self.root_id.clone() else {
             self.last_paint_tree = None;
-            self.dirty = false;
+            self.paint_dirty = false;
             return;
         };
         if !self.nodes.contains_key(&root_id) {
             self.last_paint_tree = None;
-            self.dirty = false;
+            self.paint_dirty = false;
             return;
         }
 
-        // 1. Style recalculation pass (top-down with ancestor query stack + inherited properties).
-        let mut ancestor_stack = Vec::new();
-        self.recalc_style_recursive(&root_id, &mut ancestor_stack, None, false, None);
-
-        // 2. Execute float-pigment-forest layout starting from root.
-        let vw = self.viewport.width.max(1.0);
-        let vh = self.viewport.height.max(1.0);
-        if let Some(root_ptr) = self
-            .nodes
-            .get(&root_id)
-            .and_then(|n| n.forest.as_ref().map(ForestHandle::ptr))
-        {
-            unsafe {
-                let root = &*root_ptr;
-                root.mark_dirty_propagate_to_descendants();
-                root.layout_with_containing_size(
-                    OptionSize::new(OptionNum::some(Len::from_f32(vw)), OptionNum::none()),
-                    Size::new(Len::from_f32(vw), Len::from_f32(vh)),
-                    OptionSize::new(
-                        OptionNum::some(Len::from_f32(vw)),
-                        OptionNum::some(Len::from_f32(vh)),
-                    ),
-                );
-            }
-        }
-
         // 3. Collect absolute page coordinates & paint tree snapshot.
+        // This runs on every scroll frame but skips CSS/layout entirely.
         let snapshot = self.collect_layout_and_snapshot(&root_id, 0.0, 0.0, Some((0.0, self.scroll_top)));
         self.last_paint_tree = snapshot;
-        self.dirty = false;
+        self.paint_dirty = false;
     }
 
     fn recalc_style_recursive(
