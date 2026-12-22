@@ -50,8 +50,8 @@ if (fs.existsSync(path.join(skylineDemoDir, 'app.json'))) {
 // official wechat-demo (the 10 pages used by the oracle parity checks) without
 // touching the WebView fixture in `tests/apps/wechat-demo`.
 const SKYLINE_WECHAT_PAGES = [
-  'packageComponent/pages/view/view/view',
   'page/component/index',
+  'packageComponent/pages/view/view/view',
   'packageComponent/pages/view/scroll-view/scroll-view',
   'packageComponent/pages/view/swiper/swiper',
   'packageComponent/pages/content/icon/icon',
