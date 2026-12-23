@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Build the Flutter xcframeworks used by TinyHost's Skyline × Flutter PoC.
+ * Build the Flutter xcframeworks used by the iOS Skyline renderer.
  *
  * Requires the Flutter SDK (stable 3.50.x) on PATH or `FLUTTER_BIN=/path/to/flutter`.
  * Outputs go to `ios/Vendor/Flutter` (gitignored), the same location the Xcode

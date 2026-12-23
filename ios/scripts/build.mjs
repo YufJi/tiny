@@ -285,7 +285,7 @@ async function ensureFlutterFrameworks() {
     fs.existsSync(file) && fs.statSync(file).mtimeMs > fs.statSync(markerPath).mtimeMs
   ))
   if (!stale) return
-  console.log('Building Flutter xcframeworks for the Skyline × Flutter PoC...')
+  console.log('Building Flutter xcframeworks for the iOS Skyline renderer...')
   run('node', [path.join(iosDir, 'scripts/build-flutter-framework.mjs')])
 }
 
