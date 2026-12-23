@@ -328,6 +328,8 @@ pub struct PaintNodeSnapshot {
     pub native_slot_info: Option<NativeSlotInfo>,
     pub is_sticky_header: bool,
     pub is_scroll_view: bool,
+    pub allows_scroll_x: bool,
+    pub allows_scroll_y: bool,
     pub scroll_left: f32,
     pub scroll_top: f32,
     pub x: f32,

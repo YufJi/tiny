@@ -660,6 +660,7 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
         self?.pushFlutterDisplayList()
         self?.scheduleFlutterScrollTestIfNeeded()
         self?.scheduleFlutterTapTestIfNeeded()
+        self?.scheduleFlutterHorizontalScrollTestIfNeeded()
       } else if call.method == "loadImage", let src = call.arguments as? String {
         if let data = self?.imageCache.localImageData(for: src) {
           result(FlutterStandardTypedData(bytes: data))
@@ -684,8 +685,9 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
                 let args = call.arguments as? [String: Any],
                 let id = args["id"] as? String,
                 let self {
-        let top = (args["top"] as? NSNumber)?.floatValue ?? 0
-        if let raw = try? self.skylinePage.scrollNodeTo(id: id, scrollLeft: nil, scrollTop: top),
+        let left = (args["left"] as? NSNumber)?.floatValue
+        let top = (args["top"] as? NSNumber)?.floatValue
+        if let raw = try? self.skylinePage.scrollNodeTo(id: id, scrollLeft: left, scrollTop: top),
            raw != "null" {
           self.handleScrollChange(raw)
         }
@@ -739,6 +741,35 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
     }
   }
 
+  /// Verification hook: with -TINY_SKYLINE_FLUTTER_SCROLL_X_TEST, scroll the
+  /// first horizontal scroll-view (nested under the page scroll-view) to
+  /// scrollLeft 80 to exercise the nested horizontal Sliver path.
+  private func scheduleFlutterHorizontalScrollTestIfNeeded() {
+    guard ProcessInfo.processInfo.arguments.contains("-TINY_SKYLINE_FLUTTER_SCROLL_X_TEST") else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+      guard let self, let scene = self.flutterScene else { return }
+      let data = scene.data(using: .utf8) ?? Data()
+      let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+      let views = root?["scrollViews"] as? [[String: Any]] ?? []
+      guard let id = self.firstHorizontalScrollViewId(in: views) else { return }
+      if let raw = try? self.skylinePage.scrollNodeTo(id: id, scrollLeft: 80, scrollTop: nil),
+         raw != "null" {
+        self.handleScrollChange(raw)
+      }
+    }
+  }
+
+  private func firstHorizontalScrollViewId(in views: [[String: Any]]) -> String? {
+    for view in views {
+      if (view["scrollX"] as? Bool) == true, let id = view["id"] as? String { return id }
+      for child in view["children"] as? [[String: Any]] ?? [] {
+        let nested = child["scrollViews"] as? [[String: Any]] ?? []
+        if let hit = firstHorizontalScrollViewId(in: nested) { return hit }
+      }
+    }
+    return nil
+  }
+
   /// Verification hook: with -TINY_SKYLINE_FLUTTER_TAP_TEST, ask Dart to tap
   /// the last SliverList child (view-demo's sv-item-4 bindtap -> hit4=1).
   private func scheduleFlutterTapTestIfNeeded() {
@@ -768,14 +799,26 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
       canvasView.flutterPassthroughRects = []
       return
     }
-    canvasView.flutterPassthroughRects = views.map { view in
-      CGRect(
+    canvasView.flutterPassthroughRects = flutterScrollViewRects(views)
+  }
+
+  /// Flattens the hierarchical Flutter scene (top-level scrollViews plus nested
+  /// child scrollViews) into UIKit hit-test passthrough rects.
+  private func flutterScrollViewRects(_ views: [[String: Any]]) -> [CGRect] {
+    var rects: [CGRect] = []
+    for view in views {
+      rects.append(CGRect(
         x: skylineCGFloat(view["x"]),
         y: skylineCGFloat(view["y"]),
         width: skylineCGFloat(view["width"]),
         height: skylineCGFloat(view["height"])
-      )
+      ))
+      for child in view["children"] as? [[String: Any]] ?? [] {
+        let nested = child["scrollViews"] as? [[String: Any]] ?? []
+        rects.append(contentsOf: flutterScrollViewRects(nested))
+      }
     }
+    return rects
   }
 
   private func layoutAndPaint() {

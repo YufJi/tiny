@@ -1507,6 +1507,8 @@ impl SkylinePage {
             input_info,
             native_slot_info,
             is_scroll_view,
+            allows_scroll_x,
+            allows_scroll_y,
             is_sticky_header,
             is_grid_masonry,
             grid_cols,
@@ -1644,6 +1646,8 @@ impl SkylinePage {
                 input_info,
                 native_slot_info,
                 node.tag == "scroll-view",
+                node.allows_scroll_x(),
+                node.allows_scroll_y(),
                 node.tag == "sticky-header",
                 is_grid_masonry,
                 grid_cols,
@@ -1775,6 +1779,8 @@ impl SkylinePage {
             native_slot_info,
             is_sticky_header,
             is_scroll_view,
+            allows_scroll_x,
+            allows_scroll_y,
             scroll_left,
             scroll_top,
             x,
@@ -2122,45 +2128,65 @@ fn apply_wxml_space(input: &str, mode: &str) -> String {
     }
 }
 
-/// Collects `<scroll-view>` descriptors (and their direct children's paint
-/// commands) from the current paint snapshot for Flutter's SliverList.
+/// Topmost scroll-views inside `node`'s subtree. Stops at the first
+/// scroll-view: its own scene recursively nests any scroll-views inside it.
 fn collect_flutter_scroll_views(node: &PaintNodeSnapshot, out: &mut Vec<serde_json::Value>) {
     if node.is_scroll_view {
-        let mut content_width = node.width;
-        let mut content_height = node.height;
-        for child in &node.children {
-            content_width = content_width.max(child.x + child.width - node.x);
-            content_height = content_height.max(child.y + child.height - node.y);
-        }
-        let children: Vec<serde_json::Value> = node
-            .children
-            .iter()
-            .map(|child| {
-                let list = build_display_list(child, node.width, node.height, content_height, 0.0);
-                serde_json::json!({
-                    "id": child.id,
-                    "x": child.x,
-                    "y": child.y,
-                    "width": child.width,
-                    "height": child.height,
-                    "commands": list.commands,
-                })
-            })
-            .collect();
-        out.push(serde_json::json!({
-            "id": node.id,
-            "x": node.x,
-            "y": node.y,
-            "width": node.width,
-            "height": node.height,
-            "scrollLeft": node.scroll_left,
-            "scrollTop": node.scroll_top,
-            "contentWidth": content_width,
-            "contentHeight": content_height,
-            "children": children,
-        }));
+        out.push(flutter_scroll_view_scene(node));
+        return;
     }
     for child in &node.children {
         collect_flutter_scroll_views(child, out);
     }
+}
+
+/// One `<scroll-view>` descriptor: geometry, allowed axes, content extents and
+/// one entry per direct child. Child commands are built *without* nested
+/// scroll-view subtrees; those are passed as `scrollViews` (page-space rects)
+/// so Dart can nest a Flutter scroll view inside the child's paint layer.
+fn flutter_scroll_view_scene(node: &PaintNodeSnapshot) -> serde_json::Value {
+    let mut content_width = node.width;
+    let mut content_height = node.height;
+    for child in &node.children {
+        content_width = content_width.max(child.x + child.width - node.x);
+        content_height = content_height.max(child.y + child.height - node.y);
+    }
+    let children: Vec<serde_json::Value> = node
+        .children
+        .iter()
+        .map(|child| {
+            let list = crate::display_list::build_display_list_without_scroll_views(
+                child,
+                node.width,
+                node.height,
+                content_height,
+                0.0,
+            );
+            let mut nested = Vec::new();
+            collect_flutter_scroll_views(child, &mut nested);
+            serde_json::json!({
+                "id": child.id,
+                "x": child.x,
+                "y": child.y,
+                "width": child.width,
+                "height": child.height,
+                "commands": list.commands,
+                "scrollViews": nested,
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "id": node.id,
+        "x": node.x,
+        "y": node.y,
+        "width": node.width,
+        "height": node.height,
+        "scrollLeft": node.scroll_left,
+        "scrollTop": node.scroll_top,
+        "scrollX": node.allows_scroll_x,
+        "scrollY": node.allows_scroll_y,
+        "contentWidth": content_width,
+        "contentHeight": content_height,
+        "children": children,
+    })
 }

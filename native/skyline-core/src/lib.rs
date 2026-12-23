@@ -541,6 +541,9 @@ mod tests {
         assert_eq!(views[0]["contentHeight"], 160.0);
         assert_eq!(views[0]["children"].as_array().map(|v| v.len()), Some(2));
         assert_eq!(views[0]["children"][0]["id"], "a");
+        assert_eq!(views[0]["scrollY"], true);
+        assert_eq!(views[0]["scrollX"], false);
+        assert!(views[0]["children"][0]["scrollViews"].as_array().map(|v| v.is_empty()).unwrap_or(false));
         assert!(views[0]["children"][0]["commands"].as_array().map(|v| !v.is_empty()).unwrap_or(false));
 
         // The page-level display list excludes the scroll-view subtree (its

@@ -34,6 +34,7 @@ class SkylineScrollChildScene {
     required this.width,
     required this.height,
     required this.commands,
+    required this.scrollViews,
   });
 
   final String id;
@@ -42,6 +43,9 @@ class SkylineScrollChildScene {
   final double width;
   final double height;
   final List<Map<String, dynamic>> commands;
+
+  /// Nested scroll-views found inside this child subtree (page-space rects).
+  final List<SkylineScrollViewScene> scrollViews;
 
   factory SkylineScrollChildScene.fromJson(Map<String, dynamic> json) {
     return SkylineScrollChildScene(
@@ -52,6 +56,13 @@ class SkylineScrollChildScene {
       height: (json['height'] as num?)?.toDouble() ?? 0,
       commands: ((json['commands'] as List<dynamic>?) ?? const <dynamic>[])
           .map((item) => (item as Map).cast<String, dynamic>())
+          .toList(growable: false),
+      scrollViews: ((json['scrollViews'] as List<dynamic>?) ?? const <dynamic>[])
+          .map(
+            (item) => SkylineScrollViewScene.fromJson(
+              (item as Map).cast<String, dynamic>(),
+            ),
+          )
           .toList(growable: false),
     );
   }
@@ -69,6 +80,8 @@ class SkylineScrollViewScene {
     required this.height,
     required this.scrollLeft,
     required this.scrollTop,
+    required this.scrollX,
+    required this.scrollY,
     required this.contentWidth,
     required this.contentHeight,
     required this.children,
@@ -81,6 +94,8 @@ class SkylineScrollViewScene {
   final double height;
   final double scrollLeft;
   final double scrollTop;
+  final bool scrollX;
+  final bool scrollY;
   final double contentWidth;
   final double contentHeight;
   final List<SkylineScrollChildScene> children;
@@ -94,6 +109,8 @@ class SkylineScrollViewScene {
       height: (json['height'] as num?)?.toDouble() ?? 0,
       scrollLeft: (json['scrollLeft'] as num?)?.toDouble() ?? 0,
       scrollTop: (json['scrollTop'] as num?)?.toDouble() ?? 0,
+      scrollX: json['scrollX'] == true,
+      scrollY: json['scrollY'] == true,
       contentWidth: (json['contentWidth'] as num?)?.toDouble() ?? 0,
       contentHeight: (json['contentHeight'] as num?)?.toDouble() ?? 0,
       children: ((json['children'] as List<dynamic>?) ?? const <dynamic>[])
@@ -242,11 +259,11 @@ class _SkylineLiveDisplayListPageState
     }
   }
 
-  void _sendScrollTo(String id, double top) {
-    skylineLiveChannel.invokeMethod<void>('scrollTo', <String, Object>{
-      'id': id,
-      'top': top,
-    });
+  void _sendScrollTo(String id, double? scrollLeft, double? scrollTop) {
+    final args = <String, Object>{'id': id};
+    if (scrollLeft != null) args['left'] = scrollLeft;
+    if (scrollTop != null) args['top'] = scrollTop;
+    skylineLiveChannel.invokeMethod<void>('scrollTo', args);
   }
 
   void _sendTapAt(Offset position) {
@@ -264,7 +281,7 @@ class _SkylineLiveDisplayListPageState
     final view = _scrollViews.first;
     if (view.children.isEmpty) return;
     final maxScroll = (view.contentHeight - view.height).clamp(0.0, double.infinity);
-    _sendScrollTo(view.id, maxScroll.toDouble());
+    _sendScrollTo(view.id, null, maxScroll.toDouble());
     await Future<void>.delayed(const Duration(milliseconds: 800));
     if (!mounted || _scrollViews.isEmpty) return;
     final latest = _scrollViews.first;
@@ -347,7 +364,7 @@ class SkylineFlutterSliverView extends StatefulWidget {
 
   final SkylineScrollViewScene view;
   final Map<String, ui.Image> images;
-  final void Function(String id, double top) onScrollTo;
+  final void Function(String id, double? scrollLeft, double? scrollTop) onScrollTo;
   final void Function(Offset globalPosition) onTapAt;
 
   @override
@@ -357,27 +374,36 @@ class SkylineFlutterSliverView extends StatefulWidget {
 
 class _SkylineFlutterSliverViewState extends State<SkylineFlutterSliverView> {
   late final ScrollController _controller;
-  double _reportedTop = -1;
+  double _reportedOffset = -1;
   bool _reportScheduled = false;
+
+  bool get _horizontal => widget.view.scrollX && !widget.view.scrollY;
+
+  double get _initialOffset =>
+      _horizontal ? widget.view.scrollLeft : widget.view.scrollTop;
 
   @override
   void initState() {
     super.initState();
-    _controller = ScrollController(initialScrollOffset: widget.view.scrollTop);
+    _controller = ScrollController(initialScrollOffset: _initialOffset);
     _controller.addListener(_onScroll);
   }
 
   void _onScroll() {
-    final top = _controller.offset;
-    if ((top - _reportedTop).abs() < 0.25) return;
+    final offset = _controller.offset;
+    if ((offset - _reportedOffset).abs() < 0.25) return;
     if (_reportScheduled) return;
     _reportScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _reportScheduled = false;
       if (!mounted || !_controller.hasClients) return;
       final next = _controller.offset;
-      _reportedTop = next;
-      widget.onScrollTo(widget.view.id, next);
+      _reportedOffset = next;
+      widget.onScrollTo(
+        widget.view.id,
+        _horizontal ? next : null,
+        _horizontal ? null : next,
+      );
     });
   }
 
@@ -385,7 +411,7 @@ class _SkylineFlutterSliverViewState extends State<SkylineFlutterSliverView> {
   void didUpdateWidget(covariant SkylineFlutterSliverView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!_controller.hasClients) return;
-    final target = widget.view.scrollTop;
+    final target = _horizontal ? widget.view.scrollLeft : widget.view.scrollTop;
     if ((target - _controller.offset).abs() > 2.0) {
       final position = _controller.position;
       _controller.jumpTo(
@@ -404,19 +430,29 @@ class _SkylineFlutterSliverViewState extends State<SkylineFlutterSliverView> {
   @override
   Widget build(BuildContext context) {
     final view = widget.view;
-    // Keep the padding between the scroll-view top and its first child.
+    final horizontal = _horizontal;
+    // Keep the padding between the scroll-view start and its first child.
     final double leadingExtent = view.children.isEmpty
         ? 0.0
-        : (view.children.first.y - view.y).clamp(0.0, double.infinity).toDouble();
+        : (horizontal
+                  ? view.children.first.x - view.x
+                  : view.children.first.y - view.y)
+              .clamp(0.0, double.infinity)
+              .toDouble();
     return ClipRect(
       child: CustomScrollView(
+        scrollDirection: horizontal ? Axis.horizontal : Axis.vertical,
         controller: _controller,
         physics: const BouncingScrollPhysics(
           parent: AlwaysScrollableScrollPhysics(),
         ),
         slivers: [
           if (leadingExtent > 0.01)
-            SliverToBoxAdapter(child: SizedBox(height: leadingExtent)),
+            SliverToBoxAdapter(
+              child: horizontal
+                  ? SizedBox(width: leadingExtent)
+                  : SizedBox(height: leadingExtent),
+            ),
           SliverList(
             delegate: SliverChildBuilderDelegate(
               (context, index) {
@@ -426,33 +462,63 @@ class _SkylineFlutterSliverViewState extends State<SkylineFlutterSliverView> {
                 // layout keeps those gaps between the snapshot boxes).
                 double extentFor(int i) {
                   final current = view.children[i];
-                  final double nextTop = i + 1 < view.children.length
-                      ? view.children[i + 1].y
-                      : view.y + view.contentHeight;
-                  final gapExtent = nextTop - current.y;
-                  return gapExtent > current.height ? gapExtent : current.height;
+                  final double nextEdge = i + 1 < view.children.length
+                      ? (horizontal
+                            ? view.children[i + 1].x
+                            : view.children[i + 1].y)
+                      : view.x +
+                            (horizontal ? view.contentWidth : view.contentHeight);
+                  final double currentEdge = horizontal ? current.x : current.y;
+                  final double gapExtent = nextEdge - currentEdge;
+                  final double natural =
+                      horizontal ? current.width : current.height;
+                  return gapExtent > natural ? gapExtent : natural;
                 }
+
                 final childList = SkylineDisplayList(
                   width: view.width,
                   height: view.height,
                   commands: child.commands,
                 );
+                final content = Stack(
+                  children: [
+                    Positioned.fill(
+                      child: CustomPaint(
+                        painter: SkylineDisplayListPainter(
+                          list: childList,
+                          images: widget.images,
+                          origin: Offset(child.x, child.y),
+                          paintBackground: false,
+                          clipToBounds: false,
+                          scale: 1.0,
+                        ),
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
+                    for (final nested in child.scrollViews)
+                      Positioned(
+                        left: nested.x - child.x,
+                        top: nested.y - child.y,
+                        width: nested.width,
+                        height: nested.height,
+                        child: SkylineFlutterSliverView(
+                          key: ValueKey<String>('${view.id}/${nested.id}'),
+                          view: nested,
+                          images: widget.images,
+                          onScrollTo: widget.onScrollTo,
+                          onTapAt: widget.onTapAt,
+                        ),
+                      ),
+                  ],
+                );
+                final double extent = extentFor(index);
                 return GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTapUp: (details) => widget.onTapAt(details.globalPosition),
                   child: SizedBox(
-                    height: extentFor(index),
-                    width: view.width,
-                    child: CustomPaint(
-                      painter: SkylineDisplayListPainter(
-                        list: childList,
-                        images: widget.images,
-                        origin: Offset(child.x, child.y),
-                        paintBackground: false,
-                        clipToBounds: false,
-                      ),
-                      child: const SizedBox.expand(),
-                    ),
+                    width: horizontal ? extent : view.width,
+                    height: horizontal ? view.height : extent,
+                    child: content,
                   ),
                 );
               },

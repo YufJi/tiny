@@ -166,6 +166,7 @@ class SkylineDisplayListPainter extends CustomPainter {
     this.origin = Offset.zero,
     this.paintBackground = true,
     this.clipToBounds = true,
+    this.scale,
   });
 
   final SkylineDisplayList list;
@@ -177,9 +178,13 @@ class SkylineDisplayListPainter extends CustomPainter {
   final bool paintBackground;
   final bool clipToBounds;
 
+  /// Overrides the width-fit scale; child subtree painters use 1.0 because the
+  /// Sliver item box is not a page-width viewport (horizontal slivers etc.).
+  final double? scale;
+
   @override
   void paint(Canvas canvas, Size size) {
-    final scale = size.width / list.width;
+    final scale = this.scale ?? size.width / list.width;
     canvas.save();
     canvas.scale(scale);
     if (clipToBounds) {
@@ -637,7 +642,8 @@ class SkylineDisplayListPainter extends CustomPainter {
         oldDelegate.images != images ||
         oldDelegate.origin != origin ||
         oldDelegate.paintBackground != paintBackground ||
-        oldDelegate.clipToBounds != clipToBounds;
+        oldDelegate.clipToBounds != clipToBounds ||
+        oldDelegate.scale != scale;
   }
 }
 

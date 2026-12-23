@@ -83,7 +83,9 @@ void main() {
               child: SkylineFlutterSliverView(
                 view: view,
                 images: const <String, ui.Image>{},
-                onScrollTo: (id, top) => reported.add(top),
+                onScrollTo: (id, left, top) {
+                  if (top != null) reported.add(top);
+                },
                 onTapAt: tapped.add,
               ),
             ),
@@ -102,5 +104,63 @@ void main() {
     await tester.pumpAndSettle();
     expect(reported, isNotEmpty);
     expect(reported.last, greaterThan(0));
+  });
+
+  testWidgets('Skyline horizontal SliverView scrolls on x', (tester) async {
+    final view = SkylineScrollViewScene.fromJson(<String, dynamic>{
+      'id': 'hsv',
+      'x': 0,
+      'y': 0,
+      'width': 200,
+      'height': 100,
+      'scrollLeft': 0,
+      'scrollTop': 0,
+      'scrollX': true,
+      'scrollY': false,
+      'contentWidth': 400,
+      'contentHeight': 100,
+      'children': List<Map<String, dynamic>>.generate(4, (index) {
+        return <String, dynamic>{
+          'id': 'hitem$index',
+          'x': index * 100.0,
+          'y': 0,
+          'width': 100,
+          'height': 100,
+          'commands': <Map<String, dynamic>>[],
+          'scrollViews': <Map<String, dynamic>>[],
+        };
+      }),
+    });
+    final reportedLeft = <double>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 200,
+              height: 100,
+              child: SkylineFlutterSliverView(
+                view: view,
+                images: const <String, ui.Image>{},
+                onScrollTo: (id, left, top) {
+                  if (left != null) reportedLeft.add(left);
+                },
+                onTapAt: (position) {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final scrollView = tester.widget<CustomScrollView>(
+      find.byType(CustomScrollView),
+    );
+    expect(scrollView.scrollDirection, Axis.horizontal);
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(-80, 0));
+    await tester.pumpAndSettle();
+    expect(reportedLeft, isNotEmpty);
+    expect(reportedLeft.last, greaterThan(0));
   });
 }
