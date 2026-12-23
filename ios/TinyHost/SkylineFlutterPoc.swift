@@ -12,11 +12,31 @@ final class SkylineFlutterPocEngine {
   static let shared = SkylineFlutterPocEngine()
 
   let engine: FlutterEngine
+  private var channel: FlutterMethodChannel?
 
   private init() {
     let engine = FlutterEngine(name: "tiny.skyline.flutter", project: nil)
     engine.run(withEntrypoint: nil)
     self.engine = engine
+
+    // Native → Dart navigation: the PoC calls 'ready' once its navigator is up,
+    // then (when launched with -TINY_FLUTTER_DISPLAY_LIST) we push the
+    // Skyline DisplayList → Flutter Canvas page for screenshot verification.
+    let channel = FlutterMethodChannel(
+      name: "tiny.skyline.flutter",
+      binaryMessenger: engine.binaryMessenger
+    )
+    channel.setMethodCallHandler { call, result in
+      guard call.method == "ready" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      result(nil)
+      if ProcessInfo.processInfo.arguments.contains("-TINY_FLUTTER_DISPLAY_LIST") {
+        channel.invokeMethod("showDisplayList", arguments: nil)
+      }
+    }
+    self.channel = channel
   }
 }
 

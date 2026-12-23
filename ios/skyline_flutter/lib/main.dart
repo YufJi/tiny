@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'skyline_display_list_painter.dart';
 
 /// Tiny Skyline × Flutter PoC.
 ///
@@ -6,7 +9,25 @@ import 'package:flutter/material.dart';
 /// TinyHost. It demonstrates the Sliver scrolling stack we want to reuse for
 /// Skyline's `<scroll-view>` / `<list-view>` instead of hand-written scroll
 /// physics.
-void main() => runApp(const SkylineFlutterPocApp());
+const MethodChannel skylinePocChannel = MethodChannel('tiny.skyline.flutter');
+final GlobalKey<NavigatorState> skylinePocNavigatorKey = GlobalKey<NavigatorState>();
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  skylinePocChannel.setMethodCallHandler((call) async {
+    if (call.method == 'showDisplayList') {
+      final navigator = skylinePocNavigatorKey.currentState;
+      if (navigator != null && !navigator.canPop()) {
+        navigator.push(
+          MaterialPageRoute<void>(
+            builder: (_) => const SkylineDisplayListPage(),
+          ),
+        );
+      }
+    }
+  });
+  runApp(const SkylineFlutterPocApp());
+}
 
 class SkylineFlutterPocApp extends StatelessWidget {
   const SkylineFlutterPocApp({super.key});
@@ -14,6 +35,7 @@ class SkylineFlutterPocApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: skylinePocNavigatorKey,
       debugShowCheckedModeBanner: false,
       title: 'Tiny Skyline × Flutter',
       theme: ThemeData(
@@ -37,6 +59,14 @@ class SkylineFlutterHome extends StatefulWidget {
 class _SkylineFlutterHomeState extends State<SkylineFlutterHome> {
   int _taps = 0;
   final ScrollController _controller = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      skylinePocChannel.invokeMethod<void>('ready');
+    });
+  }
 
   @override
   void dispose() {
@@ -201,6 +231,17 @@ class _SkylineFlutterHomeState extends State<SkylineFlutterHome> {
                   FilledButton(
                     onPressed: () => setState(() => _taps += 1),
                     child: const Text('Flutter interaction works'),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const SkylineDisplayListPage(),
+                        ),
+                      );
+                    },
+                    child: const Text('Skyline DisplayList → Flutter Canvas'),
                   ),
                 ],
               ),
