@@ -170,6 +170,8 @@ class _SkylineLiveDisplayListPageState
           _error = null;
         });
         _loadMissingImages(scene);
+      } else if (call.method == 'debugTap') {
+        _debugTapLastScrollItem();
       } else if (call.method == 'updateDisplayList') {
         final raw = call.arguments;
         if (raw is! String) return null;
@@ -248,6 +250,33 @@ class _SkylineLiveDisplayListPageState
     });
   }
 
+  void _sendTapAt(Offset position) {
+    skylineLiveChannel.invokeMethod<void>('tapAt', <String, Object>{
+      'x': position.dx,
+      'y': position.dy,
+    });
+  }
+
+  /// Debug helper for -TINY_SKYLINE_FLUTTER_TAP_TEST: scroll the first
+  /// scroll-view to the bottom, then tap the centre of its last child
+  /// (view-demo's sv-item-4 bindtap -> hit4=1).
+  Future<void> _debugTapLastScrollItem() async {
+    if (_scrollViews.isEmpty) return;
+    final view = _scrollViews.first;
+    if (view.children.isEmpty) return;
+    final maxScroll = (view.contentHeight - view.height).clamp(0.0, double.infinity);
+    _sendScrollTo(view.id, maxScroll.toDouble());
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    if (!mounted || _scrollViews.isEmpty) return;
+    final latest = _scrollViews.first;
+    final child = latest.children.last;
+    final tapPoint = Offset(
+      child.x + child.width / 2,
+      child.y - latest.scrollTop + child.height / 2,
+    );
+    _sendTapAt(tapPoint);
+  }
+
   @override
   void dispose() {
     skylineLiveChannel.setMethodCallHandler(null);
@@ -295,6 +324,7 @@ class _SkylineLiveDisplayListPageState
                 view: view,
                 images: _images,
                 onScrollTo: _sendScrollTo,
+                onTapAt: _sendTapAt,
               ),
             ),
         ],
@@ -312,12 +342,14 @@ class SkylineFlutterSliverView extends StatefulWidget {
     required this.view,
     required this.images,
     required this.onScrollTo,
+    required this.onTapAt,
     super.key,
   });
 
   final SkylineScrollViewScene view;
   final Map<String, ui.Image> images;
   final void Function(String id, double top) onScrollTo;
+  final void Function(Offset globalPosition) onTapAt;
 
   @override
   State<SkylineFlutterSliverView> createState() =>
@@ -373,6 +405,10 @@ class _SkylineFlutterSliverViewState extends State<SkylineFlutterSliverView> {
   @override
   Widget build(BuildContext context) {
     final view = widget.view;
+    // Keep the padding between the scroll-view top and its first child.
+    final double leadingExtent = view.children.isEmpty
+        ? 0.0
+        : (view.children.first.y - view.y).clamp(0.0, double.infinity).toDouble();
     return ClipRect(
       child: CustomScrollView(
         controller: _controller,
@@ -380,27 +416,44 @@ class _SkylineFlutterSliverViewState extends State<SkylineFlutterSliverView> {
           parent: AlwaysScrollableScrollPhysics(),
         ),
         slivers: [
+          if (leadingExtent > 0.01)
+            SliverToBoxAdapter(child: SizedBox(height: leadingExtent)),
           SliverList(
             delegate: SliverChildBuilderDelegate(
               (context, index) {
                 final child = view.children[index];
+                // SliverList positions children sequentially, so each item's
+                // extent must include the CSS gap to the next child (Rust's
+                // layout keeps those gaps between the snapshot boxes).
+                double extentFor(int i) {
+                  final current = view.children[i];
+                  final double nextTop = i + 1 < view.children.length
+                      ? view.children[i + 1].y
+                      : view.y + view.contentHeight;
+                  final gapExtent = nextTop - current.y;
+                  return gapExtent > current.height ? gapExtent : current.height;
+                }
                 final childList = SkylineDisplayList(
                   width: view.width,
                   height: view.height,
                   commands: child.commands,
                 );
-                return SizedBox(
-                  height: child.height,
-                  width: view.width,
-                  child: CustomPaint(
-                    painter: SkylineDisplayListPainter(
-                      list: childList,
-                      images: widget.images,
-                      origin: Offset(child.x, child.y),
-                      paintBackground: false,
-                      clipToBounds: false,
+                return GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapUp: (details) => widget.onTapAt(details.globalPosition),
+                  child: SizedBox(
+                    height: extentFor(index),
+                    width: view.width,
+                    child: CustomPaint(
+                      painter: SkylineDisplayListPainter(
+                        list: childList,
+                        images: widget.images,
+                        origin: Offset(child.x, child.y),
+                        paintBackground: false,
+                        clipToBounds: false,
+                      ),
+                      child: const SizedBox.expand(),
                     ),
-                    child: const SizedBox.expand(),
                   ),
                 );
               },

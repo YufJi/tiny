@@ -1096,12 +1096,23 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
         result(nil)
         self?.pushFlutterDisplayList()
         self?.scheduleFlutterScrollTestIfNeeded()
+        self?.scheduleFlutterTapTestIfNeeded()
       } else if call.method == "loadImage", let src = call.arguments as? String {
         if let data = self?.imageCache.localImageData(for: src) {
           result(FlutterStandardTypedData(bytes: data))
         } else {
           result(nil)
         }
+      } else if call.method == "tapAt",
+                let args = call.arguments as? [String: Any],
+                let self {
+        // Pointer events inside a Flutter SliverList area are recognised by
+        // Flutter's GestureDetector (tap, scroll...); feed the tap back into
+        // the Skyline hit-test/tap dispatch pipeline.
+        let point = CGPoint(x: skylineCGFloat(args["x"]), y: skylineCGFloat(args["y"]))
+        self.handleTouchBegan(point: point, touchId: 999001)
+        self.handleTouchEnded(point: point, touchId: 999001)
+        result(nil)
       } else if call.method == "scrollTo",
                 let args = call.arguments as? [String: Any],
                 let id = args["id"] as? String,
@@ -1161,6 +1172,15 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
          raw != "null" {
         self.handleScrollChange(raw)
       }
+    }
+  }
+
+  /// Verification hook: with -TINY_SKYLINE_FLUTTER_TAP_TEST, ask Dart to tap
+  /// the last SliverList child (view-demo's sv-item-4 bindtap -> hit4=1).
+  private func scheduleFlutterTapTestIfNeeded() {
+    guard ProcessInfo.processInfo.arguments.contains("-TINY_SKYLINE_FLUTTER_TAP_TEST") else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+      self?.flutterChannel?.invokeMethod("debugTap", arguments: nil)
     }
   }
 

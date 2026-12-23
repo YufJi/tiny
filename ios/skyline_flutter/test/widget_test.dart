@@ -94,6 +94,7 @@ void main() {
       }),
     });
     final reported = <double>[];
+    final tapped = <Offset>[];
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -105,6 +106,7 @@ void main() {
                 view: view,
                 images: const <String, ui.Image>{},
                 onScrollTo: (id, top) => reported.add(top),
+                onTapAt: tapped.add,
               ),
             ),
           ),
@@ -113,6 +115,10 @@ void main() {
     );
     await tester.pump();
     expect(find.byType(SliverList), findsOneWidget);
+
+    await tester.tap(find.byType(CustomScrollView));
+    await tester.pump();
+    expect(tapped, isNotEmpty);
 
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -80));
     await tester.pumpAndSettle();
