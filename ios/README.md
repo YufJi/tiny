@@ -7,16 +7,18 @@ TinyKit 复用 `@tiny/runtime`、`@tiny/bridge`、`@tiny/host-web` 的 render en
 
 当前验证环境：Xcode 27 / iOS 27 Simulator（iPhone 18 Pro）。最低部署版本 iOS 16。
 
-## Skyline × Flutter PoC
+## Skyline 渲染（Flutter Engine）
 
-按微信 Skyline 的 Flutter 方案做的第一步 PoC：
+iOS Skyline 页面（`skyline-demo`、`skyline-wechat-demo` 等走 `renderer: "skyline"` 的小程序页面）在
+`SkylineRenderSurface` 内嵌一个 `FlutterEngine` + `FlutterViewController`（Dart entrypoint
+`skylineLiveMain`，MethodChannel `tiny.skyline.live`），每帧把 Rust skyline-core 的 DisplayList JSON
+推给 Flutter CustomPainter（Impeller）绘制。UIKit 的 `SkylineCanvasView` 只是一层透明触摸/手势覆盖层
+（不绘制）；CoreGraphics 自绘路径已删除。启动时 HostDebug 会打印
+`skyline flutter renderer installed page=…` / `skyline flutter ready page=…`。
 
-- `ios/skyline_flutter/`：Flutter module（Dart UI），页面用 `CustomScrollView` / `SliverList` / `SliverPersistentHeader` 展示 Flutter 的 Sliver 滚动和 BouncingScrollPhysics；
-- `ios/TinyHost/SkylineFlutterPoc.swift`：在 TinyHost 中嵌入 `FlutterEngine` + `FlutterViewController`（Impeller/Skia 光栅）。Launcher 顶部「Skyline × Flutter PoC」卡片可打开；`xcrun simctl launch ... -TINY_FLUTTER_POC` 可直达；
-- 构建依赖 Flutter SDK 3.50.x（`flutter` 在 PATH 或设置 `FLUTTER_BIN`）。`pnpm ios:assets` 会通过 `ios/scripts/build-flutter-framework.mjs` 执行 `flutter build ios-framework --release` 到 gitignored 的 `ios/Vendor/Flutter/Release`，Xcode 工程链接并嵌入 `Flutter.xcframework` / `App.xcframework`；
-- `ios/skyline_flutter/lib/skyline_display_list_painter.dart`：Dart 版 DisplayList 绘制器（drawRect/border/radius/gradient/boxShadow/clip/transform/opacity/drawText/drawRichText/drawImage/drawInput/drawNativeSlot），用 Flutter Canvas（Impeller/Skia）绘制真实的 skyline-core DisplayList JSON（`assets/display-list.json`，wechat-demo index 的 244 条命令 + 图片），入口按钮或 `-TINY_FLUTTER_DISPLAY_LIST` 自动导航；
-- **Flutter 渲染**：iOS Skyline 页面在 `SkylineRenderSurface` 内嵌一个 `FlutterEngine` + `FlutterViewController`（Dart entrypoint `skylineLiveMain`，MethodChannel `tiny.skyline.live`），每帧把 Rust skyline-core 的 DisplayList JSON 推给 Flutter CustomPainter（Impeller/Skia）绘制；UIKit 的 `SkylineCanvasView` 只是一层透明触摸/手势覆盖层（不绘制）。原 CoreGraphics 自绘路径已删除。图片通过 `loadImage` 通道按需加载（同时 prime 原生 image cache 以保留 natural size / load 事件）。模拟器 skyline-demo 验证：与 CoreGraphics 路径截图 MAE 1.88/255。
+- `ios/skyline_flutter/lib/skyline_display_list_painter.dart`：Dart 版 DisplayList 绘制器（drawRect/border/radius/gradient/boxShadow/clip/transform/opacity/drawText/drawRichText/drawImage/drawInput/drawNativeSlot）；
 - **scroll-view → Flutter Sliver**：Rust `SkylinePage::flutter_sliver_scene_json()` 输出 `{ displayList(去掉 scroll-view 子树), scrollViews: [{id,rect,scrollTop,contentHeight,children:[{id,x,y,width,height,commands}]}] }`；Dart 用 `CustomScrollView` + `SliverList` 绘制每个子项并把滚动偏移经 `scrollTo` 通道回写 `scrollNodeTo`（触发 bindscroll 等事件）。UIKit `hitTest` 在 scroll-view 区域返回 nil，把这些触摸交给 Flutter 的滚动体系。Sliver 子项用 `GestureDetector.onTapUp` 捕获点击，经 `tapAt` 通道回到 `handleTouchBegan/Ended` 走 Skyline 的 hit-test/tap 派发（`-TINY_SKYLINE_FLUTTER_TAP_TEST` 会在滚到底后点击 sv-item-4，截图 hit4=1）。Sliver 的每个 item extent 包含到下一子项的 CSS gap，并补上首个 child 的 leading padding，保证 Flutter maxScrollExtent 与 Rust contentHeight 一致。启动参数 `-TINY_SKYLINE_FLUTTER_SCROLL_TEST` 会在 2 秒后原生滚到 30 做往返验证（页面 sv=30）。
+- 构建依赖 Flutter SDK 3.50.x（`flutter` 在 PATH 或设置 `FLUTTER_BIN`）。`pnpm ios:assets` 会通过 `ios/scripts/build-flutter-framework.mjs` 执行 `flutter build ios-framework --release` 到 gitignored 的 `ios/Vendor/Flutter/Release`，Xcode 工程链接并嵌入 `Flutter.xcframework` / `App.xcframework`（release AOT，真机可直接启动）。
 - 现状：DisplayList 光栅化已走 Flutter Canvas/Impeller；`<scroll-view>` 已映射到 Flutter Sliver（`<list-view>` 尚未），下一步：统一文本测量（SkParagraph）与补齐 `<list-view>`/hover 等。
 
 ## 目录

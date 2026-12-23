@@ -646,6 +646,7 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
     channel.setMethodCallHandler { [weak self] call, result in
       if call.method == "ready" {
         result(nil)
+        if let self { HostDebug.log("skyline flutter ready page=\(self.pageId)") }
         self?.pushFlutterDisplayList()
         self?.scheduleFlutterScrollTestIfNeeded()
         self?.scheduleFlutterTapTestIfNeeded()
@@ -682,6 +683,7 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
     flutterEngine = engine
     flutterViewController = controller
     flutterChannel = channel
+    HostDebug.log("skyline flutter renderer installed page=\(pageId)")
 
     // The transparent UIKit canvas stays on top to keep the existing
     // touch/gesture handling; Flutter renders underneath.
