@@ -241,6 +241,16 @@ private final class SkylineNativeImageCache {
     return try? Data(contentsOf: localURL)
   }
 
+  /// Async bytes fetch for http(s) image sources, used by the Flutter canvas
+  /// loadImage channel (local files are read synchronously above).
+  func loadRemoteImageData(for src: String, completion: @escaping (Data?) -> Void) -> Bool {
+    guard !disposed, let url = URL(string: src), url.scheme == "http" || url.scheme == "https" else { return false }
+    URLSession.shared.dataTask(with: url) { data, _, _ in
+      DispatchQueue.main.async { completion(data) }
+    }.resume()
+    return true
+  }
+
   private func resolveLocalURL(_ src: String) -> URL? {
     if src.hasPrefix("file://"), let url = URL(string: src), FileManager.default.fileExists(atPath: url.path) {
       return url
@@ -653,6 +663,10 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
       } else if call.method == "loadImage", let src = call.arguments as? String {
         if let data = self?.imageCache.localImageData(for: src) {
           result(FlutterStandardTypedData(bytes: data))
+        } else if let self, self.imageCache.loadRemoteImageData(for: src, completion: { data in
+          if let data { result(FlutterStandardTypedData(bytes: data)) } else { result(nil) }
+        }) {
+          // completion will call result asynchronously
         } else {
           result(nil)
         }

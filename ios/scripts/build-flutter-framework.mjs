@@ -3,8 +3,12 @@
  * Build the Flutter xcframeworks used by the iOS Skyline renderer.
  *
  * Requires the Flutter SDK (stable 3.50.x) on PATH or `FLUTTER_BIN=/path/to/flutter`.
- * Outputs go to `ios/Vendor/Flutter` (gitignored), the same location the Xcode
- * project references for `Flutter.xcframework` and `App.xcframework`.
+ * Outputs go to `ios/Vendor/Flutter/{Debug,Release}` (gitignored).
+ *
+ * Both variants are needed: the simulator needs the Debug (JIT) App.framework
+ * with its `kernel_blob.bin`; a physical iPhone needs the Release AOT one (a
+ * debug FlutterEngine crashes when launched outside Xcode/Flutter tooling).
+ * sim.mjs / device.mjs point `ios/Vendor/Flutter/Active` at the right variant.
  */
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -22,29 +26,33 @@ if (!fs.existsSync(path.join(moduleDir, 'pubspec.yaml'))) {
 }
 
 const flutterBin = process.env.FLUTTER_BIN ?? 'flutter'
-const result = spawnSync(
-  flutterBin,
-  [
-    'build',
-    'ios-framework',
-    // Release AOT frameworks: debug-mode FlutterEngine refuses to start on a
-    // physical iPhone unless launched by Flutter tooling/Xcode.
-    '--release',
-    '--no-profile',
-    '--no-debug',
-    '--no-tree-shake-icons',
-    '--output',
-    outDir,
-  ],
-  { cwd: moduleDir, stdio: 'inherit', env: process.env },
-)
-if (result.error) {
-  console.error(
-    `Unable to run "${flutterBin}". Install Flutter 3.50.x and add it to PATH, ` +
-    'or set FLUTTER_BIN to the flutter executable.',
+const modes = [
+  ['--debug', '--no-release'],
+  ['--release', '--no-debug'],
+]
+for (const [mode, other] of modes) {
+  const result = spawnSync(
+    flutterBin,
+    [
+      'build',
+      'ios-framework',
+      mode,
+      other,
+      '--no-profile',
+      '--no-tree-shake-icons',
+      '--output',
+      outDir,
+    ],
+    { cwd: moduleDir, stdio: 'inherit', env: process.env },
   )
-  console.error(result.error.message)
-  process.exit(1)
+  if (result.error) {
+    console.error(
+      `Unable to run "${flutterBin}". Install Flutter 3.50.x and add it to PATH, ` +
+      'or set FLUTTER_BIN to the flutter executable.',
+    )
+    console.error(result.error.message)
+    process.exit(1)
+  }
+  if (result.status !== 0) process.exit(result.status ?? 1)
 }
-if (result.status !== 0) process.exit(result.status ?? 1)
-console.log(`Flutter frameworks written to ${path.relative(iosDir, outDir)}`)
+console.log(`Flutter frameworks written to ${path.relative(iosDir, outDir)}/{Debug,Release}`)

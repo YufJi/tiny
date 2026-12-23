@@ -278,12 +278,12 @@ async function buildApp(appDef) {
 }
 
 async function ensureFlutterFrameworks() {
-  const markerPath = path.join(iosDir, 'Vendor/Flutter/Release/Flutter.xcframework')
+  const markers = ['Debug', 'Release'].map((mode) => path.join(iosDir, `Vendor/Flutter/${mode}/Flutter.xcframework`))
   const mainDart = path.join(iosDir, 'skyline_flutter/lib/main.dart')
   const pubspec = path.join(iosDir, 'skyline_flutter/pubspec.yaml')
-  const stale = !fs.existsSync(markerPath) || [mainDart, pubspec].some((file) => (
-    fs.existsSync(file) && fs.statSync(file).mtimeMs > fs.statSync(markerPath).mtimeMs
-  ))
+  const stale = markers.some((marker) => !fs.existsSync(marker) || [mainDart, pubspec].some((file) => (
+    fs.existsSync(file) && fs.statSync(file).mtimeMs > fs.statSync(marker).mtimeMs
+  )))
   if (!stale) return
   console.log('Building Flutter xcframeworks for the iOS Skyline renderer...')
   run('node', [path.join(iosDir, 'scripts/build-flutter-framework.mjs')])

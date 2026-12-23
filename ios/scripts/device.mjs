@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { activateFlutterFrameworks } from './flutter-framework-mode.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const iosDir = path.resolve(scriptDir, '..')
@@ -103,6 +104,7 @@ function main() {
   }
 
   if (!skipBuild) {
+    activateFlutterFrameworks(iosDir, 'Release')
     console.log('Building TinyHost.app for the device...')
     run('xcodebuild', [
       '-project', path.join(iosDir, 'TinyHost.xcodeproj'),

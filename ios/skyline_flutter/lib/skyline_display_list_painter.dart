@@ -374,6 +374,47 @@ class SkylineDisplayListPainter extends CustomPainter {
       );
       return;
     }
+    // Equal-width borders with per-side colours (e.g. button loading spinner):
+    // stroke the rounded path once per side, clipped to that side's band.
+    final widthsEqual = _num(top['width']) > 0 &&
+        _num(top['width']) == _num(right['width']) &&
+        _num(right['width']) == _num(bottom['width']) &&
+        _num(bottom['width']) == _num(left['width']) &&
+        (radii[0] > 0 || radii[1] > 0 || radii[2] > 0 || radii[3] > 0);
+    if (widthsEqual) {
+      final bw = _num(top['width']);
+      final inset = bw * 0.5;
+      final innerRadii = radii.map((r) => math.max(0.0, r - inset)).toList();
+      final path = _roundedPath(
+        x + inset,
+        y + inset,
+        math.max(0.0, w - bw),
+        math.max(0.0, h - bw),
+        innerRadii,
+      );
+      final sides = <List<dynamic>>[
+        [top, Rect.fromLTWH(x, y, w, math.max(h * 0.5, bw))],
+        [right, Rect.fromLTWH(x + w * 0.5, y, w * 0.5, h)],
+        [bottom, Rect.fromLTWH(x, y + h * 0.5, w, math.max(h * 0.5, bw))],
+        [left, Rect.fromLTWH(x, y, w * 0.5, h)],
+      ];
+      for (final entry in sides) {
+        final side = (entry[0] as Map).cast<String, dynamic>();
+        final rect = entry[1] as Rect;
+        if (_num(side['width']) <= 0) continue;
+        canvas.save();
+        canvas.clipRect(rect);
+        canvas.drawPath(
+          path,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = bw
+            ..color = _rgba(side['color'], state.opacity),
+        );
+        canvas.restore();
+      }
+      return;
+    }
     void strokeSide(
       Map<String, dynamic> side,
       double x1,
@@ -477,8 +518,22 @@ class SkylineDisplayListPainter extends CustomPainter {
       ellipsis: cmd['ellipsis'] == true ? '…' : null,
     );
     final width = _num(cmd['width']);
-    tp.layout(maxWidth: cmd['nowrap'] == true ? double.infinity : (width > 0 ? width : double.infinity));
-    tp.paint(canvas, Offset(_num(cmd['x']), _num(cmd['y'])));
+    final lineHeight = _num(cmd['lineHeight'], 20.0);
+    final singleLine =
+        cmd['nowrap'] == true || _num(cmd['height']) <= lineHeight + 0.5;
+    if (singleLine) {
+      // Rust layout measured this text with CoreText; Flutter/Skia's paragraph
+      // can be a hair wider and wrap a line that layout expects on one line.
+      tp.layout(maxWidth: double.infinity);
+      var dx = _num(cmd['x']);
+      final align = cmd['textAlign'] as String?;
+      if (align == 'center') dx += (width - tp.width) * 0.5;
+      if (align == 'right') dx += width - tp.width;
+      tp.paint(canvas, Offset(dx, _num(cmd['y'])));
+    } else {
+      tp.layout(maxWidth: width > 0 ? width : double.infinity);
+      tp.paint(canvas, Offset(_num(cmd['x']), _num(cmd['y'])));
+    }
   }
 
   void _drawImage(Canvas canvas, Map<String, dynamic> cmd, _PaintState state) {
