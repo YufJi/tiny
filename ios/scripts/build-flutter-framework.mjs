@@ -27,9 +27,11 @@ const result = spawnSync(
   [
     'build',
     'ios-framework',
-    '--debug',
+    // Release AOT frameworks: debug-mode FlutterEngine refuses to start on a
+    // physical iPhone unless launched by Flutter tooling/Xcode.
+    '--release',
     '--no-profile',
-    '--no-release',
+    '--no-debug',
     '--no-tree-shake-icons',
     '--output',
     outDir,

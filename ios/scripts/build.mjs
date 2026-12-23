@@ -278,7 +278,7 @@ async function buildApp(appDef) {
 }
 
 async function ensureFlutterFrameworks() {
-  const markerPath = path.join(iosDir, 'Vendor/Flutter/Debug/Flutter.xcframework')
+  const markerPath = path.join(iosDir, 'Vendor/Flutter/Release/Flutter.xcframework')
   const mainDart = path.join(iosDir, 'skyline_flutter/lib/main.dart')
   const pubspec = path.join(iosDir, 'skyline_flutter/pubspec.yaml')
   const stale = !fs.existsSync(markerPath) || [mainDart, pubspec].some((file) => (
