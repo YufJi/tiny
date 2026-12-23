@@ -811,7 +811,10 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
   private var flutterDisplayList: String?
   private var flutterScene: String?
   private var lastFlutterDisplayList: String?
-  private let flutterRendering = ProcessInfo.processInfo.arguments.contains("-TINY_SKYLINE_FLUTTER_RENDER")
+  /// Skyline's default iOS renderer is now the Flutter Engine path (Impeller
+  /// Canvas + Flutter Sliver scroll). Use -TINY_SKYLINE_LEGACY_COREGRAPHICS to
+  /// fall back to the previous CoreGraphics canvas for comparison.
+  private let flutterRendering = !ProcessInfo.processInfo.arguments.contains("-TINY_SKYLINE_LEGACY_COREGRAPHICS")
 
   // Touch / hover / gesture / scroll state.
   private var activeHoverIds = Set<String>()
@@ -1221,6 +1224,12 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
       if raw != lastFlutterDisplayList {
         lastFlutterDisplayList = raw
         primeFlutterImages(raw)
+      }
+      if let data = raw.data(using: .utf8),
+         let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+        // Kept up to date for native input overlays (presentNativeInput looks up
+        // drawInput commands); CanvasView.draw stays disabled in Flutter mode.
+        canvasView.displayList = parsed
       }
       if let scene = try? skylinePage.flutterSliverSceneJson() {
         flutterScene = scene
