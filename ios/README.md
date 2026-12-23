@@ -15,7 +15,8 @@ TinyKit 复用 `@tiny/runtime`、`@tiny/bridge`、`@tiny/host-web` 的 render en
 - `ios/TinyHost/SkylineFlutterPoc.swift`：在 TinyHost 中嵌入 `FlutterEngine` + `FlutterViewController`（Impeller/Skia 光栅）。Launcher 顶部「Skyline × Flutter PoC」卡片可打开；`xcrun simctl launch ... -TINY_FLUTTER_POC` 可直达；
 - 构建依赖 Flutter SDK 3.50.x（`flutter` 在 PATH 或设置 `FLUTTER_BIN`）。`pnpm ios:assets` 会通过 `ios/scripts/build-flutter-framework.mjs` 执行 `flutter build ios-framework --debug` 到 gitignored 的 `ios/Vendor/Flutter`，Xcode 工程链接并嵌入 `Flutter.xcframework` / `App.xcframework`；
 - `ios/skyline_flutter/lib/skyline_display_list_painter.dart`：Dart 版 DisplayList 绘制器（drawRect/border/radius/gradient/boxShadow/clip/transform/opacity/drawText/drawRichText/drawImage/drawInput/drawNativeSlot），用 Flutter Canvas（Impeller/Skia）绘制真实的 skyline-core DisplayList JSON（`assets/display-list.json`，wechat-demo index 的 244 条命令 + 图片），入口按钮或 `-TINY_FLUTTER_DISPLAY_LIST` 自动导航；
-- 现状：Flutter 已能渲染 Sliver 页面与 skyline-core 的 DisplayList（静态快照，尚未接线上每帧数据）；下一步是把 SkylineRenderSurface 的实时 DisplayList 与 `<scroll-view>`/`<list-view>` 接到 Flutter Widget/Sliver，替换 CoreGraphics 手绘。
+- **实时 Flutter 渲染开关**：`-TINY_SKYLINE_FLUTTER_RENDER` 时 `SkylineRenderSurface` 会在自身 view 内嵌一个 `FlutterEngine` + `FlutterViewController`（Dart entrypoint `skylineLiveMain`，MethodChannel `tiny.skyline.live`），每帧把 Rust skyline-core 的 DisplayList JSON 推给 Flutter CustomPainter（Impeller/Skia）绘制；UIKit 的 `SkylineCanvasView` 仍在最上层只负责触摸/手势、不再绘制。图片通过 `loadImage` 通道按需加载（同时 prime 原生 image cache 以保留 natural size / load 事件）。模拟器 skyline-demo 验证：与 CoreGraphics 路径截图 MAE 1.88/255。
+- 现状：DisplayList 光栅化已走 Flutter Canvas/Impeller；`<scroll-view>`/`<list-view>` 还没有映射到 Flutter Sliver（仍由 Rust 滚动 + UIKit 触摸驱动），CoreGraphics 仍是默认路径（开关可切换）。下一步：把滚动/viewport 交给 Flutter Sliver 并统一文本测量（SkParagraph）。
 
 ## 目录
 
