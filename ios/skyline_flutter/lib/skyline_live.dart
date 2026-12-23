@@ -7,10 +7,9 @@ import 'package:flutter/services.dart';
 
 import 'skyline_display_list_painter.dart';
 
-/// Entrypoint used by `SkylineRenderSurface` when live Flutter rendering is on
-/// (`-TINY_SKYLINE_FLUTTER_RENDER`). It receives the per-frame scene JSON from
-/// Rust skyline-core over a MethodChannel and paints it with Flutter Canvas /
-/// Impeller (replacing the CoreGraphics `SkylineCanvasView.draw`).
+/// Entrypoint used by `SkylineRenderSurface`'s Flutter renderer. It receives the
+/// per-frame scene JSON from Rust skyline-core over a MethodChannel and paints it
+/// with Flutter Canvas / Impeller (the only Skyline renderer on iOS).
 const MethodChannel skylineLiveChannel = MethodChannel('tiny.skyline.live');
 
 class SkylineLiveApp extends StatelessWidget {

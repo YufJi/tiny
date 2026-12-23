@@ -7,8 +7,9 @@ import UIKit
 /// Shared contract for one page render surface in TinyKit.
 ///
 /// WebView pages use `NativeRenderSurface` (`WKWebView` + `render.html`);
-/// Skyline pages use `SkylineRenderSurface` (pure native `UIView` + CoreGraphics
-/// + CoreText backed by Rust `tiny-skyline-core` via UniFFI, zero `WKWebView`).
+/// Skyline pages use `SkylineRenderSurface` (Flutter Engine: Dart Canvas /
+/// Impeller + Flutter Sliver, fed by Rust `tiny-skyline-core` via UniFFI,
+/// with a UIKit touch overlay; zero `WKWebView`).
 @MainActor
 protocol TinyRenderSurface: AnyObject {
   var pageId: String { get }
@@ -113,42 +114,6 @@ private func skylineColor(_ rgba: [Any]?) -> UIColor {
 private func skylineCGFloat(_ value: Any?, default fallback: CGFloat = 0) -> CGFloat {
   if let num = value as? NSNumber { return CGFloat(num.doubleValue) }
   return fallback
-}
-
-private func skylineRadii(_ value: Any?) -> (CGFloat, CGFloat, CGFloat, CGFloat) {
-  guard let arr = value as? [Any], arr.count >= 4 else { return (0, 0, 0, 0) }
-  return (
-    skylineCGFloat(arr[0]),
-    skylineCGFloat(arr[1]),
-    skylineCGFloat(arr[2]),
-    skylineCGFloat(arr[3])
-  )
-}
-
-private func makeRoundedRectPath(
-  rect: CGRect,
-  radii: (CGFloat, CGFloat, CGFloat, CGFloat)
-) -> CGPath {
-  let (tl, tr, br, bl) = radii
-  if tl <= 0 && tr <= 0 && br <= 0 && bl <= 0 {
-    return CGPath(rect: rect, transform: nil)
-  }
-  let path = CGMutablePath()
-  let minX = rect.minX
-  let maxX = rect.maxX
-  let minY = rect.minY
-  let maxY = rect.maxY
-  path.move(to: CGPoint(x: minX + tl, y: minY))
-  path.addLine(to: CGPoint(x: maxX - tr, y: minY))
-  if tr > 0 { path.addArc(tangent1End: CGPoint(x: maxX, y: minY), tangent2End: CGPoint(x: maxX, y: minY + tr), radius: tr) }
-  path.addLine(to: CGPoint(x: maxX, y: maxY - br))
-  if br > 0 { path.addArc(tangent1End: CGPoint(x: maxX, y: maxY), tangent2End: CGPoint(x: maxX - br, y: maxY), radius: br) }
-  path.addLine(to: CGPoint(x: minX + bl, y: maxY))
-  if bl > 0 { path.addArc(tangent1End: CGPoint(x: minX, y: maxY), tangent2End: CGPoint(x: minX, y: maxY - bl), radius: bl) }
-  path.addLine(to: CGPoint(x: minX, y: minY + tl))
-  if tl > 0 { path.addArc(tangent1End: CGPoint(x: minX, y: minY), tangent2End: CGPoint(x: minX + tl, y: minY), radius: tl) }
-  path.closeSubpath()
-  return path
 }
 
 // MARK: - Native UIImage Cache for Skyline `<image>`
@@ -297,12 +262,11 @@ private final class SkylineNativeImageCache {
   }
 }
 
-// MARK: - CoreGraphics Canvas View
+// MARK: - UIKit touch overlay view (Flutter paints underneath)
 
 @MainActor
 private final class SkylineCanvasView: UIView {
   var displayList: [String: Any]?
-  var paintsContent = true
   /// Regions (in canvas coordinates) owned by Flutter's SliverList; UIKit
   /// hit-testing returns nil there so Flutter receives the touch gestures.
   var flutterPassthroughRects: [CGRect] = []
@@ -311,7 +275,6 @@ private final class SkylineCanvasView: UIView {
     if flutterPassthroughRects.contains(where: { $0.contains(point) }) { return nil }
     return super.hitTest(point, with: event)
   }
-  var imageCache: SkylineNativeImageCache?
   var onLayoutSizeChanged: ((CGSize) -> Void)?
   var onTouchBeganPoint: ((CGPoint, Int) -> Void)?
   var onTouchMovedPoint: ((CGPoint, Int) -> Void)?
@@ -322,9 +285,8 @@ private final class SkylineCanvasView: UIView {
 
   override init(frame: CGRect) {
     super.init(frame: frame)
-    backgroundColor = .white
-    isOpaque = true
-    contentMode = .redraw
+    backgroundColor = .clear
+    isOpaque = false
     isMultipleTouchEnabled = true
   }
 
@@ -364,421 +326,16 @@ private final class SkylineCanvasView: UIView {
     }
   }
 
-  override func draw(_ rect: CGRect) {
-    guard paintsContent, let ctx = UIGraphicsGetCurrentContext() else { return }
-    ctx.setFillColor(UIColor.white.cgColor)
-    ctx.fill(bounds)
-
-    guard let commands = displayList?["commands"] as? [[String: Any]] else { return }
-    var alphaStack: [CGFloat] = [1.0]
-
-    for cmd in commands {
-      guard let op = cmd["op"] as? String else { continue }
-      switch op {
-      case "save":
-        ctx.saveGState()
-        alphaStack.append(alphaStack.last ?? 1.0)
-      case "restore":
-        ctx.restoreGState()
-        if alphaStack.count > 1 { alphaStack.removeLast() }
-      case "setOpacity":
-        let factor = max(0, min(1, skylineCGFloat(cmd["opacity"], default: 1)))
-        let next = (alphaStack.last ?? 1.0) * factor
-        alphaStack[alphaStack.count - 1] = next
-        ctx.setAlpha(next)
-      case "transform":
-        if let m = cmd["matrix"] as? [Any], m.count >= 6 {
-          ctx.concatenate(CGAffineTransform(
-            a: skylineCGFloat(m[0], default: 1),
-            b: skylineCGFloat(m[1]),
-            c: skylineCGFloat(m[2]),
-            d: skylineCGFloat(m[3], default: 1),
-            tx: skylineCGFloat(m[4]),
-            ty: skylineCGFloat(m[5])
-          ))
-        }
-      case "clipRect":
-        let box = CGRect(
-          x: skylineCGFloat(cmd["x"]),
-          y: skylineCGFloat(cmd["y"]),
-          width: skylineCGFloat(cmd["width"]),
-          height: skylineCGFloat(cmd["height"])
-        )
-        let path = makeRoundedRectPath(rect: box, radii: skylineRadii(cmd["radii"]))
-        ctx.addPath(path)
-        ctx.clip()
-      case "drawBoxShadow":
-        let inset = (cmd["inset"] as? Bool) ?? false
-        if !inset {
-          let spread = skylineCGFloat(cmd["spread"])
-          let x = skylineCGFloat(cmd["x"]) - spread
-          let y = skylineCGFloat(cmd["y"]) - spread
-          let w = max(0, skylineCGFloat(cmd["width"]) + spread * 2)
-          let h = max(0, skylineCGFloat(cmd["height"]) + spread * 2)
-          let r = skylineRadii(cmd["radii"])
-          let expanded = (max(0, r.0 + spread), max(0, r.1 + spread), max(0, r.2 + spread), max(0, r.3 + spread))
-          let shadowColor = skylineColor(cmd["color"] as? [Any])
-          ctx.saveGState()
-          ctx.setShadow(
-            offset: CGSize(width: skylineCGFloat(cmd["offsetX"]), height: skylineCGFloat(cmd["offsetY"])),
-            blur: skylineCGFloat(cmd["blur"]),
-            color: shadowColor.cgColor
-          )
-          ctx.setFillColor(shadowColor.cgColor)
-          ctx.addPath(makeRoundedRectPath(rect: CGRect(x: x, y: y, width: w, height: h), radii: expanded))
-          ctx.fillPath()
-          ctx.restoreGState()
-        }
-      case "drawRect":
-        drawRectCommand(ctx, cmd)
-      case "drawText":
-        drawTextCommand(cmd)
-      case "drawRichText":
-        drawRichTextCommand(cmd)
-      case "drawImage":
-        drawImageCommand(ctx, cmd)
-      case "drawInput":
-        drawInputCommand(ctx, cmd)
-      case "drawNativeSlot":
-        drawNativeSlotCommand(ctx, cmd)
-      default:
-        break
-      }
-    }
-  }
-
-  private func drawRectCommand(_ ctx: CGContext, _ cmd: [String: Any]) {
-    let box = CGRect(
-      x: skylineCGFloat(cmd["x"]),
-      y: skylineCGFloat(cmd["y"]),
-      width: skylineCGFloat(cmd["width"]),
-      height: skylineCGFloat(cmd["height"])
-    )
-    let radii = skylineRadii(cmd["radii"])
-    if let fill = cmd["fill"] as? [String: Any], let fillType = fill["type"] as? String {
-      ctx.saveGState()
-      let path = makeRoundedRectPath(rect: box, radii: radii)
-      if fillType == "solid" {
-        ctx.addPath(path)
-        ctx.setFillColor(skylineColor(fill["color"] as? [Any]).cgColor)
-        ctx.fillPath()
-      } else if fillType == "linearGradient",
-                let stops = fill["stops"] as? [[String: Any]],
-                !stops.isEmpty {
-        ctx.addPath(path)
-        ctx.clip()
-        let angleDeg = skylineCGFloat(fill["angleDeg"], default: 180)
-        let rad = (angleDeg - 90.0) * .pi / 180.0
-        let dx = cos(rad)
-        let dy = sin(rad)
-        let halfLen = (abs(box.width * dx) + abs(box.height * dy)) * 0.5
-        let cx = box.midX
-        let cy = box.midY
-        let start = CGPoint(x: cx - dx * halfLen, y: cy - dy * halfLen)
-        let end = CGPoint(x: cx + dx * halfLen, y: cy + dy * halfLen)
-        var colors: [CGColor] = []
-        var locations: [CGFloat] = []
-        for (idx, stop) in stops.enumerated() {
-          colors.append(skylineColor(stop["color"] as? [Any]).cgColor)
-          if let pos = stop["position"] as? NSNumber {
-            locations.append(max(0, min(1, CGFloat(pos.doubleValue))))
-          } else {
-            locations.append(stops.count <= 1 ? 0 : CGFloat(idx) / CGFloat(stops.count - 1))
-          }
-        }
-        if let gradient = CGGradient(
-          colorsSpace: CGColorSpaceCreateDeviceRGB(),
-          colors: colors as CFArray,
-          locations: locations
-        ) {
-          ctx.drawLinearGradient(gradient, start: start, end: end, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-        }
-      }
-      ctx.restoreGState()
-    }
-
-    if let borders = cmd["borders"] as? [String: Any] {
-      drawBorders(ctx, box: box, radii: radii, borders: borders)
-    }
-  }
-
-  private func drawBorders(
-    _ ctx: CGContext,
-    box: CGRect,
-    radii: (CGFloat, CGFloat, CGFloat, CGFloat),
-    borders: [String: Any]
-  ) {
-    func parseSide(_ key: String) -> (width: CGFloat, style: String, color: UIColor) {
-      guard let side = borders[key] as? [String: Any] else { return (0, "none", .clear) }
-      return (
-        skylineCGFloat(side["width"]),
-        side["style"] as? String ?? "solid",
-        skylineColor(side["color"] as? [Any])
-      )
-    }
-    let top = parseSide("top")
-    let right = parseSide("right")
-    let bottom = parseSide("bottom")
-    let left = parseSide("left")
-
-    let uniform = top.width > 0
-      && top.width == right.width && right.width == bottom.width && bottom.width == left.width
-      && top.style == right.style && right.style == bottom.style && bottom.style == left.style
-      && top.color == right.color && right.color == bottom.color && bottom.color == left.color
-
-    if uniform {
-      let inset = top.width * 0.5
-      let innerBox = box.insetBy(dx: inset, dy: inset)
-      let innerRadii = (
-        max(0, radii.0 - inset),
-        max(0, radii.1 - inset),
-        max(0, radii.2 - inset),
-        max(0, radii.3 - inset)
-      )
-      ctx.saveGState()
-      ctx.setStrokeColor(top.color.cgColor)
-      ctx.setLineWidth(top.width)
-      applyDash(ctx, style: top.style, width: top.width)
-      ctx.addPath(makeRoundedRectPath(rect: innerBox, radii: innerRadii))
-      ctx.strokePath()
-      ctx.restoreGState()
-      return
-    }
-
-    func strokeEdge(_ side: (width: CGFloat, style: String, color: UIColor), from p1: CGPoint, to p2: CGPoint) {
-      guard side.width > 0 else { return }
-      ctx.saveGState()
-      ctx.setStrokeColor(side.color.cgColor)
-      ctx.setLineWidth(side.width)
-      applyDash(ctx, style: side.style, width: side.width)
-      ctx.move(to: p1)
-      ctx.addLine(to: p2)
-      ctx.strokePath()
-      ctx.restoreGState()
-    }
-    strokeEdge(top, from: CGPoint(x: box.minX, y: box.minY + top.width * 0.5), to: CGPoint(x: box.maxX, y: box.minY + top.width * 0.5))
-    strokeEdge(right, from: CGPoint(x: box.maxX - right.width * 0.5, y: box.minY), to: CGPoint(x: box.maxX - right.width * 0.5, y: box.maxY))
-    strokeEdge(bottom, from: CGPoint(x: box.minX, y: box.maxY - bottom.width * 0.5), to: CGPoint(x: box.maxX, y: box.maxY - bottom.width * 0.5))
-    strokeEdge(left, from: CGPoint(x: box.minX + left.width * 0.5, y: box.minY), to: CGPoint(x: box.minX + left.width * 0.5, y: box.maxY))
-  }
-
-  private func applyDash(_ ctx: CGContext, style: String, width: CGFloat) {
-    if style == "dashed" {
-      ctx.setLineDash(phase: 0, lengths: [max(4, width * 3), max(3, width * 2)])
-    } else if style == "dotted" {
-      ctx.setLineDash(phase: 0, lengths: [max(1, width), max(2, width * 1.5)])
-    }
-  }
-
-  private func drawTextCommand(_ cmd: [String: Any]) {
-    guard let text = cmd["text"] as? String, !text.isEmpty else { return }
-    let fontSize = skylineCGFloat(cmd["fontSize"], default: 16)
-    let lineHeight = max(fontSize, skylineCGFloat(cmd["lineHeight"], default: fontSize * 1.35))
-    let font = skylineFont(
-      size: fontSize,
-      weight: cmd["fontWeight"] as? String ?? "400",
-      style: cmd["fontStyle"] as? String ?? "normal",
-      family: cmd["fontFamily"] as? String
-    )
-    let color = skylineColor(cmd["color"] as? [Any])
-    let paragraph = NSMutableParagraphStyle()
-    paragraph.minimumLineHeight = lineHeight
-    paragraph.maximumLineHeight = lineHeight
-    paragraph.alignment = nsTextAlignment(cmd["textAlign"] as? String)
-    let ellipsis = (cmd["ellipsis"] as? Bool) ?? false
-    let nowrap = (cmd["nowrap"] as? Bool) ?? false
-    paragraph.lineBreakMode = ellipsis ? .byTruncatingTail : (nowrap ? .byClipping : .byWordWrapping)
-
-    let rect = CGRect(
-      x: skylineCGFloat(cmd["x"]),
-      y: skylineCGFloat(cmd["y"]),
-      width: max(1, skylineCGFloat(cmd["width"])),
-      height: max(lineHeight, skylineCGFloat(cmd["height"]))
-    )
-    let attr = NSAttributedString(
-      string: text,
-      attributes: [
-        .font: font,
-        .foregroundColor: color,
-        .paragraphStyle: paragraph,
-      ]
-    )
-    attr.draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
-  }
-
-  private func drawRichTextCommand(_ cmd: [String: Any]) {
-    guard let runs = cmd["runs"] as? [[String: Any]], !runs.isEmpty else { return }
-    let lineHeight = max(12, skylineCGFloat(cmd["lineHeight"], default: 20))
-    let paragraph = NSMutableParagraphStyle()
-    paragraph.minimumLineHeight = lineHeight
-    paragraph.maximumLineHeight = lineHeight
-    paragraph.alignment = nsTextAlignment(cmd["textAlign"] as? String)
-    let ellipsis = (cmd["ellipsis"] as? Bool) ?? false
-    paragraph.lineBreakMode = ellipsis ? .byTruncatingTail : .byWordWrapping
-
-    let combined = NSMutableAttributedString()
-    for run in runs {
-      guard let text = run["text"] as? String, !text.isEmpty else { continue }
-      let font = skylineFont(
-        size: skylineCGFloat(run["fontSize"], default: 16),
-        weight: run["fontWeight"] as? String ?? "400",
-        style: run["fontStyle"] as? String ?? "normal",
-        family: run["fontFamily"] as? String
-      )
-      let color = skylineColor(run["color"] as? [Any])
-      combined.append(NSAttributedString(
-        string: text,
-        attributes: [
-          .font: font,
-          .foregroundColor: color,
-          .paragraphStyle: paragraph,
-        ]
-      ))
-    }
-    let rect = CGRect(
-      x: skylineCGFloat(cmd["x"]),
-      y: skylineCGFloat(cmd["y"]),
-      width: max(1, skylineCGFloat(cmd["width"])),
-      height: max(lineHeight, skylineCGFloat(cmd["height"]))
-    )
-    combined.draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading, .truncatesLastVisibleLine], context: nil)
-  }
-
-  private func drawImageCommand(_ ctx: CGContext, _ cmd: [String: Any]) {
-    guard
-      let src = cmd["src"] as? String,
-      let nodeId = cmd["nodeId"] as? String,
-      let image = imageCache?.image(for: src, nodeId: nodeId)
-    else { return }
-    let box = CGRect(
-      x: skylineCGFloat(cmd["x"]),
-      y: skylineCGFloat(cmd["y"]),
-      width: skylineCGFloat(cmd["width"]),
-      height: skylineCGFloat(cmd["height"])
-    )
-    let radii = skylineRadii(cmd["radii"])
-    let srcArr = cmd["srcRect"] as? [Any] ?? [0, 0, 0, 0]
-    let dstArr = cmd["dstRect"] as? [Any] ?? [0, 0, box.width, box.height]
-    let dstRect = CGRect(
-      x: box.minX + skylineCGFloat(dstArr[0]),
-      y: box.minY + skylineCGFloat(dstArr[1]),
-      width: skylineCGFloat(dstArr[2], default: box.width),
-      height: skylineCGFloat(dstArr[3], default: box.height)
-    )
-    guard dstRect.width > 0, dstRect.height > 0 else { return }
-    ctx.saveGState()
-    ctx.addPath(makeRoundedRectPath(rect: box, radii: radii))
-    ctx.clip()
-
-    if let cg = image.cgImage, srcArr.count >= 4 {
-      let sx = skylineCGFloat(srcArr[0])
-      let sy = skylineCGFloat(srcArr[1])
-      let sw = skylineCGFloat(srcArr[2])
-      let sh = skylineCGFloat(srcArr[3])
-      if sw > 0, sh > 0,
-         (sx > 0 || sy > 0 || abs(sw - CGFloat(cg.width)) > 0.5 || abs(sh - CGFloat(cg.height)) > 0.5),
-         let cropped = cg.cropping(to: CGRect(x: sx, y: sy, width: sw, height: sh)) {
-        UIImage(cgImage: cropped).draw(in: dstRect)
-      } else {
-        image.draw(in: dstRect)
-      }
-    } else {
-      image.draw(in: dstRect)
-    }
-    ctx.restoreGState()
-  }
-
-  private func drawInputCommand(_ ctx: CGContext, _ cmd: [String: Any]) {
-    if (cmd["focused"] as? Bool) == true { return }
-    let rawValue = cmd["value"] as? String ?? ""
-    let placeholder = cmd["placeholder"] as? String ?? ""
-    let password = (cmd["password"] as? Bool) ?? false
-    let multiline = (cmd["multiline"] as? Bool) ?? false
-    let displayText: String
-    let isValue: Bool
-    if !rawValue.isEmpty {
-      displayText = password ? String(repeating: "•", count: rawValue.count) : rawValue
-      isValue = true
-    } else {
-      displayText = placeholder
-      isValue = false
-    }
-    guard !displayText.isEmpty else { return }
-    let box = CGRect(
-      x: skylineCGFloat(cmd["x"]),
-      y: skylineCGFloat(cmd["y"]),
-      width: skylineCGFloat(cmd["width"]),
-      height: skylineCGFloat(cmd["height"])
-    )
-    let fontSize = max(10, skylineCGFloat(cmd["fontSize"], default: 15))
-    let font = skylineFont(size: fontSize, weight: cmd["fontWeight"] as? String ?? "400", style: "normal", family: cmd["fontFamily"] as? String)
-    let color = isValue ? skylineColor(cmd["color"] as? [Any]) : skylineColor(cmd["placeholderColor"] as? [Any])
-    let paragraph = NSMutableParagraphStyle()
-    paragraph.alignment = nsTextAlignment(cmd["textAlign"] as? String)
-    paragraph.lineBreakMode = multiline ? .byWordWrapping : .byClipping
-    let padX: CGFloat = 3
-    let padY: CGFloat = multiline ? 6 : max(0, (box.height - font.lineHeight) * 0.5) + 1
-    let textRect = CGRect(
-      x: box.minX + padX,
-      y: box.minY + padY,
-      width: max(1, box.width - padX * 2),
-      height: max(font.lineHeight, box.height - padY)
-    )
-    ctx.saveGState()
-    ctx.clip(to: box)
-    NSAttributedString(
-      string: displayText,
-      attributes: [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
-    ).draw(with: textRect, options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
-    ctx.restoreGState()
-  }
-
-  private func drawNativeSlotCommand(_ ctx: CGContext, _ cmd: [String: Any]) {
-    let box = CGRect(
-      x: skylineCGFloat(cmd["x"]),
-      y: skylineCGFloat(cmd["y"]),
-      width: skylineCGFloat(cmd["width"]),
-      height: skylineCGFloat(cmd["height"])
-    )
-    guard box.width > 0, box.height > 0 else { return }
-    let path = makeRoundedRectPath(rect: box, radii: skylineRadii(cmd["radii"]))
-    ctx.saveGState()
-    ctx.addPath(path)
-    ctx.setFillColor(UIColor(red: 0.95, green: 0.95, blue: 0.96, alpha: 1).cgColor)
-    ctx.fillPath()
-    ctx.addPath(path)
-    ctx.setStrokeColor(UIColor(red: 0.82, green: 0.84, blue: 0.87, alpha: 1).cgColor)
-    ctx.setLineWidth(1)
-    ctx.strokePath()
-    let label = "<\(cmd["tag"] as? String ?? "native")>"
-    let attr = NSAttributedString(
-      string: label,
-      attributes: [
-        .font: UIFont.systemFont(ofSize: 12),
-        .foregroundColor: UIColor(red: 0.39, green: 0.42, blue: 0.45, alpha: 1),
-      ]
-    )
-    let sz = attr.size()
-    attr.draw(at: CGPoint(x: box.midX - sz.width * 0.5, y: box.midY - sz.height * 0.5))
-    ctx.restoreGState()
-  }
-
-  private func nsTextAlignment(_ raw: String?) -> NSTextAlignment {
-    switch raw {
-    case "center": return .center
-    case "right": return .right
-    default: return .left
-    }
-  }
 }
 
-// MARK: - Zero-WKWebView Native Skyline Render Surface
+// MARK: - Native Skyline render surface (Flutter Engine backed)
 
 /// Native iOS Skyline page surface powered directly by Rust `tiny-skyline-core` (UniFFI).
 ///
-/// Renders into a pure `UIView` / CoreGraphics / CoreText canvas with **zero `WKWebView`**
-/// and **zero render-thread JS VM**, speaking Tiny's Bridge v1 JSON protocol directly with
-/// `HostCoreSession`.
+/// Renders the Rust DisplayList through an embedded Flutter Engine (Dart Canvas /
+/// Impeller, Flutter Slivers for scroll-view), with **zero `WKWebView`** and **zero
+/// render-thread JS VM**, speaking Tiny's Bridge v1 JSON protocol directly with
+/// `HostCoreSession`. A transparent UIKit view on top handles touch/hit-testing.
 @MainActor
 final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelegate, UITextViewDelegate {
   let pageId: String
@@ -802,20 +359,15 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
   private weak var activeTextField: UITextField?
   private weak var activeTextView: UITextView?
 
-  // Optional Flutter Engine rendering path (Skyline × Flutter PoC, enabled by
-  // -TINY_SKYLINE_FLUTTER_RENDER): Flutter paints the same Rust DisplayList via
-  // Dart Canvas / Impeller while UIKit stays on top for touch handling.
+  // Flutter Engine rendering path: Flutter paints the Rust DisplayList via
+  // Dart Canvas / Impeller and owns scroll-view via Flutter Slivers, while
+  // the transparent UIKit canvas stays on top for touch handling.
   private var flutterEngine: FlutterEngine?
   private var flutterViewController: FlutterViewController?
   private var flutterChannel: FlutterMethodChannel?
   private var flutterDisplayList: String?
   private var flutterScene: String?
   private var lastFlutterDisplayList: String?
-  /// Skyline's default iOS renderer is now the Flutter Engine path (Impeller
-  /// Canvas + Flutter Sliver scroll). Use -TINY_SKYLINE_LEGACY_COREGRAPHICS to
-  /// fall back to the previous CoreGraphics canvas for comparison.
-  private let flutterRendering = !ProcessInfo.processInfo.arguments.contains("-TINY_SKYLINE_LEGACY_COREGRAPHICS")
-
   // Touch / hover / gesture / scroll state.
   private var activeHoverIds = Set<String>()
   private var hoverTimers: [String: Timer] = [:]
@@ -849,13 +401,10 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
     view.clipsToBounds = true
     canvasView.frame = view.bounds
     canvasView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    canvasView.imageCache = imageCache
     view.addSubview(canvasView)
 
     wireCallbacks()
-    if flutterRendering {
-      installFlutterRenderer()
-    }
+    installFlutterRenderer()
 
     DispatchQueue.main.async { [weak self] in
       guard let self, !self.destroyed else { return }
@@ -1134,12 +683,8 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
     flutterViewController = controller
     flutterChannel = channel
 
-    // The UIKit canvas stays on top to keep the existing touch/gesture
-    // handling, but no longer paints: Flutter renders underneath.
-    canvasView.paintsContent = false
-    canvasView.displayList = nil
-    canvasView.backgroundColor = .clear
-    canvasView.isOpaque = false
+    // The transparent UIKit canvas stays on top to keep the existing
+    // touch/gesture handling; Flutter renders underneath.
   }
 
   /// Walk drawImage commands and let the native image cache start loading so
@@ -1188,7 +733,7 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
   }
 
   private func pushFlutterDisplayList() {
-    guard flutterRendering, let channel = flutterChannel else { return }
+    guard let channel = flutterChannel else { return }
     if let scene = flutterScene {
       channel.invokeMethod("updateScene", arguments: scene)
     } else if let raw = flutterDisplayList {
@@ -1219,31 +764,22 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
 
   private func layoutAndPaint() {
     guard let raw = try? skylinePage.layoutAndPaint() else { return }
-    if flutterRendering {
-      flutterDisplayList = raw
-      if raw != lastFlutterDisplayList {
-        lastFlutterDisplayList = raw
-        primeFlutterImages(raw)
-      }
-      if let data = raw.data(using: .utf8),
-         let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-        // Kept up to date for native input overlays (presentNativeInput looks up
-        // drawInput commands); CanvasView.draw stays disabled in Flutter mode.
-        canvasView.displayList = parsed
-      }
-      if let scene = try? skylinePage.flutterSliverSceneJson() {
-        flutterScene = scene
-        updateFlutterPassthroughRegions(scene)
-      }
-      pushFlutterDisplayList()
-      return
+    flutterDisplayList = raw
+    if raw != lastFlutterDisplayList {
+      lastFlutterDisplayList = raw
+      primeFlutterImages(raw)
     }
-    guard
-      let data = raw.data(using: .utf8),
-      let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-    else { return }
-    canvasView.displayList = parsed
-    canvasView.setNeedsDisplay()
+    if let data = raw.data(using: .utf8),
+       let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+      // Kept up to date for native input overlays (presentNativeInput looks up
+      // drawInput commands); the UIKit canvas itself is transparent and paints nothing.
+      canvasView.displayList = parsed
+    }
+    if let scene = try? skylinePage.flutterSliverSceneJson() {
+      flutterScene = scene
+      updateFlutterPassthroughRegions(scene)
+    }
+    pushFlutterDisplayList()
   }
 
   private func measureNodeIds(_ ids: [String]) -> [String: Any] {
