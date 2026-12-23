@@ -1005,6 +1005,26 @@ impl SkylinePage {
         }
     }
 
+    /// Flutter Sliver scene: the page display list with scroll-view subtrees
+    /// removed, plus per-scroll-view descriptors (rect, offsets, content extent,
+    /// and per-child paint commands) for a Flutter `CustomScrollView`.
+    pub fn flutter_sliver_scene_json(&mut self) -> String {
+        self.ensure_layout();
+        let Some(root) = self.last_paint_tree.as_ref() else {
+            return "null".to_string();
+        };
+        let page = crate::display_list::build_display_list_without_scroll_views(
+            root,
+            self.viewport.width,
+            self.viewport.height,
+            self.content_height(),
+            self.scroll_top,
+        );
+        let mut views = Vec::new();
+        collect_flutter_scroll_views(root, &mut views);
+        serde_json::json!({ "displayList": page, "scrollViews": views }).to_string()
+    }
+
     /// Ensure styles and layout geometry are fresh without emitting a full `DisplayList`.
     pub fn ensure_layout(&mut self) {
         if self.dirty {
@@ -2099,5 +2119,48 @@ fn apply_wxml_space(input: &str, mode: &str) -> String {
         "emsp" => input.replace(' ', "\u{2003}"),
         "nbsp" => input.replace(' ', "\u{00A0}"),
         _ => input.to_string(),
+    }
+}
+
+/// Collects `<scroll-view>` descriptors (and their direct children's paint
+/// commands) from the current paint snapshot for Flutter's SliverList.
+fn collect_flutter_scroll_views(node: &PaintNodeSnapshot, out: &mut Vec<serde_json::Value>) {
+    if node.is_scroll_view {
+        let mut content_width = node.width;
+        let mut content_height = node.height;
+        for child in &node.children {
+            content_width = content_width.max(child.x + child.width - node.x);
+            content_height = content_height.max(child.y + child.height - node.y);
+        }
+        let children: Vec<serde_json::Value> = node
+            .children
+            .iter()
+            .map(|child| {
+                let list = build_display_list(child, node.width, node.height, content_height, 0.0);
+                serde_json::json!({
+                    "id": child.id,
+                    "x": child.x,
+                    "y": child.y,
+                    "width": child.width,
+                    "height": child.height,
+                    "commands": list.commands,
+                })
+            })
+            .collect();
+        out.push(serde_json::json!({
+            "id": node.id,
+            "x": node.x,
+            "y": node.y,
+            "width": node.width,
+            "height": node.height,
+            "scrollLeft": node.scroll_left,
+            "scrollTop": node.scroll_top,
+            "contentWidth": content_width,
+            "contentHeight": content_height,
+            "children": children,
+        }));
+    }
+    for child in &node.children {
+        collect_flutter_scroll_views(child, out);
     }
 }

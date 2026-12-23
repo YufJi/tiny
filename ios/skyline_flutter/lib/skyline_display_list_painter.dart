@@ -160,21 +160,40 @@ TextStyle _textStyle(Map<String, dynamic> cmd, double opacity) {
 }
 
 class SkylineDisplayListPainter extends CustomPainter {
-  SkylineDisplayListPainter({required this.list, required this.images});
+  SkylineDisplayListPainter({
+    required this.list,
+    required this.images,
+    this.origin = Offset.zero,
+    this.paintBackground = true,
+    this.clipToBounds = true,
+  });
 
   final SkylineDisplayList list;
   final Map<String, ui.Image> images;
+
+  /// Page-space origin of these commands (used by Sliver child painters, whose
+  /// commands still carry absolute page coordinates).
+  final Offset origin;
+  final bool paintBackground;
+  final bool clipToBounds;
 
   @override
   void paint(Canvas canvas, Size size) {
     final scale = size.width / list.width;
     canvas.save();
     canvas.scale(scale);
-    canvas.clipRect(Rect.fromLTWH(0, 0, list.width, list.height));
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, list.width, list.height),
-      Paint()..color = const Color(0xFFFFFFFF),
-    );
+    if (clipToBounds) {
+      canvas.clipRect(Rect.fromLTWH(0, 0, list.width, list.height));
+    }
+    if (paintBackground) {
+      canvas.drawRect(
+        Rect.fromLTWH(0, 0, list.width, list.height),
+        Paint()..color = const Color(0xFFFFFFFF),
+      );
+    }
+    if (origin != Offset.zero) {
+      canvas.translate(-origin.dx, -origin.dy);
+    }
     final state = _PaintState();
     for (final command in list.commands) {
       _paintCommand(canvas, command, state);
@@ -559,7 +578,11 @@ class SkylineDisplayListPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant SkylineDisplayListPainter oldDelegate) {
-    return oldDelegate.list != list || oldDelegate.images != images;
+    return oldDelegate.list != list ||
+        oldDelegate.images != images ||
+        oldDelegate.origin != origin ||
+        oldDelegate.paintBackground != paintBackground ||
+        oldDelegate.clipToBounds != clipToBounds;
   }
 }
 

@@ -350,6 +350,12 @@ impl RustSkylinePage {
         self.with_page(|page| page.set_input_value(&id, &value))
     }
 
+    /// Flutter Sliver scene JSON: page display list without scroll-view subtrees
+    /// plus per-scroll-view descriptors for a Flutter `CustomScrollView`.
+    pub fn flutter_sliver_scene_json(&self) -> Result<String, HostCoreError> {
+        self.with_page(|page| page.flutter_sliver_scene_json())
+    }
+
     pub fn layout_and_paint(&self) -> Result<String, HostCoreError> {
         let display_list = self.with_page(|page| page.layout_and_paint())?;
         serde_json::to_string(&display_list)

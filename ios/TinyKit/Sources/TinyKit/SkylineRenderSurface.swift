@@ -303,6 +303,14 @@ private final class SkylineNativeImageCache {
 private final class SkylineCanvasView: UIView {
   var displayList: [String: Any]?
   var paintsContent = true
+  /// Regions (in canvas coordinates) owned by Flutter's SliverList; UIKit
+  /// hit-testing returns nil there so Flutter receives the touch gestures.
+  var flutterPassthroughRects: [CGRect] = []
+
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    if flutterPassthroughRects.contains(where: { $0.contains(point) }) { return nil }
+    return super.hitTest(point, with: event)
+  }
   var imageCache: SkylineNativeImageCache?
   var onLayoutSizeChanged: ((CGSize) -> Void)?
   var onTouchBeganPoint: ((CGPoint, Int) -> Void)?
@@ -801,6 +809,7 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
   private var flutterViewController: FlutterViewController?
   private var flutterChannel: FlutterMethodChannel?
   private var flutterDisplayList: String?
+  private var flutterScene: String?
   private var lastFlutterDisplayList: String?
   private let flutterRendering = ProcessInfo.processInfo.arguments.contains("-TINY_SKYLINE_FLUTTER_RENDER")
 
@@ -1086,12 +1095,23 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
       if call.method == "ready" {
         result(nil)
         self?.pushFlutterDisplayList()
+        self?.scheduleFlutterScrollTestIfNeeded()
       } else if call.method == "loadImage", let src = call.arguments as? String {
         if let data = self?.imageCache.localImageData(for: src) {
           result(FlutterStandardTypedData(bytes: data))
         } else {
           result(nil)
         }
+      } else if call.method == "scrollTo",
+                let args = call.arguments as? [String: Any],
+                let id = args["id"] as? String,
+                let self {
+        let top = (args["top"] as? NSNumber)?.floatValue ?? 0
+        if let raw = try? self.skylinePage.scrollNodeTo(id: id, scrollLeft: nil, scrollTop: top),
+           raw != "null" {
+          self.handleScrollChange(raw)
+        }
+        result(nil)
       } else {
         result(FlutterMethodNotImplemented)
       }
@@ -1122,9 +1142,56 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
     }
   }
 
+  /// Verification hook: with -TINY_SKYLINE_FLUTTER_SCROLL_TEST, scroll the first
+  /// <scroll-view> by 30px from the native side after the scene arrived. This
+  /// exercises the native → Flutter Sliver sync (didUpdateWidget jumpTo) and the
+  /// resulting Flutter → native scrollTo round-trip.
+  private func scheduleFlutterScrollTestIfNeeded() {
+    guard ProcessInfo.processInfo.arguments.contains("-TINY_SKYLINE_FLUTTER_SCROLL_TEST") else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+      guard
+        let self,
+        let scene = self.flutterScene,
+        let data = scene.data(using: .utf8),
+        let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        let views = root["scrollViews"] as? [[String: Any]],
+        let id = views.first?["id"] as? String
+      else { return }
+      if let raw = try? self.skylinePage.scrollNodeTo(id: id, scrollLeft: nil, scrollTop: 30),
+         raw != "null" {
+        self.handleScrollChange(raw)
+      }
+    }
+  }
+
   private func pushFlutterDisplayList() {
-    guard flutterRendering, let raw = flutterDisplayList, let channel = flutterChannel else { return }
-    channel.invokeMethod("updateDisplayList", arguments: raw)
+    guard flutterRendering, let channel = flutterChannel else { return }
+    if let scene = flutterScene {
+      channel.invokeMethod("updateScene", arguments: scene)
+    } else if let raw = flutterDisplayList {
+      channel.invokeMethod("updateDisplayList", arguments: raw)
+    }
+  }
+
+  /// Parse the Flutter Sliver scene and remember the scroll-view rects for
+  /// UIKit hit-test passthrough (touches there go to Flutter's scroll view).
+  private func updateFlutterPassthroughRegions(_ raw: String) {
+    guard
+      let data = raw.data(using: .utf8),
+      let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+      let views = root["scrollViews"] as? [[String: Any]]
+    else {
+      canvasView.flutterPassthroughRects = []
+      return
+    }
+    canvasView.flutterPassthroughRects = views.map { view in
+      CGRect(
+        x: skylineCGFloat(view["x"]),
+        y: skylineCGFloat(view["y"]),
+        width: skylineCGFloat(view["width"]),
+        height: skylineCGFloat(view["height"])
+      )
+    }
   }
 
   private func layoutAndPaint() {
@@ -1134,6 +1201,10 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
       if raw != lastFlutterDisplayList {
         lastFlutterDisplayList = raw
         primeFlutterImages(raw)
+      }
+      if let scene = try? skylinePage.flutterSliverSceneJson() {
+        flutterScene = scene
+        updateFlutterPassthroughRegions(scene)
       }
       pushFlutterDisplayList()
       return

@@ -509,6 +509,47 @@ mod tests {
     }
 
     #[test]
+    fn flutter_sliver_scene_describes_scroll_view_children() {
+        let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+        page.append_style_sheet(StyleSheetInput {
+            path: "app.wxss".into(),
+            content: ".sv { display: flex; flex-direction: column; width: 200px; height: 100px; } .item { width: 200px; height: 80px; background-color: #eef; }".into(),
+            scope_id: None,
+        });
+        page.apply_ops(&[
+            SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+            SkylineOp::SetRoot { id: "root".into() },
+            SkylineOp::CreateElement { id: "sv".into(), tag: "scroll-view".into(), styling_name: Some("scroll-view".into()) },
+            SkylineOp::AddClass { id: "sv".into(), value: "sv".into(), scope: None },
+            SkylineOp::SetAttribute { id: "sv".into(), name: "scroll-y".into(), value: json!(true) },
+            SkylineOp::CreateElement { id: "a".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::AddClass { id: "a".into(), value: "item".into(), scope: None },
+            SkylineOp::CreateElement { id: "b".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::AddClass { id: "b".into(), value: "item".into(), scope: None },
+            SkylineOp::AppendChild { parent: "sv".into(), child: "a".into() },
+            SkylineOp::AppendChild { parent: "sv".into(), child: "b".into() },
+            SkylineOp::AppendChild { parent: "root".into(), child: "sv".into() },
+        ]);
+        let _ = page.layout_and_paint();
+        let _ = page.scroll_node_by("sv", 0.0, 30.0);
+        let scene: serde_json::Value =
+            serde_json::from_str(&page.flutter_sliver_scene_json()).expect("scene json");
+        let views = scene["scrollViews"].as_array().expect("scrollViews");
+        assert_eq!(views.len(), 1);
+        assert_eq!(views[0]["id"], "sv");
+        assert_eq!(views[0]["scrollTop"], 30.0);
+        assert_eq!(views[0]["contentHeight"], 160.0);
+        assert_eq!(views[0]["children"].as_array().map(|v| v.len()), Some(2));
+        assert_eq!(views[0]["children"][0]["id"], "a");
+        assert!(views[0]["children"][0]["commands"].as_array().map(|v| !v.is_empty()).unwrap_or(false));
+
+        // The page-level display list excludes the scroll-view subtree (its
+        // child nodeIds) because Flutter's Sliver owns those pixels.
+        let page_cmds = scene["displayList"]["commands"].as_array().expect("commands");
+        assert!(!page_cmds.iter().any(|c| c["nodeId"] == "a" || c["nodeId"] == "b"));
+    }
+
+    #[test]
     fn css_variables_resolve_in_skyline_styles() {
         let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
         page.append_style_sheet(StyleSheetInput {

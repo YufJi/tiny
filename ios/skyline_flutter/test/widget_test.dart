@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:skyline_flutter/main.dart';
 import 'package:skyline_flutter/skyline_display_list_painter.dart';
+import 'package:skyline_flutter/skyline_live.dart';
 
 void main() {
   testWidgets('Skyline × Flutter PoC renders sliver list and handles taps', (
@@ -54,5 +55,68 @@ void main() {
       ),
     );
     await tester.pump();
+  });
+  testWidgets('Skyline SliverList scrolls and reports offsets', (
+    WidgetTester tester,
+  ) async {
+    final view = SkylineScrollViewScene.fromJson(<String, dynamic>{
+      'id': 'sv',
+      'x': 0,
+      'y': 0,
+      'width': 200,
+      'height': 100,
+      'scrollLeft': 0,
+      'scrollTop': 0,
+      'contentWidth': 200,
+      'contentHeight': 400,
+      'children': List<Map<String, dynamic>>.generate(4, (index) {
+        return <String, dynamic>{
+          'id': 'item$index',
+          'x': 0,
+          'y': index * 100.0,
+          'width': 200,
+          'height': 100,
+          'commands': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'op': 'drawRect',
+              'x': 0,
+              'y': index * 100.0,
+              'width': 200,
+              'height': 100,
+              'radii': <double>[0, 0, 0, 0],
+              'fill': <String, dynamic>{
+                'type': 'solid',
+                'color': <int>[230, 240, 255, 255],
+              },
+            },
+          ],
+        };
+      }),
+    });
+    final reported = <double>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 200,
+              height: 100,
+              child: SkylineFlutterSliverView(
+                view: view,
+                images: const <String, ui.Image>{},
+                onScrollTo: (id, top) => reported.add(top),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(SliverList), findsOneWidget);
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -80));
+    await tester.pumpAndSettle();
+    expect(reported, isNotEmpty);
+    expect(reported.last, greaterThan(0));
   });
 }

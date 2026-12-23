@@ -429,8 +429,48 @@ pub fn build_display_list(
     }
 }
 
+/// Like `build_display_list`, but skips every `<scroll-view>` subtree. The
+/// Flutter render path overlays its own Sliver list for those regions.
+pub fn build_display_list_without_scroll_views(
+    root: &PaintNodeSnapshot,
+    width: f32,
+    height: f32,
+    content_height: f32,
+    scroll_top: f32,
+) -> DisplayList {
+    let mut commands = Vec::new();
+    if scroll_top != 0.0 {
+        commands.push(PaintCommand::Save);
+        commands.push(PaintCommand::Transform {
+            matrix: [1.0, 0.0, 0.0, 1.0, 0.0, -scroll_top],
+        });
+    }
+    paint_node_inner(root, &mut commands, true);
+    if scroll_top != 0.0 {
+        commands.push(PaintCommand::Restore);
+    }
+    DisplayList {
+        width,
+        height,
+        content_height,
+        scroll_top,
+        commands,
+    }
+}
+
 fn paint_node(node: &PaintNodeSnapshot, commands: &mut Vec<PaintCommand>) {
+    paint_node_inner(node, commands, false)
+}
+
+fn paint_node_inner(
+    node: &PaintNodeSnapshot,
+    commands: &mut Vec<PaintCommand>,
+    skip_scroll_views: bool,
+) {
     if matches!(node.visual.display, Display::None) {
+        return;
+    }
+    if skip_scroll_views && node.is_scroll_view {
         return;
     }
 
@@ -646,7 +686,7 @@ fn paint_node(node: &PaintNodeSnapshot, commands: &mut Vec<PaintCommand>) {
     }
 
     for idx in node.sorted_child_indices() {
-        paint_node(&node.children[idx], commands);
+        paint_node_inner(&node.children[idx], commands, skip_scroll_views);
     }
 
     if has_scroll_offset {
