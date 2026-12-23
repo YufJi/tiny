@@ -273,6 +273,14 @@ class _SkylineLiveDisplayListPageState
     });
   }
 
+  void _sendPointer(String phase, int pointerId, Offset globalPosition) {
+    skylineLiveChannel.invokeMethod<void>('pointer$phase', <String, Object>{
+      'x': globalPosition.dx,
+      'y': globalPosition.dy,
+      'id': pointerId,
+    });
+  }
+
   /// Debug helper for -TINY_SKYLINE_FLUTTER_TAP_TEST: scroll the first
   /// scroll-view to the bottom, then tap the centre of its last child
   /// (view-demo's sv-item-4 bindtap -> hit4=1).
@@ -341,6 +349,7 @@ class _SkylineLiveDisplayListPageState
                 images: _images,
                 onScrollTo: _sendScrollTo,
                 onTapAt: _sendTapAt,
+                onPointer: _sendPointer,
               ),
             ),
         ],
@@ -359,6 +368,7 @@ class SkylineFlutterSliverView extends StatefulWidget {
     required this.images,
     required this.onScrollTo,
     required this.onTapAt,
+    required this.onPointer,
     super.key,
   });
 
@@ -366,6 +376,7 @@ class SkylineFlutterSliverView extends StatefulWidget {
   final Map<String, ui.Image> images;
   final void Function(String id, double? scrollLeft, double? scrollTop) onScrollTo;
   final void Function(Offset globalPosition) onTapAt;
+  final void Function(String phase, int pointerId, Offset globalPosition) onPointer;
 
   @override
   State<SkylineFlutterSliverView> createState() =>
@@ -507,14 +518,31 @@ class _SkylineFlutterSliverViewState extends State<SkylineFlutterSliverView> {
                           images: widget.images,
                           onScrollTo: widget.onScrollTo,
                           onTapAt: widget.onTapAt,
+                          onPointer: widget.onPointer,
                         ),
                       ),
                   ],
                 );
                 final double extent = extentFor(index);
-                return GestureDetector(
+                // Raw pointer events (not a GestureDetector): Flutter's
+                // Scrollable keeps its drag gestures, while the same stream is
+                // forwarded to Skyline's touch/gesture arbitration so swiper
+                // swipes, slider drags and taps all keep working inside the
+                // Flutter-owned scroll-view.
+                return Listener(
                   behavior: HitTestBehavior.opaque,
-                  onTapUp: (details) => widget.onTapAt(details.globalPosition),
+                  onPointerDown: (event) => widget.onPointer(
+                    'Down', event.pointer, event.position,
+                  ),
+                  onPointerMove: (event) => widget.onPointer(
+                    'Move', event.pointer, event.position,
+                  ),
+                  onPointerUp: (event) => widget.onPointer(
+                    'Up', event.pointer, event.position,
+                  ),
+                  onPointerCancel: (event) => widget.onPointer(
+                    'Cancel', event.pointer, event.position,
+                  ),
                   child: SizedBox(
                     width: horizontal ? extent : view.width,
                     height: horizontal ? view.height : extent,

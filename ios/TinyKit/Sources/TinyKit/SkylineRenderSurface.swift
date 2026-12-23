@@ -671,6 +671,21 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
         } else {
           result(nil)
         }
+      } else if call.method == "pointerDown" || call.method == "pointerMove" ||
+                call.method == "pointerUp" || call.method == "pointerCancel",
+                let args = call.arguments as? [String: Any],
+                let self {
+        // Raw pointer stream from Flutter scroll-view children: feed Skyline's
+        // touch/gesture arbitration but keep Flutter's Scrollable owning scroll.
+        let point = CGPoint(x: skylineCGFloat(args["x"]), y: skylineCGFloat(args["y"]))
+        let touchId = (args["id"] as? NSNumber)?.intValue ?? 1
+        switch call.method {
+        case "pointerDown": self.handleTouchBegan(point: point, touchId: touchId)
+        case "pointerMove": self.handleTouchMoved(point: point, touchId: touchId, fromFlutter: true)
+        case "pointerUp": self.handleTouchEnded(point: point, touchId: touchId)
+        default: self.handleTouchCancelled(point: point, touchId: touchId)
+        }
+        result(nil)
       } else if call.method == "tapAt",
                 let args = call.arguments as? [String: Any],
                 let self {
@@ -906,7 +921,7 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
     emitPointerEvent(name: "touchstart", hit: hit, point: point, touchId: touchId)
   }
 
-  private func handleTouchMoved(point: CGPoint, touchId: Int) {
+  private func handleTouchMoved(point: CGPoint, touchId: Int, fromFlutter: Bool = false) {
     guard var state = activeTouch, state.id == touchId else { return }
     let now = Date().timeIntervalSince1970
     let dt = max(0.001, now - state.lastTime)
@@ -943,11 +958,11 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
       }
     }
 
-    if state.moved, state.claimedPanId == nil, let svId = state.scrollNodeId {
+    if !fromFlutter, state.moved, state.claimedPanId == nil, let svId = state.scrollNodeId {
       if let raw = try? skylinePage.scrollNodeBy(id: svId, deltaX: Float(-stepDx), deltaY: Float(-stepDy)) {
         handleScrollChange(raw)
       }
-    } else if state.moved, state.claimedPanId == nil, state.scrollNodeId == nil {
+    } else if !fromFlutter, state.moved, state.claimedPanId == nil, state.scrollNodeId == nil {
       let curTop = (try? skylinePage.scrollTop()) ?? 0
       try? skylinePage.setScrollTop(scrollTop: curTop + Float(-stepDy))
       layoutAndPaint()
