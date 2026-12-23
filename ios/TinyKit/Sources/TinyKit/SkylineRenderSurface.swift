@@ -661,6 +661,7 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
         self?.scheduleFlutterScrollTestIfNeeded()
         self?.scheduleFlutterTapTestIfNeeded()
         self?.scheduleFlutterHorizontalScrollTestIfNeeded()
+        self?.scheduleFlutterGestureTestIfNeeded()
       } else if call.method == "loadImage", let src = call.arguments as? String {
         if let data = self?.imageCache.localImageData(for: src) {
           result(FlutterStandardTypedData(bytes: data))
@@ -753,6 +754,16 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
          raw != "null" {
         self.handleScrollChange(raw)
       }
+    }
+  }
+
+  /// Verification hook: with -TINY_SKYLINE_FLUTTER_GESTURE_TEST, Dart
+  /// synthesizes a pointer drag through Flutter's GestureBinding to exercise
+  /// the Scrollable gesture path end to end.
+  private func scheduleFlutterGestureTestIfNeeded() {
+    guard ProcessInfo.processInfo.arguments.contains("-TINY_SKYLINE_FLUTTER_GESTURE_TEST") else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+      self?.flutterChannel?.invokeMethod("debugDrag", arguments: nil)
     }
   }
 

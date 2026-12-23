@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -174,7 +175,9 @@ class _SkylineLiveDisplayListPageState
 
   Future<dynamic> _handleCall(MethodCall call) async {
     try {
-      if (call.method == 'updateScene') {
+      if (call.method == 'debugDrag') {
+        _debugDrag();
+      } else if (call.method == 'updateScene') {
         final raw = call.arguments;
         if (raw is! String) return null;
         final scene =
@@ -271,6 +274,30 @@ class _SkylineLiveDisplayListPageState
       'x': position.dx,
       'y': position.dy,
     });
+  }
+
+  /// Verification hook (-TINY_SKYLINE_FLUTTER_GESTURE_TEST): synthesize a drag
+  /// through Flutter's GestureBinding to exercise the real Scrollable gesture
+  /// path (not the native scrollNodeTo shortcut).
+  Future<void> _debugDrag() async {
+    final binding = GestureBinding.instance;
+    const pointer = 9001;
+    binding.handlePointerEvent(
+      const PointerDownEvent(pointer: pointer, position: Offset(200, 260)),
+    );
+    for (var i = 1; i <= 10; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 16));
+      binding.handlePointerEvent(
+        PointerMoveEvent(
+          pointer: pointer,
+          position: Offset(200, 260 - i * 10.0),
+          delta: const Offset(0, -10),
+        ),
+      );
+    }
+    binding.handlePointerEvent(
+      const PointerUpEvent(pointer: pointer, position: Offset(200, 160)),
+    );
   }
 
   void _sendPointer(String phase, int pointerId, Offset globalPosition) {
@@ -423,6 +450,11 @@ class _SkylineFlutterSliverViewState extends State<SkylineFlutterSliverView> {
     super.didUpdateWidget(oldWidget);
     if (!_controller.hasClients) return;
     final target = _horizontal ? widget.view.scrollLeft : widget.view.scrollTop;
+    // Skip the echo of our own scrollTo roundtrip. Without this, the scene
+    // arriving for an in-progress drag carries the offset a frame or two
+    // behind the user's finger and jumpTo() would snap it backwards each
+    // frame, fighting the drag (scroll appears stuck).
+    if ((target - _reportedOffset).abs() <= 0.5) return;
     if ((target - _controller.offset).abs() > 2.0) {
       final position = _controller.position;
       _controller.jumpTo(

@@ -86,7 +86,10 @@ void main() {
                 onScrollTo: (id, left, top) {
                   if (top != null) reported.add(top);
                 },
-                onTapAt: tapped.add,
+                onTapAt: (position) {},
+                onPointer: (phase, id, position) {
+                  if (phase == 'Down') tapped.add(position);
+                },
               ),
             ),
           ),
@@ -146,6 +149,7 @@ void main() {
                   if (left != null) reportedLeft.add(left);
                 },
                 onTapAt: (position) {},
+                onPointer: (phase, id, position) {},
               ),
             ),
           ),
