@@ -1,5 +1,6 @@
 import CoreGraphics
 import CoreText
+import Flutter
 import Foundation
 import UIKit
 
@@ -270,6 +271,11 @@ private final class SkylineNativeImageCache {
     entries.removeAll()
   }
 
+  func localImageData(for src: String) -> Data? {
+    guard !disposed, let localURL = resolveLocalURL(src) else { return nil }
+    return try? Data(contentsOf: localURL)
+  }
+
   private func resolveLocalURL(_ src: String) -> URL? {
     if src.hasPrefix("file://"), let url = URL(string: src), FileManager.default.fileExists(atPath: url.path) {
       return url
@@ -296,6 +302,7 @@ private final class SkylineNativeImageCache {
 @MainActor
 private final class SkylineCanvasView: UIView {
   var displayList: [String: Any]?
+  var paintsContent = true
   var imageCache: SkylineNativeImageCache?
   var onLayoutSizeChanged: ((CGSize) -> Void)?
   var onTouchBeganPoint: ((CGPoint, Int) -> Void)?
@@ -350,7 +357,7 @@ private final class SkylineCanvasView: UIView {
   }
 
   override func draw(_ rect: CGRect) {
-    guard let ctx = UIGraphicsGetCurrentContext() else { return }
+    guard paintsContent, let ctx = UIGraphicsGetCurrentContext() else { return }
     ctx.setFillColor(UIColor.white.cgColor)
     ctx.fill(bounds)
 
@@ -787,6 +794,16 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
   private weak var activeTextField: UITextField?
   private weak var activeTextView: UITextView?
 
+  // Optional Flutter Engine rendering path (Skyline × Flutter PoC, enabled by
+  // -TINY_SKYLINE_FLUTTER_RENDER): Flutter paints the same Rust DisplayList via
+  // Dart Canvas / Impeller while UIKit stays on top for touch handling.
+  private var flutterEngine: FlutterEngine?
+  private var flutterViewController: FlutterViewController?
+  private var flutterChannel: FlutterMethodChannel?
+  private var flutterDisplayList: String?
+  private var lastFlutterDisplayList: String?
+  private let flutterRendering = ProcessInfo.processInfo.arguments.contains("-TINY_SKYLINE_FLUTTER_RENDER")
+
   // Touch / hover / gesture / scroll state.
   private var activeHoverIds = Set<String>()
   private var hoverTimers: [String: Timer] = [:]
@@ -824,6 +841,9 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
     view.addSubview(canvasView)
 
     wireCallbacks()
+    if flutterRendering {
+      installFlutterRenderer()
+    }
 
     DispatchQueue.main.async { [weak self] in
       guard let self, !self.destroyed else { return }
@@ -1049,9 +1069,76 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
     acknowledgeTokens(payload["ack"] as? [String])
   }
 
-  private func layoutAndPaint() {
+  private func installFlutterRenderer() {
+    let engine = FlutterEngine(name: "tiny.skyline.live.\(pageId)", project: nil)
+    engine.run(withEntrypoint: "skylineLiveMain")
+    let controller = FlutterViewController(engine: engine, nibName: nil, bundle: nil)
+    guard let flutterView = controller.view else { return }
+    flutterView.frame = view.bounds
+    flutterView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    view.insertSubview(flutterView, at: 0)
+
+    let channel = FlutterMethodChannel(
+      name: "tiny.skyline.live",
+      binaryMessenger: engine.binaryMessenger
+    )
+    channel.setMethodCallHandler { [weak self] call, result in
+      if call.method == "ready" {
+        result(nil)
+        self?.pushFlutterDisplayList()
+      } else if call.method == "loadImage", let src = call.arguments as? String {
+        if let data = self?.imageCache.localImageData(for: src) {
+          result(FlutterStandardTypedData(bytes: data))
+        } else {
+          result(nil)
+        }
+      } else {
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    flutterEngine = engine
+    flutterViewController = controller
+    flutterChannel = channel
+
+    // The UIKit canvas stays on top to keep the existing touch/gesture
+    // handling, but no longer paints: Flutter renders underneath.
+    canvasView.paintsContent = false
+    canvasView.displayList = nil
+    canvasView.backgroundColor = .clear
+    canvasView.isOpaque = false
+  }
+
+  /// Walk drawImage commands and let the native image cache start loading so
+  /// natural sizes (widthFix/etc) and load events still work in Flutter mode.
+  private func primeFlutterImages(_ raw: String) {
     guard
-      let raw = try? skylinePage.layoutAndPaint(),
+      let data = raw.data(using: .utf8),
+      let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+      let commands = parsed["commands"] as? [[String: Any]]
+    else { return }
+    for cmd in commands where (cmd["op"] as? String) == "drawImage" {
+      guard let src = cmd["src"] as? String, let nodeId = cmd["nodeId"] as? String else { continue }
+      _ = imageCache.image(for: src, nodeId: nodeId)
+    }
+  }
+
+  private func pushFlutterDisplayList() {
+    guard flutterRendering, let raw = flutterDisplayList, let channel = flutterChannel else { return }
+    channel.invokeMethod("updateDisplayList", arguments: raw)
+  }
+
+  private func layoutAndPaint() {
+    guard let raw = try? skylinePage.layoutAndPaint() else { return }
+    if flutterRendering {
+      flutterDisplayList = raw
+      if raw != lastFlutterDisplayList {
+        lastFlutterDisplayList = raw
+        primeFlutterImages(raw)
+      }
+      pushFlutterDisplayList()
+      return
+    }
+    guard
       let data = raw.data(using: .utf8),
       let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     else { return }

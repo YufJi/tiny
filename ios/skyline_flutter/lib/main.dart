@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'skyline_display_list_painter.dart';
+import 'skyline_live.dart';
 
 /// Tiny Skyline × Flutter PoC.
 ///
@@ -307,4 +308,13 @@ class _SectionHeaderDelegate extends SliverPersistentHeaderDelegate {
   bool shouldRebuild(covariant _SectionHeaderDelegate oldDelegate) {
     return oldDelegate.title != title;
   }
+}
+
+/// Entrypoint used by SkylineRenderSurface's live Flutter rendering path.
+/// Must live in this main library (Flutter resolves the entrypoint by name
+/// within the main library).
+@pragma('vm:entry-point')
+void skylineLiveMain() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const SkylineLiveApp());
 }

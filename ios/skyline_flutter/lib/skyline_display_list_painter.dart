@@ -115,10 +115,14 @@ String? _fontFamily(String? raw) {
       .map((part) => part.trim().replaceAll('"', '').replaceAll("'", ''))
       .where((part) => part.isNotEmpty)
       .toList();
+  // The CSS list starts with the system font stack (-apple-system,
+  // BlinkMacSystemFont): let Flutter's default platform font handle it and
+  // fall back to PingFang for CJK, exactly like CoreText's systemFont
+  // measurement did. Do not force the later "PingFang SC" entry for Latin.
+  if (parts.any((part) => part == '-apple-system' || part == '-apple-system-font' || part == 'BlinkMacSystemFont')) {
+    return null;
+  }
   const skip = <String>{
-    '-apple-system-font',
-    '-apple-system',
-    'BlinkMacSystemFont',
     'sans-serif',
     'Helvetica Neue',
     'Helvetica',
@@ -406,6 +410,8 @@ class SkylineDisplayListPainter extends CustomPainter {
     final y = _num(cmd['y']);
     final width = _num(cmd['width']);
     final nowrap = cmd['nowrap'] == true;
+    final lineHeight = _num(cmd['lineHeight'], _num(cmd['fontSize'], 16.0) * 1.35);
+    final singleLine = nowrap || _num(cmd['height']) <= lineHeight + 0.5;
     final align = cmd['textAlign'] as String? ?? 'left';
     final tp = TextPainter(
       text: TextSpan(text: text, style: _textStyle(cmd, state.opacity)),
@@ -414,14 +420,18 @@ class SkylineDisplayListPainter extends CustomPainter {
       maxLines: cmd['maxLines'] is num ? (cmd['maxLines'] as num).toInt() : null,
       ellipsis: cmd['ellipsis'] == true ? '…' : null,
     );
-    if (nowrap) {
+    if (singleLine) {
       tp.layout(maxWidth: double.infinity);
       var dx = x;
       if (align == 'center') dx = x + (width - tp.width) * 0.5;
       if (align == 'right') dx = x + width - tp.width;
       tp.paint(canvas, Offset(dx, y));
     } else {
-      tp.layout(maxWidth: width > 0 ? width : double.infinity);
+      // Rust layout measured this text with CoreText; Flutter/Skia text
+      // metrics differ by a hair, which would wrap a line that layout expects
+      // to be a single line. Allow a small tolerance until text measurement is
+      // unified on SkParagraph.
+      tp.layout(maxWidth: width > 0 ? width + 1.0 : double.infinity);
       tp.paint(canvas, Offset(x, y));
     }
   }
