@@ -199,12 +199,15 @@ final class LauncherModel: ObservableObject {
 
 struct LauncherView: View {
   @StateObject private var model = LauncherModel()
+  @State private var showFlutterPoc = false
 
   var body: some View {
     NavigationStack {
       ScrollView {
         VStack(alignment: .leading, spacing: 18) {
           header
+
+          flutterPocCard
 
           if let loadError = model.loadError {
             errorCard(loadError)
@@ -238,8 +241,15 @@ struct LauncherView: View {
         model.close(presentation.program)
       }
     }
+    .fullScreenCover(isPresented: $showFlutterPoc) {
+      SkylineFlutterPocView()
+        .ignoresSafeArea()
+    }
     .task {
       model.load()
+      if ProcessInfo.processInfo.arguments.contains("-TINY_FLUTTER_POC") {
+        showFlutterPoc = true
+      }
       if model.smoke {
         model.runRenderSurfaceSmoke()
         if ProcessInfo.processInfo.arguments.contains("-TINY_HOSTCORE_SMOKE") {
@@ -273,6 +283,48 @@ struct LauncherView: View {
       }
     }
     .padding(.vertical, 6)
+  }
+
+  private var flutterPocCard: some View {
+    Button {
+      showFlutterPoc = true
+    } label: {
+      HStack(spacing: 14) {
+        ZStack {
+          RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .fill(Color(red: 0.10, green: 0.68, blue: 0.10))
+          Image(systemName: "square.stack.3d.up.fill")
+            .font(.system(size: 20, weight: .semibold))
+            .foregroundColor(.white)
+        }
+        .frame(width: 52, height: 52)
+
+        VStack(alignment: .leading, spacing: 3) {
+          Text("Skyline × Flutter PoC")
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundColor(.primary)
+          Text("Flutter Engine · Impeller / Sliver 滚动")
+            .font(.system(size: 13))
+            .foregroundColor(.secondary)
+          Text("Dart UI + Flutter Sliver + Skia/Impeller")
+            .font(.system(size: 11, weight: .medium))
+            .foregroundColor(.green)
+        }
+
+        Spacer(minLength: 8)
+
+        Image(systemName: "chevron.right")
+          .font(.system(size: 13, weight: .semibold))
+          .foregroundColor(Color.secondary.opacity(0.5))
+      }
+      .padding(16)
+      .background(
+        RoundedRectangle(cornerRadius: 18, style: .continuous)
+          .fill(Color(uiColor: .secondarySystemGroupedBackground))
+          .shadow(color: .black.opacity(0.04), radius: 10, y: 4)
+      )
+    }
+    .buttonStyle(.plain)
   }
 
   private func appCard(_ app: AppInfo, index: Int) -> some View {

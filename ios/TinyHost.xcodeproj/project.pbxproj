@@ -13,6 +13,11 @@
 		A1000000000000000000002B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000002A /* Assets.xcassets */; };
 		A10000000000000000000044 /* AppRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000043 /* AppRegistry.swift */; };
 		A10000000000000000000045 /* TinyKit in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000047 /* TinyKit */; };
+		A10000000000000000000052 /* Flutter.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = A10000000000000000000050 /* Flutter.xcframework */; };
+		A10000000000000000000053 /* App.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = A10000000000000000000051 /* App.xcframework */; };
+		A10000000000000000000054 /* Flutter.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = A10000000000000000000050 /* Flutter.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		A10000000000000000000055 /* App.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = A10000000000000000000051 /* App.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		A10000000000000000000056 /* SkylineFlutterPoc.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000057 /* SkylineFlutterPoc.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -22,7 +27,25 @@
 		A10000000000000000000019 /* Generated */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Generated; sourceTree = "<group>"; };
 		A1000000000000000000002A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A10000000000000000000043 /* AppRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRegistry.swift; sourceTree = "<group>"; };
+		A10000000000000000000050 /* Flutter.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = Flutter.xcframework; path = "Vendor/Flutter/Debug/Flutter.xcframework"; sourceTree = "<group>"; };
+		A10000000000000000000051 /* App.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = App.xcframework; path = "Vendor/Flutter/Debug/App.xcframework"; sourceTree = "<group>"; };
+		A10000000000000000000057 /* SkylineFlutterPoc.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkylineFlutterPoc.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A10000000000000000000058 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				A10000000000000000000054 /* Flutter.xcframework in Embed Frameworks */,
+				A10000000000000000000055 /* App.xcframework in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		A1000000000000000000000E /* Frameworks */ = {
@@ -30,6 +53,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000045 /* TinyKit in Frameworks */,
+				A10000000000000000000052 /* Flutter.xcframework in Frameworks */,
+				A10000000000000000000053 /* App.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -41,6 +66,8 @@
 			children = (
 				A10000000000000000000004 /* TinyHost */,
 				A10000000000000000000019 /* Generated */,
+				A10000000000000000000050 /* Flutter.xcframework */,
+				A10000000000000000000051 /* App.xcframework */,
 				A10000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -59,6 +86,7 @@
 				A10000000000000000000010 /* TinyHostApp.swift */,
 				A10000000000000000000011 /* LauncherView.swift */,
 				A10000000000000000000043 /* AppRegistry.swift */,
+				A10000000000000000000057 /* SkylineFlutterPoc.swift */,
 				A1000000000000000000002A /* Assets.xcassets */,
 			);
 			path = TinyHost;
@@ -74,6 +102,7 @@
 				A1000000000000000000000D /* Sources */,
 				A1000000000000000000000E /* Frameworks */,
 				A1000000000000000000000F /* Resources */,
+				A10000000000000000000058 /* Embed Frameworks */,
 			);
 			buildRules = (
 			);
@@ -144,6 +173,7 @@
 				A10000000000000000000020 /* TinyHostApp.swift in Sources */,
 				A10000000000000000000021 /* LauncherView.swift in Sources */,
 				A10000000000000000000044 /* AppRegistry.swift in Sources */,
+				A10000000000000000000056 /* SkylineFlutterPoc.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

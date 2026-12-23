@@ -277,6 +277,18 @@ async function buildApp(appDef) {
   }
 }
 
+async function ensureFlutterFrameworks() {
+  const markerPath = path.join(iosDir, 'Vendor/Flutter/Debug/Flutter.xcframework')
+  const mainDart = path.join(iosDir, 'skyline_flutter/lib/main.dart')
+  const pubspec = path.join(iosDir, 'skyline_flutter/pubspec.yaml')
+  const stale = !fs.existsSync(markerPath) || [mainDart, pubspec].some((file) => (
+    fs.existsSync(file) && fs.statSync(file).mtimeMs > fs.statSync(markerPath).mtimeMs
+  ))
+  if (!stale) return
+  console.log('Building Flutter xcframeworks for the Skyline × Flutter PoC...')
+  run('node', [path.join(iosDir, 'scripts/build-flutter-framework.mjs')])
+}
+
 console.log('Assembling iOS host artifacts...')
 if (!skipPackages) {
   await buildPackages()
@@ -284,6 +296,8 @@ if (!skipPackages) {
 } else {
   console.log('  reusing package dist outputs')
 }
+
+await ensureFlutterFrameworks()
 
 await fsp.rm(generatedDir, { recursive: true, force: true })
 await fsp.mkdir(appsDir, { recursive: true })
