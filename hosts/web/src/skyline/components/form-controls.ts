@@ -128,11 +128,6 @@ export function registerSkylineFormControlComponents(
             'view',
             {
               class: 'sky-btn-inner',
-              attrs: {
-                'hover-class': disabled ? 'none' : String(d.hoverClass || 'button-hover'),
-                'hover-start-time': String(d.hoverStartTime ?? 20),
-                'hover-stay-time': String(d.hoverStayTime ?? 70),
-              },
               on: { tap: '_onTap' },
             },
             (c) => {
@@ -214,6 +209,13 @@ export function registerSkylineFormControlComponents(
         }
         toggleButtonClass(this, el._buttonType, true)
         toggleButtonClass(this, el._buttonSize, true)
+        // WeChat's button hover behavior lives on the <button> host (hover-class is
+        // button-hover by default); the .button-hover.wx-button-* CSS needs both
+        // classes on the same node. Put the hover attrs on the host, not the wrapper.
+        const anyThis = this as unknown as { setAttribute?: (name: string, value: unknown) => void }
+        anyThis.setAttribute?.('hover-class', String(data.hoverClass ?? 'button-hover'))
+        anyThis.setAttribute?.('hover-start-time', String(data.hoverStartTime ?? 20))
+        anyThis.setAttribute?.('hover-stay-time', String(data.hoverStayTime ?? 70))
       })
       .methods({
         _onTap(this: glassEasel.GeneralComponent) {
