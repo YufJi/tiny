@@ -319,5 +319,5 @@ iframe 没有 sandbox，消息没有 origin 校验，跨线程输入只做 JSON 
 ::::
 
 :::callout{title="构建产物不入库"}
-`tests/host/generated/`、`hosts/web-components/src/generated/` 和 `apps/devtool/static/` 都是构建产物。仓库只保留源码、manifest 约定和测试小程序，验收时会自己生成它们。
+`tests/host/generated/`、`components/web/src/generated/` 和 `apps/devtool/static/` 都是构建产物。仓库只保留源码、manifest 约定和测试小程序，验收时会自己生成它们。
 :::

@@ -238,7 +238,7 @@ export class GlassDefinitionRegistry {
       is: `${TINY_ENGINE_NAMING.behaviorPrefix}form-field-group`,
     })
     // Marker only: label activation is dispatched render-side (`labelTap` ->
-    // `handleLabelTap` in `hosts/web-components/src/behaviors/labelTarget.ts`).
+    // `handleLabelTap` in `components/web/src/behaviors/labelTarget.ts`).
     this.labelTargetBehavior = host.componentSpace.defineBehavior({
       is: `${TINY_ENGINE_NAMING.behaviorPrefix}label-target`,
     })

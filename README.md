@@ -87,7 +87,7 @@ Canvas 和系统 API。
 | `tools/cli` | 编译器：小程序源码 → glass-easel 产物与 manifest |
 | `apps/devtool` | 浏览器调试器 |
 | `hosts/web` | 通用 Web 宿主：iframe、MessageChannel、DOM 渲染树、Canvas、资源与生命周期桥 |
-| `hosts/web-components` | 内置组件的 Web/DOM 实现（view/text/input/swiper/canvas 等）与默认样式 |
+| `components/web` | 内置组件的 Web/DOM 实现（view/text/input/swiper/canvas 等）与默认样式 |
 | `sdks/web` | `@tiny/web-sdk`：Web 嵌入 SDK，封装线程装配、默认宿主 API、产物加载与能力查询 |
 | `ios/TinyKit` | iOS 嵌入 SDK（Swift Package）：JSCore service、每页 WKWebView render、默认原生 chrome 与 `TinyProgram` |
 | `ios/TinyHost` | TinyKit 的示例 App：Launcher、fixture 注册表和原生 smoke |
@@ -272,7 +272,7 @@ pnpm --filter @tiny/host-web test
 以下目录是构建产物，不提交：
 
 - `tests/host/generated/`
-- `hosts/web-components/src/generated/`
+- `components/web/src/generated/`
 - `apps/devtool/static/`
 - `ios/Generated/`
 - `ios/TinyKit/Sources/TinyKit/HostCoreGenerated/`
@@ -291,7 +291,7 @@ pnpm --filter @tiny/host-web test
 
 本项目基于微信小程序团队开源的 [glass-easel](https://github.com/wechat-miniprogram/glass-easel) 构建：
 service 线程的逻辑树承载组件注册、模板求值、behavior、observers、relations 和生命周期；
-render 线程的宿主渲染树复用 glass-easel 的组件树能力：`hosts/web` 提供 DOM 渲染树和线程入口，`hosts/web-components` 提供其中的内置组件实现。
+render 线程的宿主渲染树复用 glass-easel 的组件树能力：`hosts/web` 提供 DOM 渲染树和线程入口，`components/web` 提供其中的内置组件实现。
 
 ## License
 

@@ -50,7 +50,7 @@ frontmatter: routes, navigation, titles, sitemap and `llms.txt` all derive from
 it. Nothing in `src/` lists pages by hand.
 
 Content is written from the source of truth in `packages/*`, `hosts/web`,
-`hosts/web-components`, `tools/cli`, `tests/host`, and `apps/devtool`. When
+`components/web`, `tools/cli`, `tests/host`, and `apps/devtool`. When
 behavior changes, update the relevant page rather than adding a generic
 marketing section.
 

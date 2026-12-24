@@ -6,7 +6,7 @@
 >
 > 2.33.0 口径：39 个 WebView 目标标签已全部接入，行为/组件缺口以 [builtin-inventory-2.33.0.md](./builtin-inventory-2.33.0.md) 为准；本文保留 2.7.0 的逐组件结构审计，未逐项重做 2.33.0 差异。
 >
-> 对照实现：[hosts/web-components/src/components](../../hosts/web-components/src/components)
+> 对照实现：[components/web/src/components](../../components/web/src/components)
 >
 > 范围：当前已接入的 39 个内置标签；剩余 0 个标签不在本文逐项展开，缺口清单和占位目录见 [builtin-inventory-2.33.0.md](./builtin-inventory-2.33.0.md)。
 >
@@ -200,7 +200,7 @@
 - **导航**：`navigator` 为真实 `tiny-navigator` 宿主，复用 hover 行为（`hover-class`/`hover-start-time`/`hover-stay-time`），点击经 `tree.hostAction` 交给宿主的 5 个路由 API；`target="miniProgram"` 与非法 `open-type`/空 `url` 发结构化诊断。
 - **P2 补强**：button longtap/canceltap、canvas 容器层、swiper wrapper/slides/frame、progress bar/inner-bar。
 
-对应实现集中在 [hosts/web-components/src/components](../../hosts/web-components/src/components)，单测在 [hosts/web/tests/builtin-components.test.ts](../../hosts/web/tests/builtin-components.test.ts)。
+对应实现集中在 [components/web/src/components](../../components/web/src/components)，单测在 [hosts/web/tests/builtin-components.test.ts](../../hosts/web/tests/builtin-components.test.ts)。
 
 ## 4. 剩余问题详细
 
@@ -226,7 +226,7 @@ wrapper 和 placeholder 层已补，原生 placeholder 仍保留用于查询/无
 
 `focus`/`autoFocus`/`cursor`/`selectionStart`/`selectionEnd` 已映射到原生 input。
 
-键盘输入本身已在 [input/template.wxml](../../hosts/web-components/src/components/input/template.wxml) 修复，不再使用 `catchkeydown`。
+键盘输入本身已在 [input/template.wxml](../../components/web/src/components/input/template.wxml) 修复，不再使用 `catchkeydown`。
 
 ### 4.2 textarea 的剩余属性
 

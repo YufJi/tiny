@@ -184,7 +184,7 @@ iOS 宿主补 WebGL、原生 API 和真机自动化；再评估 native `TreeRend
 :::
 
 :::card{title="宿主适配器在核心之外"}
-iframe、DOM canvas、DOM 渲染树和 WebView 线程入口放在 `hosts/web`，内置组件放在 `hosts/web-components`，默认 Web 宿主 API 由 `sdks/web` 提供；调试器的会话与界面属于 `apps/devtool`，只覆盖导航/页面类 API。核心包不能反向依赖 hosts。
+iframe、DOM canvas、DOM 渲染树和 WebView 线程入口放在 `hosts/web`，内置组件放在 `components/web`，默认 Web 宿主 API 由 `sdks/web` 提供；调试器的会话与界面属于 `apps/devtool`，只覆盖导航/页面类 API。核心包不能反向依赖 hosts。
 :::
 
 :::card{title="所有宿主共用一个 manifest"}

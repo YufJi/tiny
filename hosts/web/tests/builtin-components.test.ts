@@ -9,10 +9,10 @@ import {
   EVENT_RETURN_TOKEN_FIELD,
   createBuiltinComponents,
 } from '@tiny/host-web-components'
-import precompiledTemplates from '../../web-components/src/generated/templates'
+import precompiledTemplates from '../../components/web/src/generated/templates'
 import { applyHostProps } from '../src/render/tree'
-import { getPublicBuiltinBehaviors } from '../../web-components/src/behaviors'
-import { transformTextContent } from '../../web-components/src/components/text/content'
+import { getPublicBuiltinBehaviors } from '../../components/web/src/behaviors'
+import { transformTextContent } from '../../components/web/src/components/text/content'
 
 function compilePage(source: string): glassEasel.template.ComponentTemplate {
   const group = TmplGroup.newDev({ directivePrefix: 'wx', templateExtension: '.wxml', templateScriptExtension: '.wxs' })

@@ -117,7 +117,7 @@ const requiredBuilds = [
   'packages/api/dist/index.js',
   'packages/bridge/dist/index.js',
   'hosts/web/dist/index.js',
-  'hosts/web-components/dist/index.js',
+  'components/web/dist/index.js',
   'tools/cli/dist/index.js',
 ]
 

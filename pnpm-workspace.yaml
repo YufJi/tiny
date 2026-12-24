@@ -3,6 +3,7 @@ packages:
   - 'apps/*'
   - 'tools/*'
   - 'hosts/*'
+  - 'components/*'
   - 'sdks/*'
   - 'examples/*'
   - 'website'

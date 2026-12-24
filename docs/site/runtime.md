@@ -430,7 +430,7 @@ service 发送增量 `nodeOps`（文本、属性、样式、class、`setClassAli
 :::card{tag="AOT" title="模板和样式"}
 `build-templates.mjs` 把 39 个 `template.wxml` 编成一个模板 group；`build-styles.mjs` 合成基础样式加 39 份组件样式。
 
-生成物在 `hosts/web-components/src/generated`，不提交到仓库。
+生成物在 `components/web/src/generated`，不提交到仓库。
 :::
 
 :::card{tag="host-owned" title="Web 内置组件"}

@@ -206,7 +206,7 @@ the render tree and mapped back to the service node id.
 ### 4. Multi-host
 
 The protocol contains no DOM types. The web host implements the render tree
-with glass-easel and `hosts/web-components`; a native host implements the same
+with glass-easel and `components/web`; a native host implements the same
 render-tree contract with native views. Built-in implementations are always
 host-owned.
 

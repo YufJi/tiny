@@ -24,7 +24,7 @@ const PACKAGE_DIRS = [
   'packages/template-compiler',
   'packages/api',
   'packages/runtime',
-  'hosts/web-components',
+  'components/web',
   'hosts/web',
   'sdks/web',
   'tools/cli',

@@ -72,7 +72,7 @@ export default defineConfig({
       '@tiny/runtime/glass-easel': path.resolve(runtimeRoot, 'src/glass-easel.ts'),
       '@tiny/host-web': path.resolve(__dirname, '../../hosts/web/src/index.ts'),
       '@tiny/host-core-wasm': path.resolve(__dirname, '../../native/host-core-wasm/pkg/tiny_host_core_wasm.js'),
-      '@tiny/host-web-components': path.resolve(__dirname, '../../hosts/web-components/src/index.ts'),
+      '@tiny/host-web-components': path.resolve(__dirname, '../../components/web/src/index.ts'),
       '@tiny/runtime': path.resolve(runtimeRoot, 'src/index.ts'),
       '@tiny/api': path.resolve(__dirname, '../../packages/api/src/index.ts'),
       '@tiny/web-sdk': path.resolve(__dirname, '../../sdks/web/dist/index.js'),

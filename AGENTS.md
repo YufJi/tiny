@@ -30,6 +30,7 @@ must not depend on tools, apps, hosts, or tests.
 | Layer | Path | Scope |
 | --- | --- | --- |
 | Core | `packages/*` | Libraries consumed by runtime/tools/apps |
+| Components | `components/*` | Built-in component implementations split by renderer: shared behaviors, WebView (DOM) and Skyline (client) |
 | Tools | `tools/*` | Compiler/build tooling |
 | Apps | `apps/*` | Runnable applications (debugger) |
 | iOS | `ios` | Native TinyKit Swift Package, TinyHost sample app, Xcode project, build/sim scripts |
@@ -50,7 +51,14 @@ must not depend on tools, apps, hosts, or tests.
 | `packages/runtime` | Host-independent runtime core |
 | `packages/api` | `@tiny/api`: the WeChat-compatible `wx.*` table and host-facing contracts (`ApiContext`, `HostApiHandlers`, `SystemInfo`, `StorageValues`), composed by hosts |
 | `packages/bridge` | Protocol, transport, batching, diagnostics |
-| `packages/component-behaviors` | `@tiny/component-behaviors`: platform-neutral glass-easel behaviors shared by WebView and Skyline built-in components (base/aria, hover, disabled, label target/aria, group/item, touch tracking, size normalization, class prefix; public `wx://` behavior registry). |
+
+### Components
+
+| Path | Scope |
+| --- | --- |
+| `components/behaviors` | `@tiny/component-behaviors`: glass-easel behaviors shared by WebView and Skyline built-in components (base/aria, hover, disabled, label target/aria, group/item, touch tracking, size normalization, class prefix; public `wx://` behavior registry). |
+| `components/web` | `@tiny/host-web-components`: WebView/DOM implementations of the built-in tags and their default styles. |
+| `components/skyline` | `@tiny/skyline-components`: Skyline built-in component definitions for client hosts (glass-easel templates, state classes, default UA styles). Injected into the client service thread via `bootServiceThread({ builtinComponents })` (iOS: `hosts/ios/src/service/start.ts`); rendering stays in Rust `skyline-core` + Flutter. |
 
 ### Tools and apps
 
@@ -77,9 +85,7 @@ must not depend on tools, apps, hosts, or tests.
 | Path | Scope |
 | --- | --- |
 | `hosts/web` | `@tiny/host-web`: iframes, message ports, DOM canvas, DOM render tree, WebView entries |
-| `hosts/web-components` | `@tiny/host-web-components`: web/DOM implementations of the built-in tags and their default styles |
 | `hosts/ios` | `@tiny/host-ios`: native adapter; `src/service` builds the JSCore engine, `src/web` builds the WKWebView transport/canvas entry on top of `@tiny/host-web` |
-| `hosts/skyline-components` | `@tiny/skyline-components`: Skyline built-in component definitions for client hosts (glass-easel templates, state classes, default UA styles). Injected into the client service thread via `bootServiceThread({ builtinComponents })` (iOS: `hosts/ios/src/service/start.ts`); rendering stays in Rust `skyline-core` + Flutter. The browser/Web host has no Skyline renderer (WebView only). |
 
 
 ### SDK packages
@@ -186,7 +192,7 @@ Reuse a running host with
 
 - **不保留 fallback**：技术方案调整、重构、替换旧实现时，除非用户明确要求保留，否则直接删掉旧路径，不要保留 legacy / 回退开关 / 兼容分支。不要为了“以防万一”或对比而留第二套实现（no fallback by default: when changing an approach, remove the old implementation instead of keeping a legacy path or switch unless the user explicitly asks to keep a fallback）。
 - Root-level automation belongs under `scripts/gate/`（门禁）、`scripts/tests/{smoke,parity}/`（定向测试与对拍）、`scripts/checks/`（检查）、`scripts/build/`、`scripts/dev/`、`scripts/release/` 或 `scripts/lib/`（共享 helper）；不要在 `scripts/` 根目录新增脚本。
-- `hosts/web-components/src/generated/`, `tests/host/generated/`,
+- `components/web/src/generated/`, `tests/host/generated/`,
   `apps/devtool/static/`, `ios/Generated/`, and `hosts/ios/dist/` are build output
   and gitignored.
 - `ios/TinyKit/Sources/TinyKit/HostCoreGenerated/`,

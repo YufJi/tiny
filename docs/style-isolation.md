@@ -120,14 +120,14 @@ service 把当前页的 `styles`（已按 role 过滤）和可选的 `fallbackAp
 
 ### 4.1 构建期拆成两份
 
-内置样式按微信 WebView 2.33.0 的 `WAWebview.css` / `WAWebview.js` 重构，`wx-*` 选择器按引擎命名规则机械替换为 `tiny-*`。公共基线（文档 `html`/`body`/`:root`、`* { margin: 0 }`、weui `@font-face`）已迁移到 [hosts/web-components/src/styles/index.css](../hosts/web-components/src/styles/index.css)；组件级样式在各 `src/components/<tag>/index.css`，按组件逐个替换。
+内置样式按微信 WebView 2.33.0 的 `WAWebview.css` / `WAWebview.js` 重构，`wx-*` 选择器按引擎命名规则机械替换为 `tiny-*`。公共基线（文档 `html`/`body`/`:root`、`* { margin: 0 }`、weui `@font-face`）已迁移到 [components/web/src/styles/index.css](../components/web/src/styles/index.css)；组件级样式在各 `src/components/<tag>/index.css`，按组件逐个替换。
 
-[hosts/web-components/scripts/build-styles.mjs:28](../hosts/web-components/scripts/build-styles.mjs#L28) 按选择器是否以 `tiny-<tag>` 开头分流（这个前缀判据本身有已知缺陷，见 [known-issues/builtin-style-selectors.md](known-issues/builtin-style-selectors.md)）：
+[components/web/scripts/build-styles.mjs:28](../components/web/scripts/build-styles.mjs#L28) 按选择器是否以 `tiny-<tag>` 开头分流（这个前缀判据本身有已知缺陷，见 [known-issues/builtin-style-selectors.md](known-issues/builtin-style-selectors.md)）：
 
-- **公开宿主样式** → 全局 `BUILTIN_HOST_STYLES`：`tiny-*` 的默认外观、`tiny-*[hidden]`（[hosts/web-components/src/styles/index.css:1](../hosts/web-components/src/styles/index.css#L1)）、weui `@font-face`。app/page/component 规则可以正常定制宿主。
-- **私有内部样式** → 每个组件一份 `tiny-builtin-<tag>.css`，用 `classPrefix = tiny-builtin-<tag>`、`tagClassPrefix = tiny-builtin-<tag>--tiny-builtin-tag-`、`scopeMarkerClass = tiny-builtin-scope` 编译（[hosts/web-components/scripts/shared.mjs:1](../hosts/web-components/scripts/shared.mjs#L1)）。
+- **公开宿主样式** → 全局 `BUILTIN_HOST_STYLES`：`tiny-*` 的默认外观、`tiny-*[hidden]`（[components/web/src/styles/index.css:1](../components/web/src/styles/index.css#L1)）、weui `@font-face`。app/page/component 规则可以正常定制宿主。
+- **私有内部样式** → 每个组件一份 `tiny-builtin-<tag>.css`，用 `classPrefix = tiny-builtin-<tag>`、`tagClassPrefix = tiny-builtin-<tag>--tiny-builtin-tag-`、`scopeMarkerClass = tiny-builtin-scope` 编译（[components/web/scripts/shared.mjs:1](../components/web/scripts/shared.mjs#L1)）。
 
-生成物形态（[hosts/web-components/src/generated/styles.ts](../hosts/web-components/src/generated/styles.ts)，构建产物）：
+生成物形态（[components/web/src/generated/styles.ts](../components/web/src/generated/styles.ts)，构建产物）：
 
 ```css
 /* 宿主：全局、公开 */
@@ -140,7 +140,7 @@ tiny-button { … }
 
 ### 4.2 scope 注册与宿主边界
 
-每个内置组件注册自己的 scope，并作为 `styleScope` 挂在定义上（[hosts/web-components/src/index.ts:82](../hosts/web-components/src/index.ts#L82)）：
+每个内置组件注册自己的 scope，并作为 `styleScope` 挂在定义上（[components/web/src/index.ts:82](../components/web/src/index.ts#L82)）：
 
 ```ts
 hostOptions: () => ({
@@ -158,7 +158,7 @@ hostOptions: () => ({
 
 ### 4.3 内部模板 marker
 
-内置模板构建时给每个元素注入 `tiny-builtin-tag-<hostTag> tiny-builtin-scope`（[hosts/web-components/scripts/build-templates.mjs:25](../hosts/web-components/scripts/build-templates.mjs#L25)），再由 glass-easel 加 scope 前缀。因此内部 tag 选择器形如：
+内置模板构建时给每个元素注入 `tiny-builtin-tag-<hostTag> tiny-builtin-scope`（[components/web/scripts/build-templates.mjs:25](../components/web/scripts/build-templates.mjs#L25)），再由 glass-easel 加 scope 前缀。因此内部 tag 选择器形如：
 
 ```css
 tiny-text:where(.tiny-builtin-text--tiny-builtin-tag-tiny-text) > span:where(.tiny-builtin-text--tiny-builtin-tag-span)
@@ -175,7 +175,7 @@ style.textContent = [BUILTIN_BASE_STYLES, BUILTIN_HOST_STYLES,
   ...BUILTIN_COMPONENT_STYLES.map(s => s.content)].join('\n')
 ```
 
-内置样式由 `@tiny/host-web-components` 的 `BUILTIN_*_STYLES` 导出（[hosts/web-components/src/index.ts:60](../hosts/web-components/src/index.ts#L60)），浏览器宿主在 `createGlassRenderEntry().prepare()` 中一次性安装（[hosts/web/src/render/entry.ts:69](../hosts/web/src/render/entry.ts#L69)）；service 侧的 `role: 'builtin'` 会被显式过滤，不随页面下发。
+内置样式由 `@tiny/host-web-components` 的 `BUILTIN_*_STYLES` 导出（[components/web/src/index.ts:60](../components/web/src/index.ts#L60)），浏览器宿主在 `createGlassRenderEntry().prepare()` 中一次性安装（[hosts/web/src/render/entry.ts:69](../hosts/web/src/render/entry.ts#L69)）；service 侧的 `role: 'builtin'` 会被显式过滤，不随页面下发。
 
 ### 4.5 受控穿透
 
@@ -218,8 +218,8 @@ style.textContent = [BUILTIN_BASE_STYLES, BUILTIN_HOST_STYLES,
 | 模板 marker 注入 | [tools/cli/src/compiler/template-source.ts](../tools/cli/src/compiler/template-source.ts) |
 | scope / role / 下发 | [service/logic-tree/glass/styles.ts](../packages/runtime/src/service/logic-tree/glass/styles.ts) |
 | 逻辑树视图描述与 role | [service/logic-tree/backend.ts](../packages/runtime/src/service/logic-tree/backend.ts) |
-| 内置样式拆分 | [hosts/web-components/scripts/build-styles.mjs](../hosts/web-components/scripts/build-styles.mjs) |
-| 内置组件 scope 注册 | [hosts/web-components/src/index.ts](../hosts/web-components/src/index.ts) |
+| 内置样式拆分 | [components/web/scripts/build-styles.mjs](../components/web/scripts/build-styles.mjs) |
+| 内置组件 scope 注册 | [components/web/src/index.ts](../components/web/src/index.ts) |
 | 内置样式安装 | [hosts/web/src/render/entry.ts](../hosts/web/src/render/entry.ts) |
 | class 写入与样式注入 | [hosts/web/src/render/tree.ts](../hosts/web/src/render/tree.ts) |
 | 浏览器验收 | [scripts/gate/glass-easel-browser.mjs](../scripts/gate/glass-easel-browser.mjs) |

@@ -3,7 +3,7 @@
 Platform-neutral glass-easel **behavior** layer shared by Tiny's built-in component implementations. It is the JS half of the WeChat-style split:
 
 - WeChat's `WAWebview.js` (WebView renderer) and `WARenderContext.js` (Skyline renderer) each define their own built-in templates/styles, but both compose the same *behavior* semantics (base/aria, hover, disabled, label target, group/item, touch tracking, size normalization, class prefix).
-- Tiny mirrors that: `hosts/web-components` owns WebView DOM templates/styles and DOM-only behaviors (`native*`, `htmlParse`, `scroller`, …); `hosts/skyline-components` owns Skyline templates/state classes/UA styles; **shared behaviors live here** and both hosts import the same factories.
+- Tiny mirrors that: `components/web` owns WebView DOM templates/styles and DOM-only behaviors (`native*`, `htmlParse`, `scroller`, …); `components/skyline` owns Skyline templates/state classes/UA styles; **shared behaviors live here** and both hosts import the same factories.
 
 ## Contents
 
@@ -25,7 +25,7 @@ const behaviors = createSharedBehaviors(componentSpace)
 componentDefinition.behavior(behaviors.base) // WebView and Skyline both use the same object factory
 ```
 
-The factory must be called once per `ComponentSpace`; both hosts cache their instances (`createBuiltinBehaviors` in `hosts/web-components`, `getSkylineSharedBehaviors` in `hosts/skyline-components`).
+The factory must be called once per `ComponentSpace`; both hosts cache their instances (`createBuiltinBehaviors` in `components/web`, `getSkylineSharedBehaviors` in `components/skyline`).
 
 Renderer-specific behavior stays in the host:
 - WebView: `autofill`, `dataComponent`, `htmlParse`, `keyboardAccessoryHost`, `native`, `nativeCover`, `nativeHover`, `positioning*`, `quillCore`, `reload`, `scroller`.

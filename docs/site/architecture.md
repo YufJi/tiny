@@ -70,7 +70,7 @@ canvas 和 `resolveAssetUrl` 只进入 `@tiny/api` 的 context；同步调用由
 | manifest | 定义产物类型、schemaVersion 和解析后的命名配置 | 具体实现 | `packages/manifest` |
 | runtime | App/Page/Component 语义、页面栈、setData、observer、relations、权威 glass-easel 逻辑树、节点操作流（`nodeOps`）、tree 协议和 canvas 协议 | 真实 DOM、宿主内置组件实现、宿主 API、界面 | `packages/runtime` |
 | bridge | 消息信封和帧、transport、调用与回复、批处理、超时和 JSON 校验 | wx API 语义、渲染指令、页面状态 | `packages/bridge` |
-| host | 线程和 transport、启动流程、宿主 API、渲染树、内置组件、canvas、资源 URL、诊断收集 | 页面栈、业务 data、observer、relations 和事件回调 | `hosts/web` · `hosts/web-components` · `apps/devtool` · `tests/host` · `ios/TinyKit` |
+| host | 线程和 transport、启动流程、宿主 API、渲染树、内置组件、canvas、资源 URL、诊断收集 | 页面栈、业务 data、observer、relations 和事件回调 | `hosts/web` · `components/web` · `apps/devtool` · `tests/host` · `ios/TinyKit` |
 
 :::callout{title="页面状态只在 service"}
 页面栈、页面 data、用户 WXML 求值、组件实例、observer 和 relations 都归 service 线程管；render 线程不加载用户模板，只根据 service 发来的 `nodeOps` 维护节点镜像、内置组件、样式、DOM 和独立的 WXS 事件 runtime。两个线程没有共享内存，所有同步都经过宿主转发的 tree 协议。
@@ -166,7 +166,7 @@ core        packages/manifest
             packages/runtime            -> manifest, bridge, wxs-runtime, glass-easel
 tools       tools/cli                  -> manifest, template-compiler, stylesheet-compiler
 hosts       hosts/web              -> runtime, bridge, api, host-web-components   (Web 宿主适配)
-            hosts/web-components       -> runtime, manifest, css-units, glass-easel
+            components/web       -> runtime, manifest, css-units, glass-easel
                                           (内置组件，注入 render)
             hosts/ios                  -> runtime, bridge, api, host-web
                                           (JSCore engine + native WKWebView render)
@@ -346,7 +346,7 @@ iOS 路径不使用 iframe 或 `host.html`；页面切换由 `HostCoreRuntime` �
 :::
 
 :::card{title="依赖只能向内"}
-核心包不能依赖 tools、apps、hosts 或 tests；共享类型放在 manifest 里，不要从 CLI 反向导入。Web 宿主能力（线程、端口、DOM 渲染树、canvas）从 `hosts/web` 进入宿主，内置组件定义从 `hosts/web-components` 进入宿主；宿主 API handler 默认由 `sdks/web` 提供，devtool 等应用可以自己注入。
+核心包不能依赖 tools、apps、hosts 或 tests；共享类型放在 manifest 里，不要从 CLI 反向导入。Web 宿主能力（线程、端口、DOM 渲染树、canvas）从 `hosts/web` 进入宿主，内置组件定义从 `components/web` 进入宿主；宿主 API handler 默认由 `sdks/web` 提供，devtool 等应用可以自己注入。
 :::
 
 :::card{title="每个线程一份 glass-easel"}

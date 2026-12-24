@@ -204,7 +204,7 @@ WXS 在编译期完成 globals / `getRegExp` / `getDate` / `.constructor` 改写
 ```
 
 :::callout{title="运行时不需要解析 WXML"}
-service 直接取 `templates.js` 里编译好的模板 group 交给 glass-easel 求值并产出节点操作流（`nodeOps`）；render 线程不再加载也不求值用户 `templates.js`，只需镜像节点并挂载宿主自带的内置组件（`hosts/web-components` 的内置模板已 AOT 打进宿主包）。
+service 直接取 `templates.js` 里编译好的模板 group 交给 glass-easel 求值并产出节点操作流（`nodeOps`）；render 线程不再加载也不求值用户 `templates.js`，只需镜像节点并挂载宿主自带的内置组件（`components/web` 的内置模板已 AOT 打进宿主包）。
 :::
 
 ## class 和 tag 两套作用域 {#styles kicker="样式编译"}
