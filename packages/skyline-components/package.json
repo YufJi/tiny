@@ -1,0 +1,34 @@
+{
+  "name": "@tiny/skyline-components",
+  "version": "0.1.0",
+  "description": "Platform-neutral Skyline built-in component definitions (glass-easel templates, state classes, UA styles) shared by client hosts",
+  "private": true,
+  "files": ["dist"],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@tiny/manifest": "workspace:*",
+    "@tiny/runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "@tiny/bridge": "workspace:*",
+    "@tiny/template-compiler": "workspace:*",
+    "@types/node": "^22.0.0",
+    "typescript": "^6.0.3",
+    "vitest": "^1.6.1"
+  }
+}

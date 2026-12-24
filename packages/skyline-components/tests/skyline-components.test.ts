@@ -4,7 +4,7 @@ import { WECHAT_RUNTIME_COMPATIBILITY, type Manifest } from '@tiny/manifest'
 import { bootServiceThread } from '@tiny/runtime'
 import { connectHostBridge, installHostBridge } from '@tiny/bridge'
 import type { TransportFrame } from '@tiny/bridge'
-import { createSkylineBuiltinComponentProvider } from '../src/skyline/components/provider'
+import { createSkylineBuiltinComponentProvider } from '../src/provider'
 
 function compileTemplates(entries: Record<string, string>) {
   const group = TmplGroup.newDev({

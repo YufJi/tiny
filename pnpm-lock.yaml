@@ -283,6 +283,9 @@ importers:
       '@tiny/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
+      '@tiny/skyline-components':
+        specifier: workspace:*
+        version: link:../../packages/skyline-components
       glass-easel:
         specifier: 1.1.0
         version: 1.1.0
@@ -455,6 +458,31 @@ importers:
     devDependencies:
       '@tiny/template-compiler':
         specifier: workspace:^
+        version: link:../template-compiler
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.1
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^1.6.1
+        version: 1.6.1(@types/node@22.20.1)
+
+  packages/skyline-components:
+    dependencies:
+      '@tiny/manifest':
+        specifier: workspace:*
+        version: link:../manifest
+      '@tiny/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+    devDependencies:
+      '@tiny/bridge':
+        specifier: workspace:*
+        version: link:../bridge
+      '@tiny/template-compiler':
+        specifier: workspace:*
         version: link:../template-compiler
       '@types/node':
         specifier: ^22.0.0

@@ -1,4 +1,3 @@
-import { manifestUsesSkyline } from '@tiny/manifest'
 import { HOST_CORE_API_KEYS, WasmBrowserHost, createPersistentStorage } from '@tiny/host-web'
 import type { RenderUrlContext } from '@tiny/host-web'
 import type { HostApiHandlers, StorageValues, SyncApiHandlers } from '@tiny/api'
@@ -22,7 +21,6 @@ import type { TinyThreadConfig } from './threads/thread-config'
 import {
   renderThreadSource,
   serviceThreadSource,
-  skylineRenderThreadSource,
 } from './generated/thread-sources'
 
 const DEFAULT_APP_ID = 'tiny-program'
@@ -418,16 +416,12 @@ export async function mountTinyProgram(options: TinyProgramOptions): Promise<Tin
   let serviceUrl: string
   let renderUrl: (context: RenderUrlContext) => string
   let renderUrlQuery = false
-  const usesSkyline = manifestUsesSkyline(manifest)
   if (options.threads) {
     const base = resolveThreadBaseUrl(options.threads.baseUrl, view.location.href)
     const fragment = `${THREAD_CONFIG_HASH_KEY}=${encodeThreadConfig(threadConfig)}`
     serviceUrl = `${base}service.html#${fragment}`
     const renderDocument = `${base}render.html#${fragment}`
-    const skylineRenderDocument = `${base}skyline-render.html#${fragment}`
-    renderUrl = (context) => (
-      context.renderer === 'skyline' ? skylineRenderDocument : renderDocument
-    )
+    renderUrl = () => renderDocument
     renderUrlQuery = true
   } else {
     serviceUrl = createThreadUrl(serviceThreadSource, configJson)
@@ -437,16 +431,8 @@ export async function mountTinyProgram(options: TinyProgramOptions): Promise<Tin
     const renderBlob = new Blob([createThreadHtml(renderThreadSource, configJson)], {
       type: 'text/html',
     })
-    const skylineRenderBlob = usesSkyline
-      ? new Blob([createThreadHtml(skylineRenderThreadSource, configJson)], {
-          type: 'text/html',
-        })
-      : undefined
-    renderUrl = (context) => {
-      const blob = context.renderer === 'skyline' && skylineRenderBlob
-        ? skylineRenderBlob
-        : renderBlob
-      const url = URL.createObjectURL(blob)
+    renderUrl = () => {
+      const url = URL.createObjectURL(renderBlob)
       threadUrls.push(url)
       return url
     }
