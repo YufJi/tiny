@@ -72,11 +72,51 @@ function triggerFormReset(formComp: glassEasel.GeneralComponent): void {
   formComp.triggerEvent('reset', {})
 }
 
+const TEMP_EXTRA_STYLE_SEGMENT = 3
+
+type ButtonElement = glassEasel.GeneralComponent & {
+  _buttonType?: string
+  _buttonSize?: string
+  toggleNodeClass?: (classNames: string, force?: boolean, index?: number) => void
+}
+
+function buttonTypeClass(type: string): string {
+  switch (type) {
+    case 'primary': return 'wx-button-type-primary'
+    case 'warn': return 'wx-button-type-warn'
+    case 'default': return 'wx-button-type-default'
+    default: return 'wx-button-type-none'
+  }
+}
+
+function toggleButtonClass(component: glassEasel.GeneralComponent, className: string, force: boolean): void {
+  const el = component as ButtonElement
+  el.toggleNodeClass?.(className, force, TEMP_EXTRA_STYLE_SEGMENT)
+}
+
+function replaceButtonClass(
+  component: glassEasel.GeneralComponent,
+  field: '_buttonType' | '_buttonSize',
+  nextClass: string,
+): void {
+  const el = component as ButtonElement
+  const prev = el[field]
+  if (prev && prev !== nextClass) toggleButtonClass(component, prev, false)
+  el[field] = nextClass
+  toggleButtonClass(component, nextClass, true)
+}
+
 export function registerSkylineFormControlComponents(
   space: glassEasel.ComponentSpace,
   register: RegisterFn,
 ): void {
   // --- button ---
+  // Ported from WeChat Skyline 3.17.5 WARenderContext E("button"): the state is
+  // expressed as wx-button-* classes (StyleSegmentIndex.TEMP_EXTRA) toggled by
+  // property observers, the template is the slot only, and the UA CSS lives in
+  // styles.ts verbatim. Tiny still wraps the slot in .sky-btn-inner because the
+  // style engine has no ::before/pseudo-element or background-image support
+  // (WeChat draws the loading spinner with button.wx-button-loading::before).
   register(
     'button',
     space
@@ -90,6 +130,8 @@ export function registerSkylineFormControlComponents(
               class: 'sky-btn-inner',
               attrs: {
                 'hover-class': disabled ? 'none' : String(d.hoverClass || 'button-hover'),
+                'hover-start-time': String(d.hoverStartTime ?? 20),
+                'hover-stay-time': String(d.hoverStayTime ?? 70),
               },
               on: { tap: '_onTap' },
             },
@@ -103,13 +145,76 @@ export function registerSkylineFormControlComponents(
         }) as never,
       )
       .options({ multipleSlots: false, writeIdToDOM: true })
-      .property('type', { type: String, value: 'default' })
-      .property('size', { type: String, value: 'default' })
-      .property('plain', { type: Boolean, value: false })
-      .property('disabled', { type: Boolean, value: false })
-      .property('loading', { type: Boolean, value: false })
+      .property('type', {
+        type: String,
+        value: '',
+        observer(this: glassEasel.GeneralComponent, nextVal: string) {
+          replaceButtonClass(this, '_buttonType', buttonTypeClass(String(nextVal ?? '')))
+        },
+      })
+      .property('size', {
+        type: String,
+        value: 'default',
+        observer(this: glassEasel.GeneralComponent, nextVal: string) {
+          replaceButtonClass(
+            this,
+            '_buttonSize',
+            String(nextVal ?? '') === 'mini' ? 'wx-button-size-mini' : 'wx-button-size-normal',
+          )
+        },
+      })
+      .property('plain', {
+        type: Boolean,
+        value: false,
+        observer(this: glassEasel.GeneralComponent, nextVal: boolean) {
+          toggleButtonClass(this, 'wx-button-plain', Boolean(nextVal))
+        },
+      })
+      .property('disabled', {
+        type: Boolean,
+        value: false,
+        observer(this: glassEasel.GeneralComponent, nextVal: boolean) {
+          toggleButtonClass(this, 'wx-button-disabled', Boolean(nextVal))
+        },
+      })
+      .property('loading', {
+        type: Boolean,
+        value: false,
+        observer(this: glassEasel.GeneralComponent, nextVal: boolean) {
+          toggleButtonClass(this, 'wx-button-loading', Boolean(nextVal))
+        },
+      })
       .property('formType', { type: String, value: '' })
+      .property('openType', { type: String, value: '' })
+      .property('appParameter', { type: String, value: '' })
+      .property('launchAppid', { type: String, value: '' })
+      .property('withCredentials', { type: Boolean, value: true })
+      .property('lang', { type: String, value: 'en' })
       .property('hoverClass', { type: String, value: 'button-hover' })
+      .property('hoverStartTime', { type: Number, value: 20 })
+      .property('hoverStayTime', { type: Number, value: 70 })
+      .property('sessionFrom', { type: String, value: 'wxapp' })
+      .property('businessId', { type: String, value: '' })
+      .property('sendMessageTitle', { type: String, value: '' })
+      .property('sendMessagePath', { type: String, value: '' })
+      .property('sendMessageImg', { type: String, value: '' })
+      .property('showMessageCard', { type: Boolean, value: false })
+      .property('categoryId', { type: Array, value: [] })
+      .property('needPhoneNumber', { type: Boolean, value: false })
+      .property('activityType', { type: Number, value: 0 })
+      .property('phoneNumberNoQuotaToast', { type: Boolean, value: true })
+      .property('needShowEntrance', { type: Boolean, value: true })
+      .property('entrancePath', { type: String, value: '' })
+      .lifetime('attached', function (this: glassEasel.GeneralComponent) {
+        const el = this as ButtonElement
+        const data = this.data as Record<string, unknown>
+        if (!el._buttonType) el._buttonType = buttonTypeClass(String(data.type ?? ''))
+        if (!el._buttonSize) {
+          el._buttonSize = String(data.size ?? '') === 'mini' ? 'wx-button-size-mini' : 'wx-button-size-normal'
+        }
+        toggleButtonClass(this, el._buttonType, true)
+        toggleButtonClass(this, el._buttonSize, true)
+      })
       .methods({
         _onTap(this: glassEasel.GeneralComponent) {
           const data = this.data as Record<string, unknown>

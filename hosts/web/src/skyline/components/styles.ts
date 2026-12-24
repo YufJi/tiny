@@ -49,26 +49,47 @@ button {
   text-align: center;
 }
 
-button[type="primary"] { background-color: #1aad19; color: #ffffff; }
-button[type="warn"] { background-color: #e64340; color: #ffffff; }
-button[size="mini"] { font-size: 13px; line-height: 2.3; padding-left: 17.42px; padding-right: 17.42px; }
-button[plain] { background-color: transparent; border: 1px solid #353535; color: #353535; }
-button[type="primary"][plain] { border-color: #1aad19; color: #1aad19; }
-button[type="warn"][plain] { border-color: #e64340; color: #e64340; }
-button[disabled] { color: rgba(255, 255, 255, 0.6); }
-button[disabled][type="default"], button[disabled][type="none"] { background-color: #f7f7f7; color: rgba(0, 0, 0, 0.3); }
-button[disabled][type="primary"] { background-color: #9ed99d; color: rgba(255, 255, 255, 0.6); }
-button[disabled][type="warn"] { background-color: #ec8b89; color: rgba(255, 255, 255, 0.6); }
-button[disabled][plain] { border-color: rgba(0, 0, 0, 0.2); color: rgba(0, 0, 0, 0.2); }
-button[loading][type="primary"] { background-color: #179b16; color: rgba(255, 255, 255, 0.6); }
-button[loading][type="default"] { background-color: #dedede; color: rgba(0, 0, 0, 0.6); }
-button[loading][type="warn"] { background-color: #ce3c39; color: rgba(255, 255, 255, 0.6); }
-button[loading][plain] { background-color: transparent; }
-button[loading][type="primary"][plain] { color: #1aad19; }
-button[loading][type="warn"][plain] { color: #e64340; }
-button[loading][type="default"][plain] { color: #353535; }
-button[loading][disabled] { background-color: #f7f7f7; color: rgba(0, 0, 0, 0.3); border-color: rgba(0, 0, 0, 0.2); }
+/* Ported verbatim from WeChat Skyline 3.17.5 WASkylineStyle.css (button section).
+   State classes wx-button-* are toggled by form-controls.ts observers, like WeChat. */
+button.wx-button-type-default { background-color: #f8f8f8; color: #000000; }
+button.wx-button-type-primary { background-color: #1aad19; color: #ffffff; }
+button.wx-button-type-warn { background-color: #e64340; color: #ffffff; }
+button.wx-button-size-mini { font-size: 13px; line-height: 2.3; padding-left: 17.42px; padding-right: 17.42px; }
 
+button.wx-button-loading.wx-button-type-default { background-color: #dedede; color: rgba(0, 0, 0, 0.6); }
+button.wx-button-loading.wx-button-type-default.wx-button-plain { background-color: transparent; color: #353535; }
+button.wx-button-loading.wx-button-type-primary { background-color: #179b16; color: rgba(255, 255, 255, 0.6); }
+button.wx-button-loading.wx-button-type-primary.wx-button-plain { background-color: transparent; color: #1aad19; }
+button.wx-button-loading.wx-button-type-warn { background-color: #ce3c39; color: rgba(255, 255, 255, 0.6); }
+button.wx-button-loading.wx-button-type-warn.wx-button-plain { background-color: transparent; color: #e64340; }
+
+button.wx-button-type-primary.wx-button-plain { background-color: transparent; border: 1px solid #1aad19; color: #1aad19; }
+button.wx-button-type-primary.wx-button-plain.wx-button-disabled { border-color: rgba(0, 0, 0, 0.2); color: rgba(0, 0, 0, 0.2); }
+button.wx-button-type-default.wx-button-plain { background-color: transparent; border: 1px solid #353535; color: #353535; }
+button.wx-button-type-default.wx-button-plain.wx-button-disabled { border-color: rgba(0, 0, 0, 0.2); color: rgba(0, 0, 0, 0.2); }
+button.wx-button-type-warn.wx-button-plain { background-color: transparent; border: 1px solid #e64340; color: #e64340; }
+button.wx-button-type-warn.wx-button-plain.wx-button-disabled { border-color: rgba(0, 0, 0, 0.2); color: rgba(0, 0, 0, 0.2); }
+
+button.wx-button-plain { background-color: transparent; border: 1px solid #353535; color: #353535; }
+button.wx-button-plain.wx-button-disabled { border-color: rgba(0, 0, 0, 0.2); color: rgba(0, 0, 0, 0.2); }
+button.wx-button-disabled { color: rgba(255, 255, 255, 0.6); }
+button.wx-button-disabled.wx-button-type-default,
+button.wx-button-disabled.wx-button-type-none { background-color: #f7f7f7; color: rgba(0, 0, 0, 0.3); }
+button.wx-button-disabled.wx-button-type-primary { background-color: #9ed99d; }
+button.wx-button-disabled.wx-button-type-warn { background-color: #ec8b89; }
+
+.button-hover { background-color: #dedede; color: rgba(0, 0, 0, 0.6); }
+.button-hover.wx-button-plain { background-color: transparent; border-color: rgba(53, 53, 53, 0.6); color: rgba(53, 53, 53, 0.6); }
+.button-hover.wx-button-type-primary { background-color: #179b16; color: rgba(255, 255, 255, 0.6); }
+.button-hover.wx-button-type-primary.wx-button-plain { background-color: transparent; border-color: rgba(26, 173, 25, 0.6); color: rgba(26, 173, 25, 0.6); }
+.button-hover.wx-button-type-default { background-color: #dedede; color: rgba(0, 0, 0, 0.6); }
+.button-hover.wx-button-type-default.wx-button-plain { background-color: transparent; border-color: rgba(53, 53, 53, 0.6); color: rgba(53, 53, 53, 0.6); }
+.button-hover.wx-button-type-warn { background-color: #ce3c39; color: rgba(255, 255, 255, 0.6); }
+.button-hover.wx-button-type-warn.wx-button-plain { background-color: transparent; border-color: rgba(230, 67, 64, 0.6); color: rgba(230, 67, 64, 0.6); }
+
+/* WeChat draws the loading spinner with button.wx-button-loading::before (18x18 SVG
+   sprite + steps(12) rotation). Tiny's Skyline style engine has no pseudo-element /
+   background-image support yet, so the template nests a real spinner view instead. */
 .sky-btn-inner {
   display: flex;
   flex-direction: column;
