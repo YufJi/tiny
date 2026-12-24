@@ -1,70 +1,33 @@
 # skyline_flutter — Tiny Skyline 的跨端 Flutter 渲染层
 
-本目录是 **平台无关** 的 Dart/Flutter 渲染层（`sdks/flutter/`），不再是 iOS 的一部分。
-iOS 只是第一个宿主：`ios/TinyKit` 的 `SkylineRenderSurface` 嵌入一个 `FlutterEngine`，以
-`skylineLiveMain` 启动这个模块。Android（以及其它 Flutter 嵌入宿主）复用同一份模块。
+本目录是 **平台无关** 的 Dart/Flutter 持久化 `RenderObject` 渲染层（[ADR-0036](../../../docs/adr/0036-skyline-render-object-and-ffi.md)）。
+iOS (`ios/TinyKit`)、Android 与桌面端 Electron Headless Flutter Embedder 复用同一份 Dart AOT 模块与同一套纯 C ABI (`native/skyline-ffi`)。
 
-## 文件
+## 模块结构
 
-- `lib/skyline_display_list_painter.dart` — 把 Rust skyline-core 的 DisplayList JSON 画进
-  Flutter Canvas/Impeller：drawRect/border/radius/gradient/boxShadow/clip/transform/opacity/
-  drawText/drawRichText/drawImage/drawInput/drawNativeSlot。
-- `lib/skyline_live.dart` — `SkylineLiveApp` / `SkylineLiveDisplayListPage`：按 Scene JSON 建页面，
-  基础 DisplayList 走 `CustomPaint`，scroll-view 走 `SkylineFlutterSliverView`
-  （vertical/horizontal `CustomScrollView` + `SliverList`，支持嵌套、gap/leading padding、scale 1.0），
-  负责鼠标/touch pointer 转发、scroll offset 回写、图片加载。
-- `lib/main.dart` — Dart entrypoint `skylineLiveMain`（宿主 FlutterEngine 用这个 entrypoint 启动）。
-  `main()` 只是 `flutter build ios-framework` 需要的默认入口别名。
-- `test/widget_test.dart` — DisplayList 绘制、Sliver 竖直/水平拖动与 pointer 转发测试。
+- `lib/core/render_op.dart` — 紧凑 little-endian 二进制 `RenderOp` v1 编解码器（`"TSRO"`，与 Rust `native/skyline-core/src/render_op.rs` 逐字节对齐）。
+- `lib/core/ffi_bindings.dart` — 零外部依赖的 `dart:ffi` 双向绑定（`TinySkylineFfi`、`SkylineDartFfiTableStruct`、`NativeCallable.isolateLocal`）。
+- `lib/core/node_registry.dart` — `u32 NodeId` O(1) 持久化节点池，增量消费 `RenderOp` 直接驱动 Flutter `RenderObject` 树。
+- `lib/rendering/render_skyline_box.dart` — 持久化 `RenderSkylineBox` 与 `RenderSkylineRootBox`：CSS 背景/渐变/边框/圆角/阴影/裁剪/z-index/`OpacityLayer`/`TransformLayer`/SVG data-URI，并在 `performLayout()` 中通过 FFI 驱动 Rust `float-pigment-forest`。
+- `lib/rendering/render_skyline_text.dart` — 统一基于 `ui.ParagraphBuilder` 的测字与绘制缓存（消除 CoreText 与 Skia 折行漂移）。
+- `lib/rendering/render_skyline_image.dart` — 13 种 WeChat `<image mode>` 裁切、异步本地/网络解码缓存与内联 SVG 矢量绘制。
+- `lib/input/skyline_input.dart` — 聚焦时在精确节点矩形上挂载 Flutter `EditableText` 接入原生键盘与 IME。
+- `lib/inspector/dom_highlighter.dart` — DevTools WXML 元素高亮浮层与尺寸标签。
+- `lib/skyline_live.dart` / `lib/main.dart` — `skylineLiveMain` 入口与 `SkylineEngineApp`。
 
-## 宿主协议
+## 宿主协议（纯 C ABI + `dart:ffi`）
 
-MethodChannel: **`tiny.skyline.live`**
+彻底取代早期 DisplayList JSON + `MethodChannel('tiny.skyline.live')`：
 
-Dart → 宿主：
+1. 宿主通过 `native/skyline-ffi` 创建窗口与页面（`tiny_skyline_window_create` / `tiny_skyline_page_create`），并注入样式（`.fpcssb` bincode 或源码）和树操作。
+2. Dart 侧启动后通过 `DynamicLibrary.process()`（移动端）或 `DynamicLibrary.open(...)`（桌面端）向 Rust 注册 `SkylineDartFfiTable`。
+3. Flutter VSync `BeginFrame` 调 `tiny_skyline_begin_frame`：Rust 同步提交增量二进制 `RenderOp` 与 `@keyframes` 动画快路径更新。
+4. Flutter `performLayout()` 调 `tiny_skyline_calculate_layout`：Rust `float-pigment-forest` 同步回调 Dart `measure_text`（`ui.ParagraphBuilder`）返回精确排版宽高。
+5. 指针、滚动、输入与图片尺寸事件经 `tiny_skyline_dispatch_event` / `tiny_skyline_page_scroll_node_to` / `tiny_skyline_page_set_image_metrics` 回传宿主。
 
-| 方法 | 参数 | 说明 |
-| --- | --- | --- |
-| `ready` | — | 首帧后调用；宿主随后推第一帧 scene |
-| `loadImage` | `src: String` | 返回图片 bytes（`Uint8List` / `FlutterStandardTypedData`）；本地或 http(s) 均可 |
-| `scrollTo` | `{id, left?, top?}` | 调用 Rust `SkylinePage.scrollNodeTo(id, scrollLeft, scrollTop)`（触发 bindscroll/scrolltoupper/lower） |
-| `pointerDown/Move/Up/Cancel` | `{x, y, id}` | 转给 Skyline 触摸/手势仲裁；`Move` 时宿主不应再执行原生 scroll（由 Flutter Scrollable 负责） |
-| `tapAt` | `{x, y}` | 验证钩子用（模拟一次 tap） |
+## 测试
 
-宿主 → Dart：
-
-| 方法 | 参数 | 说明 |
-| --- | --- | --- |
-| `updateScene` | JSON string | 每帧 scene，由 Rust `SkylinePage::flutter_sliver_scene_json()` 生成 |
-| `debugTap` / `debugDrag` | — | 验证钩子（点击最后一个子项 / GestureBinding 合成拖拽） |
-
-Scene JSON：
-
-```json
-{
-  "displayList": { "width": 375, "height": 812, "contentHeight": 812, "scrollTop": 0, "commands": [] },
-  "scrollViews": [{
-    "id": "view-s1", "x": 0, "y": 0, "width": 375, "height": 720,
-    "scrollLeft": 0, "scrollTop": 0, "scrollX": false, "scrollY": true,
-    "contentWidth": 375, "contentHeight": 1200,
-    "children": [{ "id": "view-s2", "x": 0, "y": 0, "width": 375, "height": 1200,
-                   "commands": [], "scrollViews": [] }]
-  }]
-}
+```bash
+flutter test
+flutter analyze
 ```
-
-- 顶层 `displayList` 已剔除所有 scroll-view 子树；每个 child 的 `commands` 已剔除其嵌套
-  scroll-view（嵌套的放在 child `scrollViews` 里，坐标是页面绝对坐标，Dart 在子项 Stack 内做相对定位）。
-- 宿主还要做两件 Flutter 做不到的事：
-  1. UIKit/Android 的 hit-test 把 scene 中所有 scroll-view 矩形（递归展平）让给 Flutter 视图；
-  2. 收到 `scrollTo` 后调用 Rust，并把 `pointer*` 交给 Skyline 的 touch/gesture 仲裁
-     （`fromFlutter` 的 move 不重复滚动）。
-
-## 构建
-
-- iOS：`pnpm ios:assets` → `ios/scripts/build-flutter-framework.mjs` 执行
-  `flutter build ios-framework {debug,release}`，产物进 `ios/Vendor/Flutter`，
-  `ios/scripts/sim.mjs` / `device.mjs` 选 Debug（模拟器）/ Release（真机）。
-- Android/其它宿主：按 Flutter add-to-app 引入本模块，实现上面的 MethodChannel 协议与
-  同一套 Rust scene JSON 即可，无需改 Dart。
-- 本地测试：在本目录 `flutter test`。

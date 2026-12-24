@@ -164,11 +164,13 @@ describe('Skyline built-in component provider (host glue layer)', () => {
 
     const inpId = String(ops.find((op) => op.op === 'setId' && op.value === 'inp')?.id ?? '')
     const swTrackId = String(ops.find((op) => op.op === 'addClass' && op.value === 'sky-switch-input')?.id ?? '')
-    const btnInnerId = String(ops.find((op) => op.op === 'addClass' && op.value === 'sky-btn-inner')?.id ?? '')
+    const btnHostId = String(ops.find((op) => op.op === 'setId' && op.value === 'submit-btn')?.id ?? '')
+    expect(ops.some((op) => op.op === 'addClass' && op.value === 'sky-btn-inner')).toBe(false)
+    expect(btnHostId).not.toBe('')
 
     sendEvent(inpId, 'input', { value: 'Skyline Form' })
     sendEvent(swTrackId, 'tap')
-    sendEvent(btnInnerId, 'tap')
+    sendEvent(btnHostId, 'tap')
     await new Promise((r) => setTimeout(r, 20))
 
     expect(switches).toEqual([{ value: false }])

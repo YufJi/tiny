@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::num::NonZeroUsize;
+use std::rc::Rc;
 
 use float_pigment_css::length_num::LengthNum;
 use float_pigment_css::parser::{parse_inline_style, StyleParsingDebugMode};
@@ -9,17 +10,19 @@ use float_pigment_css::property::NodeProperties;
 use float_pigment_css::query::{
     EnvValues, MediaQueryStatus, StyleNode, StyleNodeAttributeCaseSensitivity, StyleNodeClass,
 };
-use float_pigment_css::sheet::{PropertyMeta, PseudoElements, Theme};
+use float_pigment_css::sheet::{KeyFrames, PropertyMeta, PseudoElements, Theme};
 use float_pigment_css::typing::{
     Angle, AspectRatio, BackgroundImage, BackgroundImageGradientItem, BackgroundImageItem,
-    BorderRadius, BorderStyle, BoxShadow, BoxShadowItem, BoxSizing, CalcExpr, Color, Display,
-    FlexDirection, FontFamily, FontFamilyName, FontStyle, FontWeight, Gap, GradientColorItem,
-    Length, LengthExpr, LineHeight, Number, Overflow, PointerEvents, Position, ShadowItemType,
-    TextAlign, TextOverflow, Transform, TransformItem, TransformOrigin, Visibility, WhiteSpace,
-    ZIndex,
+    BorderRadius, BorderStyle, BoxShadow, BoxShadowItem, BoxSizing, CalcExpr, Color, Content,
+    Display, FlexDirection, FontFamily, FontFamilyName, FontStyle, FontWeight, Gap,
+    GradientColorItem, Length, LengthExpr, LineHeight, Number, Overflow, PointerEvents, Position,
+    ShadowItemType, TextAlign, TextOverflow, Transform, TransformItem, TransformOrigin, Visibility,
+    WhiteSpace, ZIndex,
 };
 use float_pigment_css::{StyleSheetGroup, StyleSheetResource};
 
+use crate::animation::ResolvedAnimationSpec;
+use crate::bincode_css::BincodeStyleSheetInput;
 use crate::ops::{SkylineFeatureFlags, SkylineViewport, StyleSheetInput};
 
 pub const UA_SHEET_PATH: &str = "__tiny_skyline_ua__";
@@ -51,6 +54,7 @@ pub struct NodeQueryData {
     pub style_scope: Option<NonZeroUsize>,
     pub extra_style_scope: Option<NonZeroUsize>,
     pub host_style_scope: Option<NonZeroUsize>,
+    pub pseudo_element: Option<PseudoElements>,
 }
 
 impl StyleNode for NodeQueryData {
@@ -92,7 +96,7 @@ impl StyleNode for NodeQueryData {
     }
 
     fn pseudo_element(&self) -> Option<PseudoElements> {
-        None
+        self.pseudo_element.clone()
     }
 }
 
@@ -149,7 +153,7 @@ pub struct ResolvedBoxShadow {
 }
 
 /// Resolved 2D transform operation evaluated with element box size during paint/hit-test.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ResolvedTransformOp {
     Matrix([f32; 6]),
     Translate(LengthOrPercent, LengthOrPercent),
@@ -188,6 +192,9 @@ pub struct ResolvedVisualStyle {
     pub color: [u8; 4],
     pub background_color: [u8; 4],
     pub background_gradient: Option<(f32, Vec<GradientStop>)>,
+    pub background_image_url: Option<String>,
+    pub content_text: Option<String>,
+    pub animation: Option<ResolvedAnimationSpec>,
     pub borders: PaintBorders,
     pub border_radius: [LengthOrPercent; 4],
     pub box_shadows: Vec<ResolvedBoxShadow>,
@@ -218,6 +225,9 @@ impl Default for ResolvedVisualStyle {
             color: [0, 0, 0, 255],
             background_color: [0, 0, 0, 0],
             background_gradient: None,
+            background_image_url: None,
+            content_text: None,
+            animation: None,
             borders: PaintBorders {
                 top: PaintBorderSide { width: 0.0, style: "none".into(), color: [0, 0, 0, 255] },
                 right: PaintBorderSide { width: 0.0, style: "none".into(), color: [0, 0, 0, 255] },
@@ -240,11 +250,16 @@ impl Default for ResolvedVisualStyle {
     }
 }
 
+enum StyleSheetEntry {
+    Source(StyleSheetInput),
+    Bincode(BincodeStyleSheetInput),
+}
+
 /// Manages `float-pigment-css` stylesheets and resolves styles for `ShadowTree`.
 pub struct StyleEngine {
     resource: StyleSheetResource,
     group: StyleSheetGroup,
-    sheets: Vec<StyleSheetInput>,
+    sheets: Vec<StyleSheetEntry>,
     feature_flags: SkylineFeatureFlags,
 }
 
@@ -272,7 +287,12 @@ impl StyleEngine {
     }
 
     pub fn append_style_sheet(&mut self, sheet: StyleSheetInput) {
-        self.sheets.push(sheet);
+        self.sheets.push(StyleSheetEntry::Source(sheet));
+        self.rebuild_group();
+    }
+
+    pub fn append_style_sheet_bincode(&mut self, sheet: BincodeStyleSheetInput) {
+        self.sheets.push(StyleSheetEntry::Bincode(sheet));
         self.rebuild_group();
     }
 
@@ -320,7 +340,9 @@ impl StyleEngine {
         // lookup in its Rust group API, so resolve page-level tokens up front.
         let mut css_vars: HashMap<String, String> = HashMap::new();
         for sheet in &self.sheets {
-            crate::css_vars::collect_page_custom_properties(&sheet.content, &mut css_vars);
+            if let StyleSheetEntry::Source(source_sheet) = sheet {
+                crate::css_vars::collect_page_custom_properties(&source_sheet.content, &mut css_vars);
+            }
         }
 
         // Always load Skyline UA defaults at index 0 in the global scope.
@@ -328,25 +350,39 @@ impl StyleEngine {
         group.append_from_resource(&resource, UA_SHEET_PATH, None);
 
         for (index, sheet) in self.sheets.iter().enumerate() {
-            // Make each appended sheet path unique inside the resource so two sheets
-            // with identical source path in different scopes do not collide.
-            let key = if sheet.path.is_empty() {
-                format!("__sheet_{index}__")
-            } else {
-                format!("{index}:{}", sheet.path)
-            };
-            let scope = sheet.scope_id.and_then(NonZeroUsize::new);
-            let resolved_content = crate::css_vars::substitute_css_variables(&sheet.content, &css_vars);
-            // `float-pigment-css 0.10.5` treats `:host` in a `scope = None` (global) sheet
-            // as matching every node in the tree (e.g. WeUI's `:host { width: 100% }` in
-            // `app.wxss` stretches every inner element). Keep `:host` scoped to components only.
-            if scope.is_none() && resolved_content.contains(":host") {
-                let sanitized = resolved_content.replace(":host", ".__tiny_non_matching_global_host__");
-                resource.add_source(&key, &sanitized);
-            } else {
-                resource.add_source(&key, &resolved_content);
+            match sheet {
+                StyleSheetEntry::Source(sheet) => {
+                    // Make each appended sheet path unique inside the resource so two sheets
+                    // with identical source path in different scopes do not collide.
+                    let key = if sheet.path.is_empty() {
+                        format!("__sheet_{index}__")
+                    } else {
+                        format!("{index}:{}", sheet.path)
+                    };
+                    let scope = sheet.scope_id.and_then(NonZeroUsize::new);
+                    let resolved_content = crate::css_vars::substitute_css_variables(&sheet.content, &css_vars);
+                    // `float-pigment-css 0.10.5` treats `:host` in a `scope = None` (global) sheet
+                    // as matching every node in the tree (e.g. WeUI's `:host { width: 100% }` in
+                    // `app.wxss` stretches every inner element). Keep `:host` scoped to components only.
+                    if scope.is_none() && resolved_content.contains(":host") {
+                        let sanitized = resolved_content.replace(":host", ".__tiny_non_matching_global_host__");
+                        resource.add_source(&key, &sanitized);
+                    } else {
+                        resource.add_source(&key, &resolved_content);
+                    }
+                    group.append_from_resource(&resource, &key, scope);
+                }
+                StyleSheetEntry::Bincode(sheet) => {
+                    let key = if sheet.path.is_empty() {
+                        format!("__bincode_sheet_{index}__")
+                    } else {
+                        format!("{index}:{}", sheet.path)
+                    };
+                    let scope = sheet.scope_id.and_then(NonZeroUsize::new);
+                    resource.add_bincode(&key, sheet.bincode.clone());
+                    group.append_from_resource(&resource, &key, scope);
+                }
             }
-            group.append_from_resource(&resource, &key, scope);
         }
 
         self.resource = resource;
@@ -409,6 +445,90 @@ impl StyleEngine {
         let mut props = NodeProperties::new(parent_properties);
         rules.merge_node_properties(&mut props, parent_properties, current_font_size, &extra);
         props
+    }
+
+    /// Same as `compute_node_properties`, also returning the matched style scope of
+    /// `animation-name` for scoped `@keyframes` lookup.
+    pub fn compute_node_properties_with_animation_scope(
+        &self,
+        ancestor_path: &[NodeQueryData],
+        parent_properties: Option<&NodeProperties>,
+        inline_styles: &[PropertyMeta],
+        animated_styles: &[PropertyMeta],
+        viewport: &SkylineViewport,
+    ) -> (NodeProperties, Option<NonZeroUsize>) {
+        let mq = Self::media_query_status(viewport);
+        let default_font_size = mq.base_font_size;
+        let parent_font_size = match parent_properties {
+            None => default_font_size,
+            Some(parent) => parent
+                .font_size_ref()
+                .resolve_to_f32(&mq, default_font_size, true)
+                .unwrap_or(default_font_size),
+        };
+
+        let mut extra = Vec::with_capacity(inline_styles.len() + animated_styles.len());
+        extra.extend_from_slice(inline_styles);
+        extra.extend_from_slice(animated_styles);
+
+        let rules = self.group.query_matched_rules(ancestor_path, &mq);
+        let anim_scope = rules.animation_name_style_scope();
+        let current_font_size = rules.get_current_font_size(
+            parent_font_size,
+            parent_properties,
+            &extra,
+            &mq,
+        );
+
+        let mut props = NodeProperties::new(parent_properties);
+        rules.merge_node_properties(&mut props, parent_properties, current_font_size, &extra);
+        (props, anim_scope)
+    }
+
+    /// Resolve `::before` or `::after` properties for a host element.
+    /// Returns `None` when no rule with an explicit `content` value matches.
+    pub fn compute_pseudo_element_properties(
+        &self,
+        host_ancestor_path: &[NodeQueryData],
+        pseudo: PseudoElements,
+        host_properties: &NodeProperties,
+        viewport: &SkylineViewport,
+    ) -> Option<(NodeProperties, Option<NonZeroUsize>)> {
+        let last = host_ancestor_path.last()?;
+        let mut pseudo_path = host_ancestor_path.to_vec();
+        let mut leaf = last.clone();
+        leaf.pseudo_element = Some(pseudo);
+        *pseudo_path.last_mut().unwrap() = leaf;
+
+        let mq = Self::media_query_status(viewport);
+        let rules = self.group.query_matched_rules(&pseudo_path, &mq);
+        let anim_scope = rules.animation_name_style_scope();
+        let host_font_size = host_properties
+            .font_size_ref()
+            .resolve_to_f32(&mq, mq.base_font_size, true)
+            .unwrap_or(mq.base_font_size);
+        let current_font_size =
+            rules.get_current_font_size(host_font_size, Some(host_properties), &[], &mq);
+
+        let mut props = NodeProperties::new(Some(host_properties));
+        rules.merge_node_properties(&mut props, Some(host_properties), current_font_size, &[]);
+        match props.content_ref() {
+            Content::Str(_) | Content::Url(_) => Some((props, anim_scope)),
+            Content::None | Content::Normal => None,
+        }
+    }
+
+    /// Look up a `@keyframes` definition by name and optional style scope.
+    pub fn search_keyframes(
+        &self,
+        style_scope: Option<NonZeroUsize>,
+        name: &str,
+        viewport: &SkylineViewport,
+    ) -> Option<Rc<KeyFrames>> {
+        let mq = Self::media_query_status(viewport);
+        self.group
+            .search_keyframes(style_scope, name, &mq)
+            .or_else(|| self.group.search_keyframes(None, name, &mq))
     }
 }
 
@@ -666,6 +786,21 @@ pub fn resolve_visual_style(
         }),
     };
 
+    let background_image_url = match props.background_image_ref() {
+        BackgroundImage::List(items) => items.iter().find_map(|item| match item {
+            BackgroundImageItem::Url(u) if !u.as_str().is_empty() => Some(u.as_str().to_owned()),
+            _ => None,
+        }),
+    };
+
+    let content_text = match props.content_ref() {
+        Content::Str(s) => Some(s.as_str().to_owned()),
+        Content::Url(u) => Some(u.as_str().to_owned()),
+        Content::None | Content::Normal => None,
+    };
+
+    let animation = ResolvedAnimationSpec::from_properties(props, None);
+
     let borders = PaintBorders {
         top: resolve_border_side(
             props.border_top_width_ref(),
@@ -749,47 +884,7 @@ pub fn resolve_visual_style(
         }
     }
 
-    let mut transforms = Vec::new();
-    let Transform::Series(series) = props.transform_ref();
-    for item in series.iter() {
-        match item {
-            TransformItem::None => {}
-            TransformItem::Matrix(m) => transforms.push(ResolvedTransformOp::Matrix(*m)),
-            TransformItem::Matrix3D(m) => {
-                // Project 4x4 column-major 3D matrix onto 2D affine [a, b, c, d, e, f].
-                transforms.push(ResolvedTransformOp::Matrix([
-                    m[0], m[1], m[4], m[5], m[12], m[13],
-                ]));
-            }
-            TransformItem::Translate2D(x, y) | TransformItem::Translate3D(x, y, _) => {
-                transforms.push(ResolvedTransformOp::Translate(
-                    resolve_length_or_percent(x, &mq, font_size),
-                    resolve_length_or_percent(y, &mq, font_size),
-                ));
-            }
-            TransformItem::Scale2D(sx, sy) | TransformItem::Scale3D(sx, sy, _) => {
-                transforms.push(ResolvedTransformOp::Scale(*sx, *sy));
-            }
-            TransformItem::Rotate2D(angle) => {
-                let rad = resolve_angle_deg(angle, &mq, font_size).to_radians();
-                transforms.push(ResolvedTransformOp::RotateRad(rad));
-            }
-            TransformItem::Rotate3D(_x, _y, z, angle) => {
-                if *z != 0.0 {
-                    let sign = if *z < 0.0 { -1.0 } else { 1.0 };
-                    let rad = (resolve_angle_deg(angle, &mq, font_size) * sign).to_radians();
-                    transforms.push(ResolvedTransformOp::RotateRad(rad));
-                }
-            }
-            TransformItem::Skew(ax, ay) => {
-                transforms.push(ResolvedTransformOp::SkewRad(
-                    resolve_angle_deg(ax, &mq, font_size).to_radians(),
-                    resolve_angle_deg(ay, &mq, font_size).to_radians(),
-                ));
-            }
-            TransformItem::Perspective(_) => {}
-        }
-    }
+    let transforms = resolve_transforms(props.transform_ref(), &mq, font_size);
 
     let transform_origin = match props.transform_origin_ref() {
         TransformOrigin::LengthTuple(x, y, _) => (
@@ -876,6 +971,9 @@ pub fn resolve_visual_style(
         color,
         background_color,
         background_gradient,
+        background_image_url,
+        content_text,
+        animation,
         borders,
         border_radius,
         box_shadows,
@@ -890,6 +988,55 @@ pub fn resolve_visual_style(
         ellipsis,
         nowrap,
     }
+}
+
+/// Resolve `float-pigment-css` `Transform` items into 2D `ResolvedTransformOp` steps.
+pub fn resolve_transforms(
+    transform: &Transform,
+    mq: &MediaQueryStatus<f32>,
+    font_size: f32,
+) -> Vec<ResolvedTransformOp> {
+    let mut transforms = Vec::new();
+    let Transform::Series(series) = transform;
+    for item in series.iter() {
+        match item {
+            TransformItem::None => {}
+            TransformItem::Matrix(m) => transforms.push(ResolvedTransformOp::Matrix(*m)),
+            TransformItem::Matrix3D(m) => {
+                transforms.push(ResolvedTransformOp::Matrix([
+                    m[0], m[1], m[4], m[5], m[12], m[13],
+                ]));
+            }
+            TransformItem::Translate2D(x, y) | TransformItem::Translate3D(x, y, _) => {
+                transforms.push(ResolvedTransformOp::Translate(
+                    resolve_length_or_percent(x, mq, font_size),
+                    resolve_length_or_percent(y, mq, font_size),
+                ));
+            }
+            TransformItem::Scale2D(sx, sy) | TransformItem::Scale3D(sx, sy, _) => {
+                transforms.push(ResolvedTransformOp::Scale(*sx, *sy));
+            }
+            TransformItem::Rotate2D(angle) => {
+                let rad = resolve_angle_deg(angle, mq, font_size).to_radians();
+                transforms.push(ResolvedTransformOp::RotateRad(rad));
+            }
+            TransformItem::Rotate3D(_x, _y, z, angle) => {
+                if *z != 0.0 {
+                    let sign = if *z < 0.0 { -1.0 } else { 1.0 };
+                    let rad = (resolve_angle_deg(angle, mq, font_size) * sign).to_radians();
+                    transforms.push(ResolvedTransformOp::RotateRad(rad));
+                }
+            }
+            TransformItem::Skew(ax, ay) => {
+                transforms.push(ResolvedTransformOp::SkewRad(
+                    resolve_angle_deg(ax, mq, font_size).to_radians(),
+                    resolve_angle_deg(ay, mq, font_size).to_radians(),
+                ));
+            }
+            TransformItem::Perspective(_) => {}
+        }
+    }
+    transforms
 }
 
 pub fn format_rgba(c: [u8; 4]) -> String {

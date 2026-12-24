@@ -1,0 +1,16 @@
+[package]
+name = "tiny-desktop-skyline-embedder"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Headless Flutter Embedder (flutter_embedder.h) + double-buffered shared memory frame transport for Tiny Desktop DevTools (ADR-0036 Phase 4)"
+
+[lib]
+name = "tiny_desktop_skyline_embedder"
+crate-type = ["cdylib", "staticlib", "lib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tiny-skyline-core = { path = "../skyline-core" }
+tiny-skyline-ffi = { path = "../skyline-ffi" }

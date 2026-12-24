@@ -710,7 +710,20 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
     let surface: any TinyRenderSurface
     if renderer == "skyline" {
       do {
-        surface = try SkylineRenderSurface(pageId: pageId, appId: app.id, appRoot: appRoot)
+        // Consecutive Skyline pages share one FlutterEngine session (enabling
+        // cross-page Hero flights and CustomRoute transitions); mixed WebView
+        // stacks spawn a lightweight child engine from FlutterEngineGroup.
+        let activeSkylineSession = (activePageId.flatMap { surfaces[$0] } as? SkylineRenderSurface)?.session
+        let skySurface = try SkylineRenderSurface(
+          pageId: pageId,
+          appId: app.id,
+          appRoot: appRoot,
+          sharedSession: activeSkylineSession
+        )
+        skySurface.onRequestNavigateBack = { [weak self] in
+          self?.back(delta: 1)
+        }
+        surface = skySurface
       } catch {
         fail("failed to create SkylineRenderSurface for \(pageId): \(error)")
         return

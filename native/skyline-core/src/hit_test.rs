@@ -1,10 +1,67 @@
 //! Reverse paint-order hit testing for Skyline pages.
 
-use float_pigment_css::typing::{Display, PointerEvents, Visibility};
+use float_pigment_css::typing::{Display, Overflow, PointerEvents, Visibility};
 
-use crate::display_list::{
-    apply_matrix, compute_element_transform, invert_matrix, resolve_radii, PaintNodeSnapshot,
+use crate::animation::{
+    apply_matrix, compute_element_transform_matrix, invert_matrix, resolve_radii,
 };
+use crate::style::ResolvedVisualStyle;
+
+/// Laid-out node geometry snapshot used for reverse-paint-order hit testing.
+#[derive(Debug, Clone)]
+pub struct HitTestNode {
+    pub id: String,
+    pub tag: String,
+    pub is_text: bool,
+    pub is_pseudo: bool,
+    pub is_sticky_header: bool,
+    pub is_scroll_view: bool,
+    pub scroll_left: f32,
+    pub scroll_top: f32,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub visual: ResolvedVisualStyle,
+    pub children: Vec<HitTestNode>,
+}
+
+impl HitTestNode {
+    pub fn translate_subtree(&mut self, dx: f32, dy: f32) {
+        self.x += dx;
+        self.y += dy;
+        for child in &mut self.children {
+            child.translate_subtree(dx, dy);
+        }
+    }
+
+    pub fn should_clip(&self) -> bool {
+        if self.is_scroll_view || self.tag == "image" {
+            return true;
+        }
+        matches!(
+            self.visual.overflow_x,
+            Overflow::Hidden | Overflow::Scroll | Overflow::Auto
+        ) || matches!(
+            self.visual.overflow_y,
+            Overflow::Hidden | Overflow::Scroll | Overflow::Auto
+        )
+    }
+
+    pub fn sorted_child_indices(&self) -> Vec<usize> {
+        let mut indices: Vec<usize> = (0..self.children.len()).collect();
+        indices.sort_by_key(|&idx| {
+            let child = &self.children[idx];
+            let z = if child.visual.has_z_index {
+                child.visual.z_index
+            } else {
+                0
+            };
+            (z, idx)
+        });
+        indices
+    }
+}
 
 /// Raw hit-test match before enriching with DOM id and dataset from `ShadowTree`.
 #[derive(Debug, Clone)]
@@ -17,7 +74,7 @@ pub struct RawHitMatch {
 
 /// Test point `(x, y)` in viewport coordinates (accounting for vertical `scroll_top`).
 pub fn hit_test_tree(
-    root: &PaintNodeSnapshot,
+    root: &HitTestNode,
     viewport_x: f32,
     viewport_y: f32,
     scroll_top: f32,
@@ -25,8 +82,7 @@ pub fn hit_test_tree(
     let page_x = viewport_x;
     let page_y = viewport_y + scroll_top;
     let mut path = Vec::new();
-    let hit = hit_test_node(root, page_x, page_y, &mut path)?;
-    Some(hit)
+    hit_test_node(root, page_x, page_y, &mut path)
 }
 
 fn point_in_rounded_rect(
@@ -56,7 +112,10 @@ fn point_in_rounded_rect(
     if px > x + width - tr && py < y + tr && !check_corner(x + width - tr, y + tr, tr) {
         return false;
     }
-    if px > x + width - br && py > y + height - br && !check_corner(x + width - br, y + height - br, br) {
+    if px > x + width - br
+        && py > y + height - br
+        && !check_corner(x + width - br, y + height - br, br)
+    {
         return false;
     }
     if px < x + bl && py > y + height - bl && !check_corner(x + bl, y + height - bl, bl) {
@@ -66,7 +125,7 @@ fn point_in_rounded_rect(
 }
 
 fn hit_test_node(
-    node: &PaintNodeSnapshot,
+    node: &HitTestNode,
     px: f32,
     py: f32,
     ancestors: &mut Vec<String>,
@@ -75,8 +134,7 @@ fn hit_test_node(
         return None;
     }
 
-    // Apply inverse of the node's local transform so coordinates are in the node's box space.
-    let (tx, ty) = if let Some(mat) = compute_element_transform(
+    let (tx, ty) = if let Some(mat) = compute_element_transform_matrix(
         node.x,
         node.y,
         node.width,
@@ -97,11 +155,11 @@ fn hit_test_node(
         return None;
     }
 
-    if !node.is_text {
+    let push_self = !node.is_text && !node.is_pseudo;
+    if push_self {
         ancestors.push(node.id.clone());
     }
 
-    // Test children in reverse paint order (topmost z-index / latest sibling first).
     let (child_px, child_py) = if node.is_scroll_view {
         (tx + node.scroll_left, ty + node.scroll_top)
     } else {
@@ -120,8 +178,7 @@ fn hit_test_node(
         && !matches!(node.visual.pointer_events, PointerEvents::None);
 
     if can_hit_self {
-        if node.is_text {
-            // Text hits resolve to their enclosing element, matching WXML/Skyline events.
+        if node.is_text || node.is_pseudo {
             if let Some(parent_id) = ancestors.last().cloned() {
                 let mut path = ancestors.clone();
                 path.reverse();
@@ -145,7 +202,7 @@ fn hit_test_node(
         }
     }
 
-    if !node.is_text {
+    if push_self {
         ancestors.pop();
     }
     None

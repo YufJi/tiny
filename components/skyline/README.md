@@ -43,14 +43,7 @@ iOS 的 service 启动时以 `createSkylineBuiltinComponentProvider()` 注入 `b
 - 属性 observer + `toggleNodeClass(..., TEMP_EXTRA)`；hover 挂在 button 宿主（`hover-class=button-hover`，start 20/stay 70）
 - 逐条抄 `WASkylineStyle.css` 的 `button.wx-button-*` / `.button-hover.*` 规则
 - 缺失的 Skyline 属性默认值（openType/appParameter/sessionFrom/...）补齐
-
-尚差（引擎能力，见 `docs`/对话记录）：
-
-1. `::before` 伪元素（Skyline 按钮 loading 的真实实现；当前用 `.sky-btn-inner` + `.sky-btn-spinner` 临时盒）
-2. `background-image: url(data:image/svg+xml,...)`（微信 12 格 SVG sprite）
-3. `@keyframes` / `animation: steps(12)` 帧调度
-
-这三点属于 Rust/Flutter 渲染层，补齐后 button 模板才能换回纯 slot 并删掉临时 wrapper。
+- 已切回微信 3.17.5 纯 `<slot/>` 模板，删掉临时 `.sky-btn-inner` / `.sky-btn-spinner` wrapper：loading 图标由 `native/skyline-core` + `skyline_flutter` 通过 `button.wx-button-loading::before`、`background-image: url(data:image/svg+xml,...)` 和 `@keyframes ... steps(12, end)` 原生渲染。
 
 ## 测试
 

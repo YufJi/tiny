@@ -1,20 +1,35 @@
 //! Shared Rust Skyline rendering core for Tiny.
 //!
 //! Powered by WeChat's `float-pigment-css` + `float-pigment-layout` + `float-pigment-forest`,
-//! implementing the composed `ShadowTree` -> `StyleEngine` -> `Layout` -> `DisplayList` + `HitTest`
-//! pipeline shared across WASM (Web Canvas2D) and native FFI (iOS/Android).
+//! implementing the composed `ShadowTree` -> `StyleEngine` (`.fpcssb` bincode + source) ->
+//! `Layout` -> binary `RenderOp` v1 / `HitTest` pipeline shared across mobile and desktop hosts.
 
+pub mod animation;
+pub mod bincode_css;
 pub mod css_vars;
-pub mod display_list;
 pub mod hit_test;
 pub mod layout;
 pub mod ops;
+pub mod render_commit;
+pub mod render_op;
 pub mod style;
 pub mod tree;
+pub mod worklet;
 
-pub use display_list::{
-    compute_image_rects, DisplayList, InputPaintInfo, Matrix2D, NativeSlotInfo, PaintCommand,
-    RichTextRun,
+pub use animation::{
+    apply_matrix, compute_element_transform_matrix, invert_matrix, mul_matrix, resolve_radii,
+    sample_keyframe_animation, AnimatedFrameSample, ResolvedAnimationSpec, TimingCurve,
+};
+pub use bincode_css::{
+    compile_stylesheet_bincode, validate_stylesheet_bincode, BincodeStyleSheetInput,
+    CompiledBincodeStyleSheet,
+};
+pub use layout::{compute_image_rects, ComputedLayoutRect};
+pub use render_op::{
+    BorderEdgeOp, BorderLineStyle, BoxShadowOp, GradientStopOp, GridLayoutKind, ImageResizeMode,
+    NodeId, PointerEventsMode, RenderNodeKind, RenderOp, RenderOpCode, RenderOpDecodeError,
+    RenderOpDecoder, RenderOpEncoder, RichTextRunOp, TextAlignKind, TextFontStyle, INVALID_NODE_ID,
+    RENDER_OP_HEADER_BYTES, RENDER_OP_MAGIC, RENDER_OP_VERSION,
 };
 pub use ops::{
     GestureTarget, HitTestResult, InspectSkylineNode, NodeRect, ScrollChangeEvent,
@@ -23,6 +38,10 @@ pub use ops::{
 };
 pub use style::{GradientStop, PaintBorderSide, PaintBorders, PaintFill};
 pub use tree::{SkylinePage, TextMeasurer};
+pub use worklet::{
+    MapperId, SharedValueId, WorkletAnimationSpec, WorkletJsEvalFn, WorkletRuntime,
+    WorkletStyleMapper,
+};
 
 #[cfg(test)]
 mod tests {
@@ -74,7 +93,7 @@ mod tests {
             SkylineOp::AppendChild { parent: "root".into(), child: "c".into() },
         ]);
 
-        let dl = page.layout_and_paint();
+        let ops = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("decode ops");
         let rects = page.measure(&["b1".into(), "b2".into()]);
         let b1 = &rects["b1"];
         let b2 = &rects["b2"];
@@ -87,7 +106,8 @@ mod tests {
         // Row layout: b2 sits to the right of b1 with 10px gap -> left = 10 + 100 + 10 = 120.
         assert!((b2.left - 120.0).abs() < 0.5, "b2.left={}", b2.left);
         assert!((b2.top - 10.0).abs() < 0.5, "b2.top={}", b2.top);
-        assert!(dl.commands.iter().any(|cmd| matches!(cmd, PaintCommand::DrawRect { node_id, .. } if node_id == "b1")));
+        let b1_id = page.numeric_id("b1").unwrap();
+        assert!(ops.iter().any(|op| matches!(op, RenderOp::SetBackgroundColor { node_id, color } if *node_id == b1_id && *color == [7, 193, 96, 255])));
 
         // Hit-test inside b2 returns b2.
         let hit = page.hit_test(140.0, 25.0).expect("hit b2");
@@ -214,12 +234,12 @@ mod tests {
             SkylineOp::AppendChild { parent: "root".into(), child: "label".into() },
         ]);
 
-        let dl = page.layout_and_paint();
+        let ops = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("decode ops");
         let rects = page.measure(&["label".into(), "t1".into()]);
         assert!(rects["t1"].width > 40.0, "text width={}", rects["t1"].width);
         assert!(rects["t1"].height >= 20.0, "text height={}", rects["t1"].height);
         assert!(rects["label"].height >= rects["t1"].height + 20.0);
-        assert!(dl.commands.iter().any(|c| matches!(c, PaintCommand::DrawText { text, .. } if text == "Hello Skyline")));
+        assert!(ops.iter().any(|op| matches!(op, RenderOp::SetTextContent { text, .. } if text == "Hello Skyline")));
 
         // Hitting on the text resolves to the enclosing <view> with its dataset!
         let hit = page.hit_test(20.0, 20.0).expect("hit label");
@@ -274,18 +294,18 @@ mod tests {
             SkylineOp::AppendChild { parent: "root".into(), child: "txt".into() },
         ]);
 
-        let dl = page.layout_and_paint();
-        let rich = dl.commands.iter().find_map(|c| match c {
-            PaintCommand::DrawRichText { runs, max_lines, .. } => Some((runs, max_lines)),
+        let ops = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("decode ops");
+        let rich = ops.iter().find_map(|op| match op {
+            RenderOp::SetRichTextContent { runs, max_lines, .. } => Some((runs, *max_lines)),
             _ => None,
         });
-        let (runs, max_lines) = rich.expect("DrawRichText command emitted");
-        assert_eq!(*max_lines, Some(2));
+        let (runs, max_lines) = rich.expect("SetRichTextContent op emitted");
+        assert_eq!(max_lines, 2);
         assert_eq!(runs.len(), 2);
         assert_eq!(runs[0].text, "Hello\u{00A0}");
         assert_eq!(runs[1].text, "Skyline");
         assert_eq!(runs[1].color, [255, 0, 0, 255]);
-        assert_eq!(runs[1].font_weight, "700");
+        assert_eq!(runs[1].font_weight, 700);
     }
 
     #[test]
@@ -303,11 +323,11 @@ mod tests {
 
         // Natural 400x200 image in widthFix mode at width=200px -> height=100px!
         assert!(page.set_image_metrics("img", 400.0, 200.0));
-        let dl = page.layout_and_paint();
+        let ops = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("decode ops");
         let rects = page.measure(&["img".into()]);
         assert!((rects["img"].width - 200.0).abs() < 0.5);
         assert!((rects["img"].height - 100.0).abs() < 0.5);
-        assert!(dl.commands.iter().any(|c| matches!(c, PaintCommand::DrawImage { src, mode, .. } if src == "assets/hero.png" && mode == "widthFix")));
+        assert!(ops.iter().any(|op| matches!(op, RenderOp::SetImageProps { src, mode, .. } if src == "assets/hero.png" && *mode == ImageResizeMode::WidthFix)));
 
         // Verify aspectFit and aspectFill geometry helper directly.
         let (_, fit_dst) = compute_image_rects("aspectFit", 100.0, 100.0, 200.0, 100.0);
@@ -341,7 +361,7 @@ mod tests {
             SkylineOp::AppendChild { parent: "root".into(), child: "sv".into() },
         ]);
 
-        let _ = page.layout_and_paint();
+        page.ensure_layout();
         // Initially (50, 40) hits i1.
         assert_eq!(page.hit_test(50.0, 40.0).unwrap().target_id, "i1");
         // Scroll down by 120px -> i2 (80..160) & i3 (160..240) enter viewport!
@@ -350,7 +370,7 @@ mod tests {
         assert!((change.scroll_height - 240.0).abs() < 0.5);
         assert!(change.hit_lower);
 
-        let _ = page.layout_and_paint();
+        page.ensure_layout();
         // At (50, 60) in viewport, scrolled Y = 60 + 120 = 180 -> hits i3!
         assert_eq!(page.hit_test(50.0, 60.0).unwrap().target_id, "i3");
         assert_eq!(page.find_scrollable_at(50.0, 60.0, false, true).as_deref(), Some("sv"));
@@ -374,7 +394,7 @@ mod tests {
             SkylineOp::AppendChild { parent: "root".into(), child: "pan".into() },
         ]);
 
-        let _ = page.layout_and_paint();
+        page.ensure_layout();
         let hit = page.hit_test(40.0, 40.0).expect("hit box");
         assert_eq!(hit.target_id, "box");
         assert_eq!(hit.gestures.len(), 2);
@@ -399,9 +419,9 @@ mod tests {
 
         page.set_input_focused(Some("inp"));
         assert!(page.set_input_value("inp", "Hello Tiny"));
-        let dl = page.layout_and_paint();
-        let cmd = dl.commands.iter().find_map(|c| match c {
-            PaintCommand::DrawInput { value, placeholder, focused, .. } => {
+        let ops = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("decode ops");
+        let cmd = ops.iter().find_map(|op| match op {
+            RenderOp::SetInputProps { value, placeholder, focused, .. } => {
                 Some((value.clone(), placeholder.clone(), *focused))
             }
             _ => None,
@@ -443,7 +463,7 @@ mod tests {
             SkylineOp::AppendChild { parent: "root".into(), child: "sv".into() },
         ]);
 
-        let _ = page.layout_and_paint();
+        page.ensure_layout();
         // Masonry puts g3 under the shorter column (g2 at col 1, x = 155, y = 30 + 60 + 10 = 100)!
         let r = page.measure(&["g2".into(), "g3".into(), "hdr".into()]);
         assert!((r["g3"].left - r["g2"].left).abs() < 1.0, "g3 left={} g2 left={}", r["g3"].left, r["g2"].left);
@@ -451,7 +471,7 @@ mod tests {
 
         // Scroll down 50px -> sticky-header pins to y = 50px!
         let _ = page.scroll_node_by("sv", 0.0, 50.0);
-        let _ = page.layout_and_paint();
+        page.ensure_layout();
         let r2 = page.measure(&["hdr".into()]);
         assert!((r2["hdr"].top - 50.0).abs() < 1.0, "sticky hdr top={}", r2["hdr"].top);
     }
@@ -471,7 +491,7 @@ mod tests {
             SkylineOp::AddClass { id: "k".into(), value: "knob".into(), scope: None },
             SkylineOp::AppendChild { parent: "root".into(), child: "k".into() },
         ]);
-        let _ = page.layout_and_paint();
+        page.ensure_layout();
         let r = page.measure(&["k".into()]);
         assert!((r["k"].width - 28.0).abs() < 0.5, "knob width={}", r["k"].width);
     }
@@ -501,7 +521,7 @@ mod tests {
             SkylineOp::AppendChild { parent: "sv".into(), child: "b".into() },
             SkylineOp::AppendChild { parent: "root".into(), child: "sv".into() },
         ]);
-        let _ = page.layout_and_paint();
+        page.ensure_layout();
         let r = page.measure(&["a".into(), "b".into(), "slot".into()]);
         assert!((r["a"].height - 80.0).abs() < 0.5, "child a height={}", r["a"].height);
         assert!((r["b"].height - 80.0).abs() < 0.5, "child b height={}", r["b"].height);
@@ -509,7 +529,7 @@ mod tests {
     }
 
     #[test]
-    fn flutter_sliver_scene_describes_scroll_view_children() {
+    fn scroll_view_commit_emits_scroll_props_and_children() {
         let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
         page.append_style_sheet(StyleSheetInput {
             path: "app.wxss".into(),
@@ -530,26 +550,15 @@ mod tests {
             SkylineOp::AppendChild { parent: "sv".into(), child: "b".into() },
             SkylineOp::AppendChild { parent: "root".into(), child: "sv".into() },
         ]);
-        let _ = page.layout_and_paint();
+        page.ensure_layout();
         let _ = page.scroll_node_by("sv", 0.0, 30.0);
-        let scene: serde_json::Value =
-            serde_json::from_str(&page.flutter_sliver_scene_json()).expect("scene json");
-        let views = scene["scrollViews"].as_array().expect("scrollViews");
-        assert_eq!(views.len(), 1);
-        assert_eq!(views[0]["id"], "sv");
-        assert_eq!(views[0]["scrollTop"], 30.0);
-        assert_eq!(views[0]["contentHeight"], 160.0);
-        assert_eq!(views[0]["children"].as_array().map(|v| v.len()), Some(2));
-        assert_eq!(views[0]["children"][0]["id"], "a");
-        assert_eq!(views[0]["scrollY"], true);
-        assert_eq!(views[0]["scrollX"], false);
-        assert!(views[0]["children"][0]["scrollViews"].as_array().map(|v| v.is_empty()).unwrap_or(false));
-        assert!(views[0]["children"][0]["commands"].as_array().map(|v| !v.is_empty()).unwrap_or(false));
-
-        // The page-level display list excludes the scroll-view subtree (its
-        // child nodeIds) because Flutter's Sliver owns those pixels.
-        let page_cmds = scene["displayList"]["commands"].as_array().expect("commands");
-        assert!(!page_cmds.iter().any(|c| c["nodeId"] == "a" || c["nodeId"] == "b"));
+        let ops = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("decode ops");
+        let sv_id = page.numeric_id("sv").unwrap();
+        assert!(ops.iter().any(|op| matches!(
+            op,
+            RenderOp::SetScrollProps { node_id, scroll_x: false, scroll_y: true, scroll_top, .. }
+            if *node_id == sv_id && (*scroll_top - 30.0).abs() < 0.5
+        )));
     }
 
     #[test]
@@ -567,8 +576,148 @@ mod tests {
             SkylineOp::AddClass { id: "btn".into(), value: "btn".into(), scope: None },
             SkylineOp::AppendChild { parent: "root".into(), child: "btn".into() },
         ]);
-        let dl = page.layout_and_paint();
-        assert!(dl.commands.iter().any(|c| matches!(c, crate::display_list::PaintCommand::DrawRect { node_id, fill: Some(crate::PaintFill::Solid { color }), .. } if node_id == "btn" && color == &[26, 173, 25, 255])));
+        let ops = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("decode ops");
+        let btn_id = page.numeric_id("btn").unwrap();
+        assert!(ops.iter().any(|op| matches!(op, RenderOp::SetBackgroundColor { node_id, color } if *node_id == btn_id && *color == [26, 173, 25, 255])));
     }
 
+    #[test]
+    fn bincode_stylesheet_matches_source_layout_and_paint() {
+        let css = r#"
+            .box { width: 200rpx; height: 100rpx; background-color: #07c160; border-radius: 16rpx; }
+        "#;
+        let compiled = compile_stylesheet_bincode("pages/demo/index.wxss", css, false);
+        assert!(compiled.warnings.is_empty());
+
+        let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+        page.append_style_sheet_bincode(BincodeStyleSheetInput {
+            path: "pages/demo/index.wxss".into(),
+            bincode: compiled.bincode,
+            scope_id: Some(1),
+        });
+        page.apply_ops(&[
+            SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+            SkylineOp::SetStyleScope { id: "root".into(), style_scope: 1, extra_style_scope: None, host_style_scope: None },
+            SkylineOp::SetRoot { id: "root".into() },
+            SkylineOp::CreateElement { id: "b".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::SetStyleScope { id: "b".into(), style_scope: 1, extra_style_scope: None, host_style_scope: None },
+            SkylineOp::AddClass { id: "b".into(), value: "box".into(), scope: Some(1) },
+            SkylineOp::AppendChild { parent: "root".into(), child: "b".into() },
+        ]);
+        let ops = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("decode ops");
+        let rects = page.measure(&["b".into()]);
+        assert!((rects["b"].width - 100.0).abs() < 0.5);
+        assert!((rects["b"].height - 50.0).abs() < 0.5);
+        let b_id = page.numeric_id("b").unwrap();
+        assert!(ops.iter().any(|op| matches!(op, RenderOp::SetBackgroundColor { node_id, color } if *node_id == b_id && *color == [7, 193, 96, 255])));
+    }
+
+    #[test]
+    fn pseudo_before_loading_spinner_and_keyframes_tick() {
+        let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+        page.append_style_sheet(StyleSheetInput {
+            path: "button.wxss".into(),
+            content: r#"
+                @keyframes wx-btn-spin {
+                    0% { transform: rotate(0deg); }
+                    100% { transform: rotate(360deg); }
+                }
+                button { display: flex; flex-direction: row; align-items: center; width: 200px; height: 46px; }
+                button.wx-button-loading::before {
+                    content: "";
+                    width: 18px;
+                    height: 18px;
+                    margin-right: 6px;
+                    background-image: url("data:image/svg+xml;utf8,<svg/>");
+                    animation: wx-btn-spin 1s steps(12, end) infinite;
+                }
+            "#
+            .into(),
+            scope_id: None,
+        });
+        page.apply_ops(&[
+            SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+            SkylineOp::SetRoot { id: "root".into() },
+            SkylineOp::CreateElement { id: "btn".into(), tag: "button".into(), styling_name: Some("button".into()) },
+            SkylineOp::AddClass { id: "btn".into(), value: "wx-button-loading".into(), scope: None },
+            SkylineOp::AppendChild { parent: "root".into(), child: "btn".into() },
+        ]);
+
+        let ops = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("decode");
+        let pseudo_id = page.numeric_id("btn::__before__").expect("pseudo ::before created");
+        assert!(ops.iter().any(|op| matches!(op, RenderOp::SetBackgroundImage { node_id, url } if *node_id == pseudo_id && url.starts_with("data:image/svg+xml"))));
+
+        page.ensure_layout();
+        let (tick0, running0) = page.tick_animations(0);
+        assert!(running0 && tick0.is_some());
+        let (tick1, running1) = page.tick_animations(250_000);
+        assert!(running1);
+        let tick_ops = RenderOpDecoder::decode_all(&tick1.expect("tick ops")).expect("decode tick");
+        assert!(tick_ops.iter().any(|op| matches!(op, RenderOp::SetTransform { node_id, matrix } if *node_id == pseudo_id && (matrix[1] - 1.0).abs() < 0.05)));
+
+        // Removing loading class destroys the ::before node and emits DisposeNode.
+        page.apply_ops(&[SkylineOp::RemoveClass {
+            id: "btn".into(),
+            value: "wx-button-loading".into(),
+            scope: None,
+        }]);
+        let diff_ops = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("decode diff");
+        assert!(diff_ops.iter().any(|op| matches!(op, RenderOp::DisposeNode { node_id } if *node_id == pseudo_id)));
+    }
+
+    #[test]
+    fn incremental_commit_only_emits_changed_ops() {
+        let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+        page.apply_ops(&[
+            SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+            SkylineOp::SetRoot { id: "root".into() },
+            SkylineOp::CreateElement { id: "box".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::SetStyle { id: "box".into(), value: "width: 100px; height: 50px; background-color: #112233;".into() },
+            SkylineOp::AppendChild { parent: "root".into(), child: "box".into() },
+        ]);
+        let first = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("first");
+        assert!(first.iter().any(|op| matches!(op, RenderOp::CreateNode { .. })));
+
+        // Second commit with no mutations emits empty byte slice (0 ops).
+        page.ensure_layout();
+        assert!(page.commit_render_ops().is_empty());
+
+        // Mutate only background-color: no CreateNode re-emitted.
+        page.apply_ops(&[SkylineOp::SetStyle {
+            id: "box".into(),
+            value: "width: 100px; height: 50px; background-color: #07c160;".into(),
+        }]);
+        let second = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("second");
+        assert!(!second.iter().any(|op| matches!(op, RenderOp::CreateNode { .. })));
+        let box_id = page.numeric_id("box").unwrap();
+        assert!(second.iter().any(|op| matches!(op, RenderOp::SetBackgroundColor { node_id, color } if *node_id == box_id && *color == [7, 193, 96, 255])));
+    }
+
+    #[test]
+    fn calculate_layout_for_dart_invokes_unified_text_measurer() {
+        let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+        page.apply_ops(&[
+            SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+            SkylineOp::SetRoot { id: "root".into() },
+            SkylineOp::CreateElement { id: "card".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::SetStyle { id: "card".into(), value: "width: 120px; padding: 10px;".into() },
+            SkylineOp::CreateText { id: "t".into(), text: "Hello Unified Dart Paragraph".into() },
+            SkylineOp::AppendChild { parent: "card".into(), child: "t".into() },
+            SkylineOp::AppendChild { parent: "root".into(), child: "card".into() },
+        ]);
+        let _ = page.commit_render_ops();
+        let t_id = page.numeric_id("t").unwrap();
+        let rects = page.calculate_layout_for_dart(375.0, -1.0, move |nid, max_w, _max_h| {
+            if nid == t_id {
+                let w = max_w.unwrap_or(200.0).min(100.0);
+                (w, 48.0)
+            } else {
+                (0.0, 0.0)
+            }
+        });
+        let card_id = page.numeric_id("card").unwrap();
+        let card_rect = rects.iter().find(|r| r.node_id == card_id).expect("card rect");
+        // padding 10 top + 48 text + 10 bottom = 68px!
+        assert!((card_rect.height - 68.0).abs() < 0.5, "card height={}", card_rect.height);
+    }
 }

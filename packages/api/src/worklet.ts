@@ -1,4 +1,4 @@
-import type { ApiHost } from './context'
+import type { ApiHost, NativeWorkletHost } from './context'
 
 /**
  * Host-independent Worklet reactive value & animation engine.
@@ -12,6 +12,8 @@ import type { ApiHost } from './context'
 const WORKLET_TRACK_SYMBOL = Symbol.for('tiny.worklet.trackReads')
 const WORKLET_SUBSCRIBE_SYMBOL = Symbol.for('tiny.worklet.subscribe')
 const WORKLET_ANIMATION_SYMBOL = Symbol.for('tiny.worklet.animation')
+const WORKLET_NATIVE_HOST_SYMBOL = Symbol.for('tiny.worklet.nativeHost')
+const WORKLET_NATIVE_SPEC_SYMBOL = Symbol.for('tiny.worklet.nativeSpec')
 const FRAME_MS = 16
 
 type Listener = (nextValue: unknown) => void
@@ -20,6 +22,7 @@ export type SharedValue<T = unknown> = {
   value: T
   [WORKLET_SUBSCRIBE_SYMBOL]: (listener: Listener) => () => void
   __cancelAnimation?: () => void
+  __tinySharedId?: number
 }
 
 type AnimationContext = {
@@ -33,6 +36,7 @@ type AnimationContext = {
 
 type AnimationRunner = {
   [WORKLET_ANIMATION_SYMBOL]: true
+  [WORKLET_NATIVE_SPEC_SYMBOL]?: Record<string, unknown>
   onStart?: (state: AnimationContext, current: number, now: number) => void
   onFrame: (state: AnimationContext, now: number) => boolean
   callback?: (finished: boolean) => void
@@ -155,6 +159,11 @@ function createTiming(
 
   return {
     [WORKLET_ANIMATION_SYMBOL]: true,
+    [WORKLET_NATIVE_SPEC_SYMBOL]: {
+      type: 'timing',
+      toValue,
+      duration,
+    },
     callback,
     onStart(state, current, now) {
       startValue = Number.isFinite(current) ? current : 0
@@ -201,6 +210,17 @@ function createSpring(
 
   return {
     [WORKLET_ANIMATION_SYMBOL]: true,
+    [WORKLET_NATIVE_SPEC_SYMBOL]: {
+      type: 'spring',
+      toValue,
+      damping,
+      mass,
+      stiffness,
+      velocity: Number(config.velocity ?? 0),
+      overshootClamping,
+      restDisplacementThreshold: restDisplacement,
+      restSpeedThreshold: restSpeed,
+    },
     callback,
     onStart(state, current, now) {
       startValue = Number.isFinite(current) ? current : 0
@@ -243,6 +263,12 @@ function createDecay(
   const clamp = config.clamp
   return {
     [WORKLET_ANIMATION_SYMBOL]: true,
+    [WORKLET_NATIVE_SPEC_SYMBOL]: {
+      type: 'decay',
+      velocity: Number(config.velocity ?? 0),
+      deceleration,
+      ...(clamp ? { clamp } : {}),
+    },
     callback,
     onStart(state, current, now) {
       state.startTime = now
@@ -276,6 +302,13 @@ function createDelay(delayMs: number, next: unknown): AnimationRunner {
   let innerStarted = false
   return {
     [WORKLET_ANIMATION_SYMBOL]: true,
+    [WORKLET_NATIVE_SPEC_SYMBOL]: isAnimationRunner(next) && next[WORKLET_NATIVE_SPEC_SYMBOL]
+      ? {
+          type: 'delay',
+          delayMs: wait,
+          inner: next[WORKLET_NATIVE_SPEC_SYMBOL],
+        }
+      : undefined,
     onStart(state, current, now) {
       state.startTime = now
       state.current = current
@@ -303,6 +336,12 @@ function createSequence(...items: unknown[]): AnimationRunner {
   let stepStarted = false
   return {
     [WORKLET_ANIMATION_SYMBOL]: true,
+    [WORKLET_NATIVE_SPEC_SYMBOL]: {
+      type: 'sequence',
+      steps: items
+        .filter((item): item is AnimationRunner => isAnimationRunner(item) && Boolean(item[WORKLET_NATIVE_SPEC_SYMBOL]))
+        .map((item) => item[WORKLET_NATIVE_SPEC_SYMBOL]!),
+    },
     onStart(state, current, now) {
       index = 0
       stepStarted = false
@@ -344,6 +383,14 @@ function createRepeat(
   let initial = 0
   return {
     [WORKLET_ANIMATION_SYMBOL]: true,
+    [WORKLET_NATIVE_SPEC_SYMBOL]: isAnimationRunner(anim) && anim[WORKLET_NATIVE_SPEC_SYMBOL]
+      ? {
+          type: 'repeat',
+          inner: anim[WORKLET_NATIVE_SPEC_SYMBOL],
+          count,
+          reverse: _reverse,
+        }
+      : undefined,
     callback,
     onStart(state, current, now) {
       iteration = 0
@@ -370,7 +417,51 @@ function createRepeat(
   }
 }
 
-function createShared<T = unknown>(initialValue: T): SharedValue<T> {
+function createShared<T = unknown>(initialValue: T, nativeHost?: NativeWorkletHost): SharedValue<T> {
+  if (nativeHost) {
+    const sharedId = nativeHost.createShared(initialValue)
+    const listeners = new Set<Listener>()
+    let localMirror: T = initialValue
+    const notify = (): void => {
+      for (const listener of [...listeners]) {
+        try {
+          listener(localMirror)
+        } catch {
+          // Isolate subscriber errors.
+        }
+      }
+    }
+    const shared = {
+      __tinySharedId: sharedId,
+      get value(): T {
+        recordRead(shared as SharedValue)
+        return nativeHost.getShared(sharedId) as T
+      },
+      set value(next: T) {
+        if (isAnimationRunner(next)) {
+          const spec = next[WORKLET_NATIVE_SPEC_SYMBOL]
+          if (spec) {
+            nativeHost.startAnimation(sharedId, spec)
+            return
+          }
+        }
+        localMirror = next
+        nativeHost.setShared(sharedId, next)
+        notify()
+      },
+      [WORKLET_SUBSCRIBE_SYMBOL](listener: Listener): () => void {
+        listeners.add(listener)
+        return () => {
+          listeners.delete(listener)
+        }
+      },
+      __cancelAnimation() {
+        nativeHost.cancelAnimation(sharedId)
+      },
+    } as SharedValue<T>
+    return shared
+  }
+
   let currentValue: T = initialValue
   const listeners = new Set<Listener>()
   let activeTimer: ReturnType<typeof setTimeout> | undefined
@@ -455,11 +546,11 @@ function createShared<T = unknown>(initialValue: T): SharedValue<T> {
   return shared
 }
 
-function createDerived<T = unknown>(updater?: () => T): SharedValue<T> {
+function createDerived<T = unknown>(updater?: () => T, nativeHost?: NativeWorkletHost): SharedValue<T> {
   const initial = typeof updater === 'function'
     ? trackWorkletReads(updater)
     : { result: undefined as T, deps: new Set<SharedValue>() }
-  const out = createShared<T>(initial.result)
+  const out = createShared<T>(initial.result, nativeHost)
   if (typeof updater === 'function') {
     const recompute = (): void => {
       out.value = updater()
@@ -477,11 +568,17 @@ function cancelAnimation(shared?: unknown): void {
   }
 }
 
-export function createWorkletApi(): ApiHost {
+export function createWorkletApi(nativeHost?: NativeWorkletHost): ApiHost {
   installGlobalTracker()
+  const g = globalThis as Record<symbol, unknown>
+  if (nativeHost) {
+    g[WORKLET_NATIVE_HOST_SYMBOL] = nativeHost
+  } else {
+    delete g[WORKLET_NATIVE_HOST_SYMBOL]
+  }
   const worklet = {
-    shared: <T = number>(value: T = 0 as T) => createShared(value),
-    derived: <T = unknown>(fn?: () => T) => createDerived(fn),
+    shared: <T = number>(value: T = 0 as T) => createShared(value, nativeHost),
+    derived: <T = unknown>(fn?: () => T) => createDerived(fn, nativeHost),
     timing: (
       toValue: number,
       config?: { duration?: number; easing?: (t: number) => number },

@@ -1,15 +1,14 @@
-import CoreGraphics
-import CoreText
 import Flutter
 import Foundation
 import UIKit
+import tiny_host_core_ffiFFI
 
 /// Shared contract for one page render surface in TinyKit.
 ///
 /// WebView pages use `NativeRenderSurface` (`WKWebView` + `render.html`);
-/// Skyline pages use `SkylineRenderSurface` (Flutter Engine: Dart Canvas /
-/// Impeller + Flutter Sliver, fed by Rust `tiny-skyline-core` via UniFFI,
-/// with a UIKit touch overlay; zero `WKWebView`).
+/// Skyline pages use `SkylineRenderSurface` (Flutter Engine persistent
+/// `RenderObject` tree driven directly by `native/skyline-ffi` via `dart:ffi`,
+/// zero `WKWebView`, zero `MethodChannel`, zero CoreText/UIKit touch overlay).
 @MainActor
 protocol TinyRenderSurface: AnyObject {
   var pageId: String { get }
@@ -25,360 +24,56 @@ protocol TinyRenderSurface: AnyObject {
   func destroy()
 }
 
-// MARK: - CoreText text measurer callback for Rust `float-pigment-forest`
+// MARK: - C ABI helpers for `native/skyline-ffi`
 
-private final class SkylineCoreTextMeasurer: SkylineTextMeasurer, @unchecked Sendable {
-  func measureText(requestJson: String) -> String {
-    guard
-      let data = requestJson.data(using: .utf8),
-      let req = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-      let text = req["text"] as? String
-    else {
-      return "{\"width\":0,\"height\":0}"
-    }
-    if text.isEmpty {
-      return "{\"width\":0,\"height\":0}"
-    }
-    let fontSize = CGFloat((req["fontSize"] as? NSNumber)?.doubleValue ?? 16.0)
-    let fontWeight = req["fontWeight"] as? String ?? "400"
-    let fontStyle = req["fontStyle"] as? String ?? "normal"
-    let fontFamily = req["fontFamily"] as? String
-    let lineHeight = max(fontSize, CGFloat((req["lineHeight"] as? NSNumber)?.doubleValue ?? Double(fontSize * 1.35)))
-    let nowrap = (req["nowrap"] as? Bool) ?? false
-    let maxWidth: CGFloat
-    if !nowrap, let limit = (req["maxWidth"] as? NSNumber)?.doubleValue, limit.isFinite, limit > 0 {
-      maxWidth = CGFloat(limit)
-    } else {
-      maxWidth = CGFloat.greatestFiniteMagnitude
-    }
-
-    let font = skylineFont(size: fontSize, weight: fontWeight, style: fontStyle, family: fontFamily)
-    let paragraph = NSMutableParagraphStyle()
-    paragraph.minimumLineHeight = lineHeight
-    paragraph.maximumLineHeight = lineHeight
-    paragraph.lineBreakMode = nowrap ? .byClipping : .byWordWrapping
-
-    let attributed = NSAttributedString(
-      string: text,
-      attributes: [
-        .font: font,
-        .paragraphStyle: paragraph,
-      ]
-    )
-    let bounds = attributed.boundingRect(
-      with: CGSize(width: maxWidth, height: CGFloat.greatestFiniteMagnitude),
-      options: [.usesLineFragmentOrigin, .usesFontLeading],
-      context: nil
-    )
-    let w = ceil(bounds.width * 100.0) / 100.0
-    let h = max(lineHeight, ceil(bounds.height * 100.0) / 100.0)
-    return "{\"width\":\(w),\"height\":\(h)}"
+private func withUtf8Bytes<R>(_ string: String, _ body: (UnsafePointer<UInt8>?, Int) -> R) -> R {
+  let bytes = Array(string.utf8)
+  if bytes.isEmpty {
+    return body(nil, 0)
+  }
+  return bytes.withUnsafeBufferPointer { buf in
+    body(buf.baseAddress, buf.count)
   }
 }
 
-private func skylineFont(size: CGFloat, weight: String, style: String, family: String? = nil) -> UIFont {
-  let clamped = max(1, size)
-  if let family, family.lowercased().contains("weui"), SkylineWeuiFont.registerIfNeeded(),
-     let custom = UIFont(name: "weui", size: clamped) {
-    return custom
-  }
-  let uiWeight: UIFont.Weight
-  switch weight {
-  case "100": uiWeight = .ultraLight
-  case "200": uiWeight = .thin
-  case "300": uiWeight = .light
-  case "500": uiWeight = .medium
-  case "600": uiWeight = .semibold
-  case "700", "bold": uiWeight = .bold
-  case "800": uiWeight = .heavy
-  case "900": uiWeight = .black
-  default: uiWeight = .regular
-  }
-  let base = UIFont.systemFont(ofSize: clamped, weight: uiWeight)
-  if style == "italic" || style == "oblique",
-     let desc = base.fontDescriptor.withSymbolicTraits([base.fontDescriptor.symbolicTraits, .traitItalic]) {
-    return UIFont(descriptor: desc, size: clamped)
-  }
-  return base
-}
-
-private func skylineColor(_ rgba: [Any]?) -> UIColor {
-  guard let rgba, rgba.count >= 4 else { return .clear }
-  let r = CGFloat((rgba[0] as? NSNumber)?.doubleValue ?? 0) / 255.0
-  let g = CGFloat((rgba[1] as? NSNumber)?.doubleValue ?? 0) / 255.0
-  let b = CGFloat((rgba[2] as? NSNumber)?.doubleValue ?? 0) / 255.0
-  let a = CGFloat((rgba[3] as? NSNumber)?.doubleValue ?? 0) / 255.0
-  return UIColor(red: r, green: g, blue: b, alpha: a)
-}
-
-private func skylineCGFloat(_ value: Any?, default fallback: CGFloat = 0) -> CGFloat {
-  if let num = value as? NSNumber { return CGFloat(num.doubleValue) }
-  return fallback
-}
-
-// MARK: - Native UIImage Cache for Skyline `<image>`
-
-@MainActor
-private final class SkylineNativeImageCache {
-  private enum Entry {
-    case loading(waiters: Set<String>)
-    case loaded(image: UIImage, notified: Set<String>)
-    case failed(message: String, notified: Set<String>)
-  }
-
-  private let appId: String
-  private let appRoot: URL
-  private var entries: [String: Entry] = [:]
-  private var disposed = false
-  var onImageLoaded: ((String, String, CGFloat, CGFloat) -> Void)?
-  var onImageError: ((String, String, String) -> Void)?
-
-  init(appId: String, appRoot: URL) {
-    self.appId = appId
-    self.appRoot = appRoot
-  }
-
-  func image(for src: String, nodeId: String) -> UIImage? {
-    guard !disposed, !src.isEmpty else { return nil }
-    if let existing = entries[src] {
-      switch existing {
-      case .loaded(let img, var notified):
-        if !notified.contains(nodeId) {
-          notified.insert(nodeId)
-          entries[src] = .loaded(image: img, notified: notified)
-          let w = img.size.width * img.scale
-          let h = img.size.height * img.scale
-          DispatchQueue.main.async { [weak self] in
-            guard let self, !self.disposed else { return }
-            self.onImageLoaded?(nodeId, src, w, h)
-          }
-        }
-        return img
-      case .failed(let msg, var notified):
-        if !notified.contains(nodeId) {
-          notified.insert(nodeId)
-          entries[src] = .failed(message: msg, notified: notified)
-          DispatchQueue.main.async { [weak self] in
-            guard let self, !self.disposed else { return }
-            self.onImageError?(nodeId, src, msg)
-          }
-        }
-        return nil
-      case .loading(var waiters):
-        waiters.insert(nodeId)
-        entries[src] = .loading(waiters: waiters)
-        return nil
-      }
-    }
-
-    // Attempt local bundle / file lookup synchronously first for instant first-frame paint.
-    if let localURL = resolveLocalURL(src), let data = try? Data(contentsOf: localURL), let img = UIImage(data: data) {
-      entries[src] = .loaded(image: img, notified: [nodeId])
-      let w = img.size.width * img.scale
-      let h = img.size.height * img.scale
-      DispatchQueue.main.async { [weak self] in
-        guard let self, !self.disposed else { return }
-        self.onImageLoaded?(nodeId, src, w, h)
-      }
-      return img
-    }
-
-    // Data URI support.
-    if src.hasPrefix("data:"), let url = URL(string: src), let data = try? Data(contentsOf: url), let img = UIImage(data: data) {
-      entries[src] = .loaded(image: img, notified: [nodeId])
-      let w = img.size.width * img.scale
-      let h = img.size.height * img.scale
-      DispatchQueue.main.async { [weak self] in
-        guard let self, !self.disposed else { return }
-        self.onImageLoaded?(nodeId, src, w, h)
-      }
-      return img
-    }
-
-    // Remote HTTP/HTTPS fetch.
-    guard let remoteURL = URL(string: src), remoteURL.scheme == "http" || remoteURL.scheme == "https" else {
-      let msg = "failed to resolve image: \(src)"
-      entries[src] = .failed(message: msg, notified: [nodeId])
-      DispatchQueue.main.async { [weak self] in
-        guard let self, !self.disposed else { return }
-        self.onImageError?(nodeId, src, msg)
-      }
-      return nil
-    }
-
-    entries[src] = .loading(waiters: [nodeId])
-    URLSession.shared.dataTask(with: remoteURL) { [weak self] data, _, error in
-      DispatchQueue.main.async {
-        guard let self, !self.disposed else { return }
-        let waiters: Set<String>
-        if case .loading(let w) = self.entries[src] { waiters = w } else { waiters = [] }
-        if let data, let img = UIImage(data: data) {
-          self.entries[src] = .loaded(image: img, notified: waiters)
-          let w = img.size.width * img.scale
-          let h = img.size.height * img.scale
-          for id in waiters {
-            self.onImageLoaded?(id, src, w, h)
-          }
-        } else {
-          let msg = error?.localizedDescription ?? "failed to load image: \(src)"
-          self.entries[src] = .failed(message: msg, notified: waiters)
-          for id in waiters {
-            self.onImageError?(id, src, msg)
-          }
-        }
-      }
-    }.resume()
+private func readOwnedRustString(_ call: (UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>, UnsafeMutablePointer<Int>) -> Int32) -> String? {
+  var outPtr: UnsafeMutablePointer<UInt8>?
+  var outLen: Int = 0
+  let rc = call(&outPtr, &outLen)
+  guard rc == TINY_SKYLINE_OK, let ptr = outPtr, outLen > 0 else {
     return nil
   }
-
-  func dispose() {
-    disposed = true
-    entries.removeAll()
-  }
-
-  func localImageData(for src: String) -> Data? {
-    guard !disposed, let localURL = resolveLocalURL(src) else { return nil }
-    return try? Data(contentsOf: localURL)
-  }
-
-  /// Async bytes fetch for http(s) image sources, used by the Flutter canvas
-  /// loadImage channel (local files are read synchronously above).
-  func loadRemoteImageData(for src: String, completion: @escaping (Data?) -> Void) -> Bool {
-    guard !disposed, let url = URL(string: src), url.scheme == "http" || url.scheme == "https" else { return false }
-    URLSession.shared.dataTask(with: url) { data, _, _ in
-      DispatchQueue.main.async { completion(data) }
-    }.resume()
-    return true
-  }
-
-  private func resolveLocalURL(_ src: String) -> URL? {
-    if src.hasPrefix("file://"), let url = URL(string: src), FileManager.default.fileExists(atPath: url.path) {
-      return url
-    }
-    var relative = src
-    if let url = URL(string: src), url.scheme == "tinyapp" {
-      relative = url.path
-    }
-    while relative.hasPrefix("/") { relative.removeFirst() }
-    let candidates = [
-      appRoot.appendingPathComponent(relative),
-      appRoot.appendingPathComponent("apps/\(appId)/assets/\(relative)"),
-      appRoot.appendingPathComponent("apps/\(appId)/\(relative)"),
-    ]
-    for candidate in candidates where FileManager.default.fileExists(atPath: candidate.path) {
-      return candidate
-    }
-    return nil
-  }
+  defer { tiny_skyline_free_buffer(ptr, outLen) }
+  let data = Data(bytes: ptr, count: outLen)
+  return String(data: data, encoding: .utf8)
 }
 
-// MARK: - UIKit touch overlay view (Flutter paints underneath)
+// MARK: - Native Skyline render surface (Persistent Flutter RenderObject + dart:ffi)
 
 @MainActor
-private final class SkylineCanvasView: UIView {
-  var displayList: [String: Any]?
-  /// Regions (in canvas coordinates) owned by Flutter's SliverList; UIKit
-  /// hit-testing returns nil there so Flutter receives the touch gestures.
-  var flutterPassthroughRects: [CGRect] = []
-
-  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-    if flutterPassthroughRects.contains(where: { $0.contains(point) }) { return nil }
-    return super.hitTest(point, with: event)
-  }
-  var onLayoutSizeChanged: ((CGSize) -> Void)?
-  var onTouchBeganPoint: ((CGPoint, Int) -> Void)?
-  var onTouchMovedPoint: ((CGPoint, Int) -> Void)?
-  var onTouchEndedPoint: ((CGPoint, Int) -> Void)?
-  var onTouchCancelledPoint: ((CGPoint, Int) -> Void)?
-
-  private var lastReportedSize: CGSize = .zero
-
-  override init(frame: CGRect) {
-    super.init(frame: frame)
-    backgroundColor = .clear
-    isOpaque = false
-    isMultipleTouchEnabled = true
-  }
-
-  required init?(coder: NSCoder) {
-    fatalError("init(coder:) is not implemented")
-  }
-
-  override func layoutSubviews() {
-    super.layoutSubviews()
-    if bounds.size.width > 0, bounds.size.height > 0, bounds.size != lastReportedSize {
-      lastReportedSize = bounds.size
-      onLayoutSizeChanged?(bounds.size)
-    }
-  }
-
-  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-    for touch in touches {
-      onTouchBeganPoint?(touch.location(in: self), ObjectIdentifier(touch).hashValue)
-    }
-  }
-
-  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-    for touch in touches {
-      onTouchMovedPoint?(touch.location(in: self), ObjectIdentifier(touch).hashValue)
-    }
-  }
-
-  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-    for touch in touches {
-      onTouchEndedPoint?(touch.location(in: self), ObjectIdentifier(touch).hashValue)
-    }
-  }
-
-  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-    for touch in touches {
-      onTouchCancelledPoint?(touch.location(in: self), ObjectIdentifier(touch).hashValue)
-    }
-  }
-
-}
-
-// MARK: - Native Skyline render surface (Flutter Engine backed)
-
-/// Native iOS Skyline page surface powered directly by Rust `tiny-skyline-core` (UniFFI).
-///
-/// Renders the Rust DisplayList through an embedded Flutter Engine (Dart Canvas /
-/// Impeller, Flutter Slivers for scroll-view), with **zero `WKWebView`** and **zero
-/// render-thread JS VM**, speaking Tiny's Bridge v1 JSON protocol directly with
-/// `HostCoreSession`. A transparent UIKit view on top handles touch/hit-testing.
-@MainActor
-final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelegate, UITextViewDelegate {
+final class SkylineRenderSurface: NSObject, TinyRenderSurface {
   let pageId: String
-  let appId: String
-  let appRoot: URL
-  let view = UIView()
   let rendererKind = "skyline"
-
+  let view: UIView
   var onReady: (() -> Void)?
   var onFrame: ((String) -> Void)?
   var onError: ((String) -> Void)?
+  var onRequestNavigateBack: (() -> Void)?
 
-  private let canvasView = SkylineCanvasView()
-  private let imageCache: SkylineNativeImageCache
-  private let skylinePage: RustSkylinePage
-  private let measurer = SkylineCoreTextMeasurer()
-  private var messageCounter = 0
+  /// Shared Flutter window session (multiple consecutive Skyline pages share one engine).
+  let session: SkylineWindowSession
+  let ownsSessionView: Bool
+
+  private let appId: String
+  private let appRoot: URL
+  private let windowId: UInt32
+  private var numericPageId: UInt32 = 0
+
   private var pagePath = ""
+  private var messageCounter = 0
   private var destroyed = false
-  private var activeInputNodeId: String?
-  private weak var activeTextField: UITextField?
-  private weak var activeTextView: UITextView?
 
-  // Flutter Engine rendering path: Flutter paints the Rust DisplayList via
-  // Dart Canvas / Impeller and owns scroll-view via Flutter Slivers, while
-  // the transparent UIKit canvas stays on top for touch handling.
-  private var flutterEngine: FlutterEngine?
-  private var flutterViewController: FlutterViewController?
-  private var flutterChannel: FlutterMethodChannel?
-  private var flutterDisplayList: String?
-  private var flutterScene: String?
-  private var lastFlutterDisplayList: String?
-  // Touch / hover / gesture / scroll state.
+  // Hover & gesture state driven by raw pointer events forwarded from Flutter over dart:ffi.
   private var activeHoverIds = Set<String>()
   private var hoverTimers: [String: Timer] = [:]
   private var activeTouch: (
@@ -387,76 +82,51 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
     last: CGPoint,
     lastTime: TimeInterval,
     hit: [String: Any],
-    scrollNodeId: String?,
     moved: Bool,
     longpressed: Bool,
     longpressTimer: Timer?,
     claimedPanId: String?
   )?
 
-  init(pageId: String, appId: String, appRoot: URL) throws {
+  init(
+    pageId: String,
+    appId: String,
+    appRoot: URL,
+    sharedSession: SkylineWindowSession? = nil
+  ) throws {
     self.pageId = pageId
     self.appId = appId
     self.appRoot = appRoot
-    self.imageCache = SkylineNativeImageCache(appId: appId, appRoot: appRoot)
 
     let scale = Float(UIScreen.main.scale)
     let initBounds = UIScreen.main.bounds
-    let vpJson = "{\"width\":\(Float(initBounds.width)),\"height\":\(Float(initBounds.height)),\"pixelRatio\":\(scale),\"baseFontSize\":16}"
-    self.skylinePage = try RustSkylinePage(viewportJson: vpJson, flagsJson: "{}")
-    try self.skylinePage.setTextMeasurer(measurer: measurer)
+    if let existing = sharedSession {
+      self.session = existing
+      self.ownsSessionView = false
+      self.view = UIView(frame: initBounds)
+      self.view.isUserInteractionEnabled = false
+      self.view.backgroundColor = .clear
+    } else {
+      let created = try SkylineEnginePool.shared.createWindowSession(bounds: initBounds, scale: scale)
+      self.session = created
+      self.ownsSessionView = true
+      self.view = created.hostView
+    }
+    self.windowId = self.session.windowId
+
     super.init()
 
-    view.backgroundColor = .white
-    view.clipsToBounds = true
-    canvasView.frame = view.bounds
-    canvasView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    view.addSubview(canvasView)
-
-    wireCallbacks()
-    installFlutterRenderer()
+    self.numericPageId = try self.session.attachPage(
+      self,
+      width: Float(initBounds.width),
+      height: Float(initBounds.height),
+      scale: scale
+    )
+    HostDebug.log("skyline page=\(pageId) attached to shared session window=\(windowId) pageNum=\(numericPageId) shared=\(!ownsSessionView)")
 
     DispatchQueue.main.async { [weak self] in
       guard let self, !self.destroyed else { return }
       self.onReady?()
-    }
-  }
-
-  private func wireCallbacks() {
-    imageCache.onImageLoaded = { [weak self] nodeId, _, width, height in
-      guard let self, !self.destroyed else { return }
-      _ = try? self.skylinePage.setImageMetrics(
-        id: nodeId,
-        naturalWidth: Float(width),
-        naturalHeight: Float(height)
-      )
-      self.layoutAndPaint()
-      self.emitTreeEvent(name: "load", nodeId: nodeId, detail: ["width": width, "height": height])
-    }
-    imageCache.onImageError = { [weak self] nodeId, _, errMsg in
-      guard let self, !self.destroyed else { return }
-      self.emitTreeEvent(name: "error", nodeId: nodeId, detail: ["errMsg": errMsg])
-    }
-
-    canvasView.onLayoutSizeChanged = { [weak self] size in
-      guard let self, !self.destroyed else { return }
-      let scale = Float(UIScreen.main.scale)
-      let vp = "{\"width\":\(Float(size.width)),\"height\":\(Float(size.height)),\"pixelRatio\":\(scale),\"baseFontSize\":16}"
-      try? self.skylinePage.setViewport(viewportJson: vp)
-      self.layoutAndPaint()
-    }
-
-    canvasView.onTouchBeganPoint = { [weak self] point, touchId in
-      self?.handleTouchBegan(point: point, touchId: touchId)
-    }
-    canvasView.onTouchMovedPoint = { [weak self] point, touchId in
-      self?.handleTouchMoved(point: point, touchId: touchId)
-    }
-    canvasView.onTouchEndedPoint = { [weak self] point, touchId in
-      self?.handleTouchEnded(point: point, touchId: touchId)
-    }
-    canvasView.onTouchCancelledPoint = { [weak self] point, touchId in
-      self?.handleTouchCancelled(point: point, touchId: touchId)
     }
   }
 
@@ -482,30 +152,39 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
   }
 
   func setVisible(_ visible: Bool) {
-    view.isHidden = !visible
-    view.alpha = visible ? 1 : 0
+    if ownsSessionView {
+      view.isHidden = !visible
+      view.alpha = visible ? 1 : 0
+    } else if visible {
+      session.hostView.isHidden = false
+      session.hostView.alpha = 1
+      session.hostView.superview?.bringSubviewToFront(session.hostView)
+    }
   }
 
   func destroy() {
     guard !destroyed else { return }
     destroyed = true
-    dismissNativeInput(emitBlur: false)
     for timer in hoverTimers.values { timer.invalidate() }
     hoverTimers.removeAll()
     activeTouch?.longpressTimer?.invalidate()
     activeTouch = nil
-    imageCache.dispose()
-    canvasView.removeFromSuperview()
-    view.removeFromSuperview()
+    session.detachPage(numericPageId: numericPageId, animated: true)
+    if !ownsSessionView {
+      view.removeFromSuperview()
+    }
     onReady = nil
     onFrame = nil
     onError = nil
+    onRequestNavigateBack = nil
   }
 
   /// Programmatic hit-test exposed internally for SwiftPM XCTest verification.
   func hitTestPoint(_ point: CGPoint) -> [String: Any]? {
     guard
-      let raw = try? skylinePage.hitTest(x: Float(point.x), y: Float(point.y)),
+      let raw = readOwnedRustString({ outPtr, outLen in
+        tiny_skyline_page_hit_test_json(windowId, numericPageId, Float(point.x), Float(point.y), outPtr, outLen)
+      }),
       raw != "null",
       let data = raw.data(using: .utf8),
       let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -513,7 +192,132 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
     return obj
   }
 
-  // MARK: - Bridge v1 Message Dispatch (No JS VM)
+  // MARK: - Native Events from Flutter (`dart:ffi` -> `tiny_skyline_dispatch_event`)
+
+  func handleNativeEvent(
+    windowId: UInt32,
+    numericPageId: UInt32,
+    numericNodeId: UInt32,
+    eventKind: UInt32,
+    payloadData: Data
+  ) {
+    guard !destroyed, windowId == self.windowId, numericPageId == self.numericPageId else { return }
+    let jsonObj = (try? JSONSerialization.jsonObject(with: payloadData)) as? [String: Any] ?? [:]
+
+    switch eventKind {
+    case TINY_SKYLINE_EVT_ENGINE_READY:
+      HostDebug.log("skyline flutter dart:ffi engine ready page=\(pageId) window=\(windowId)")
+
+    case TINY_SKYLINE_EVT_POINTER_DOWN:
+      let point = CGPoint(
+        x: (jsonObj["x"] as? NSNumber)?.doubleValue ?? 0,
+        y: (jsonObj["y"] as? NSNumber)?.doubleValue ?? 0
+      )
+      let touchId = (jsonObj["id"] as? NSNumber)?.intValue ?? 1
+      handleTouchBegan(point: point, touchId: touchId)
+
+    case TINY_SKYLINE_EVT_POINTER_MOVE:
+      let point = CGPoint(
+        x: (jsonObj["x"] as? NSNumber)?.doubleValue ?? 0,
+        y: (jsonObj["y"] as? NSNumber)?.doubleValue ?? 0
+      )
+      let touchId = (jsonObj["id"] as? NSNumber)?.intValue ?? 1
+      handleTouchMoved(point: point, touchId: touchId)
+
+    case TINY_SKYLINE_EVT_POINTER_UP:
+      let point = CGPoint(
+        x: (jsonObj["x"] as? NSNumber)?.doubleValue ?? 0,
+        y: (jsonObj["y"] as? NSNumber)?.doubleValue ?? 0
+      )
+      let touchId = (jsonObj["id"] as? NSNumber)?.intValue ?? 1
+      handleTouchEnded(point: point, touchId: touchId)
+
+    case TINY_SKYLINE_EVT_POINTER_CANCEL:
+      let point = CGPoint(
+        x: (jsonObj["x"] as? NSNumber)?.doubleValue ?? 0,
+        y: (jsonObj["y"] as? NSNumber)?.doubleValue ?? 0
+      )
+      let touchId = (jsonObj["id"] as? NSNumber)?.intValue ?? 1
+      handleTouchCancelled(point: point, touchId: touchId)
+
+    case TINY_SKYLINE_EVT_SCROLL:
+      if let id = jsonObj["id"] as? String {
+        emitTreeEvent(name: "scroll", nodeId: id, detail: [
+          "scrollLeft": jsonObj["scrollLeft"] ?? 0,
+          "scrollTop": jsonObj["scrollTop"] ?? 0,
+          "scrollWidth": jsonObj["scrollWidth"] ?? 0,
+          "scrollHeight": jsonObj["scrollHeight"] ?? 0,
+          "deltaX": jsonObj["deltaX"] ?? 0,
+          "deltaY": jsonObj["deltaY"] ?? 0,
+        ])
+        if (jsonObj["hitUpper"] as? Bool) == true {
+          emitTreeEvent(name: "scrolltoupper", nodeId: id, detail: ["direction": "top"])
+        }
+        if (jsonObj["hitLower"] as? Bool) == true {
+          emitTreeEvent(name: "scrolltolower", nodeId: id, detail: ["direction": "bottom"])
+        }
+      }
+
+    case TINY_SKYLINE_EVT_INPUT_CHANGE:
+      if let nodeStr = resolveNodeStringId(numericNodeId) {
+        let value = jsonObj["value"] as? String ?? ""
+        emitTreeEvent(name: "input", nodeId: nodeStr, detail: ["value": value, "cursor": value.count])
+      }
+
+    case TINY_SKYLINE_EVT_INPUT_FOCUS:
+      if let nodeStr = resolveNodeStringId(numericNodeId) {
+        emitTreeEvent(name: "focus", nodeId: nodeStr, detail: ["value": ""])
+      }
+
+    case TINY_SKYLINE_EVT_INPUT_BLUR:
+      if let nodeStr = resolveNodeStringId(numericNodeId) {
+        emitTreeEvent(name: "blur", nodeId: nodeStr, detail: ["value": ""])
+      }
+
+    case TINY_SKYLINE_EVT_IMAGE_LOAD:
+      if let nodeStr = resolveNodeStringId(numericNodeId) {
+        emitTreeEvent(name: "load", nodeId: nodeStr, detail: [
+          "width": jsonObj["width"] ?? 0,
+          "height": jsonObj["height"] ?? 0,
+        ])
+      }
+
+    case TINY_SKYLINE_EVT_IMAGE_ERROR:
+      if let nodeStr = resolveNodeStringId(numericNodeId) {
+        emitTreeEvent(name: "error", nodeId: nodeStr, detail: ["errMsg": jsonObj["errMsg"] ?? "load failed"])
+      }
+
+    case TINY_SKYLINE_EVT_NAVIGATE_BACK:
+      onRequestNavigateBack?()
+
+    case TINY_SKYLINE_EVT_SWIPER_CHANGE:
+      if let nodeStr = resolveNodeStringId(numericNodeId) {
+        emitTreeEvent(name: "change", nodeId: nodeStr, detail: [
+          "current": jsonObj["current"] ?? 0,
+          "source": "touch",
+        ])
+      }
+
+    case TINY_SKYLINE_EVT_SHEET_SIZE_CHANGE:
+      if let nodeStr = resolveNodeStringId(numericNodeId) {
+        emitTreeEvent(name: "sizeupdate", nodeId: nodeStr, detail: [
+          "size": jsonObj["size"] ?? 0.5,
+        ])
+      }
+
+    default:
+      break
+    }
+  }
+
+  private func resolveNodeStringId(_ numericNodeId: UInt32) -> String? {
+    guard numericNodeId != 0 else { return nil }
+    return readOwnedRustString { outPtr, outLen in
+      tiny_skyline_page_node_string_id(windowId, numericPageId, numericNodeId, outPtr, outLen)
+    }
+  }
+
+  // MARK: - Bridge v1 Message Dispatch
 
   private func handleMessage(_ message: [String: Any]) {
     let kind = message["kind"] as? String ?? ""
@@ -566,18 +370,15 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
 
     if domain == "tree" && method == "measure" && kind == "control" {
       let ids = payload["ids"] as? [String] ?? []
-      let result = measureNodeIds(ids)
-      sendReply(replyTo: messageId, domain: domain, method: method, result: result)
+      sendReply(replyTo: messageId, domain: domain, method: method, result: measureNodeIds(ids))
       return
     }
 
     if domain == "tree" && method == "inspectTree" && kind == "control" {
-      let tree = inspectTreeObject() ?? NSNull()
-      sendReply(replyTo: messageId, domain: domain, method: method, result: tree)
+      sendReply(replyTo: messageId, domain: domain, method: method, result: inspectTreeObject() ?? NSNull())
       return
     }
 
-    // Acknowledge any other control RPC cleanly so HostCore never times out waiting.
     if kind == "control" && !messageId.isEmpty {
       sendReply(replyTo: messageId, domain: domain, method: method, result: [:])
     }
@@ -588,20 +389,22 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
       pagePath = path
     }
     if let flags = payload["skylineOptions"], let json = encodeJSON(flags) {
-      try? skylinePage.setFeatureFlags(flagsJson: json)
+      withUtf8Bytes(json) { ptr, len in
+        _ = tiny_skyline_page_set_feature_flags_json(windowId, numericPageId, ptr, len)
+      }
     }
     if let sheets = payload["skylineStyles"] as? [[String: Any]], !sheets.isEmpty {
-      try? skylinePage.clearStyleSheets()
+      _ = tiny_skyline_page_clear_style_sheets(windowId, numericPageId)
       for sheet in sheets {
-        var normalized: [String: Any] = [
-          "path": sheet["path"] as? String ?? "",
-          "content": sheet["content"] as? String ?? "",
-        ]
-        if let scopeId = (sheet["scopeId"] as? NSNumber)?.intValue, scopeId > 0 {
-          normalized["scopeId"] = scopeId
-        }
-        if let json = encodeJSON(normalized) {
-          try? skylinePage.appendStyleSheet(sheetJson: json)
+        let path = sheet["path"] as? String ?? ""
+        let content = sheet["content"] as? String ?? ""
+        let scope = UInt32(max(0, (sheet["scopeId"] as? NSNumber)?.intValue ?? 0))
+        withUtf8Bytes(path) { pPtr, pLen in
+          withUtf8Bytes(content) { cPtr, cLen in
+            _ = tiny_skyline_page_append_source_stylesheet(
+              windowId, numericPageId, pPtr, pLen, cPtr, cLen, scope
+            )
+          }
         }
       }
     }
@@ -612,15 +415,21 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
        !rootViewId.isEmpty {
       ops.append(["op": "setRoot", "id": rootViewId])
     }
-    if canvasView.bounds.width > 0 && canvasView.bounds.height > 0 {
-      let scale = Float(UIScreen.main.scale)
-      let vp = "{\"width\":\(Float(canvasView.bounds.width)),\"height\":\(Float(canvasView.bounds.height)),\"pixelRatio\":\(scale),\"baseFontSize\":16}"
-      try? skylinePage.setViewport(viewportJson: vp)
+    let effectiveBounds = session.hostView.bounds
+    if effectiveBounds.width > 0 && effectiveBounds.height > 0 {
+      _ = tiny_skyline_page_set_viewport(
+        windowId,
+        numericPageId,
+        Float(effectiveBounds.width),
+        Float(effectiveBounds.height),
+        Float(UIScreen.main.scale)
+      )
     }
     if let opsJson = encodeJSON(ops) {
-      try? skylinePage.applyOps(opsJson: opsJson)
+      withUtf8Bytes(opsJson) { ptr, len in
+        _ = tiny_skyline_page_apply_ops_json(windowId, numericPageId, ptr, len)
+      }
     }
-    layoutAndPaint()
 
     sendBridgeMessage(
       kind: "event",
@@ -634,243 +443,21 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
   private func handleTreePatch(_ payload: [String: Any]) {
     let ops = filterSkylineOps(payload["nodeOps"] as? [[String: Any]] ?? [])
     if !ops.isEmpty, let opsJson = encodeJSON(ops) {
-      try? skylinePage.applyOps(opsJson: opsJson)
-      layoutAndPaint()
+      withUtf8Bytes(opsJson) { ptr, len in
+        _ = tiny_skyline_page_apply_ops_json(windowId, numericPageId, ptr, len)
+      }
     }
     acknowledgeTokens(payload["ack"] as? [String])
-  }
-
-  private func installFlutterRenderer() {
-    let engine = FlutterEngine(name: "tiny.skyline.live.\(pageId)", project: nil)
-    engine.run(withEntrypoint: "skylineLiveMain")
-    let controller = FlutterViewController(engine: engine, nibName: nil, bundle: nil)
-    guard let flutterView = controller.view else { return }
-    flutterView.frame = view.bounds
-    flutterView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    view.insertSubview(flutterView, at: 0)
-
-    let channel = FlutterMethodChannel(
-      name: "tiny.skyline.live",
-      binaryMessenger: engine.binaryMessenger
-    )
-    channel.setMethodCallHandler { [weak self] call, result in
-      if call.method == "ready" {
-        result(nil)
-        if let self { HostDebug.log("skyline flutter ready page=\(self.pageId)") }
-        self?.pushFlutterDisplayList()
-        self?.scheduleFlutterScrollTestIfNeeded()
-        self?.scheduleFlutterTapTestIfNeeded()
-        self?.scheduleFlutterHorizontalScrollTestIfNeeded()
-        self?.scheduleFlutterGestureTestIfNeeded()
-      } else if call.method == "loadImage", let src = call.arguments as? String {
-        if let data = self?.imageCache.localImageData(for: src) {
-          result(FlutterStandardTypedData(bytes: data))
-        } else if let self, self.imageCache.loadRemoteImageData(for: src, completion: { data in
-          if let data { result(FlutterStandardTypedData(bytes: data)) } else { result(nil) }
-        }) {
-          // completion will call result asynchronously
-        } else {
-          result(nil)
-        }
-      } else if call.method == "pointerDown" || call.method == "pointerMove" ||
-                call.method == "pointerUp" || call.method == "pointerCancel",
-                let args = call.arguments as? [String: Any],
-                let self {
-        // Raw pointer stream from Flutter scroll-view children: feed Skyline's
-        // touch/gesture arbitration but keep Flutter's Scrollable owning scroll.
-        let point = CGPoint(x: skylineCGFloat(args["x"]), y: skylineCGFloat(args["y"]))
-        let touchId = (args["id"] as? NSNumber)?.intValue ?? 1
-        switch call.method {
-        case "pointerDown": self.handleTouchBegan(point: point, touchId: touchId)
-        case "pointerMove": self.handleTouchMoved(point: point, touchId: touchId, fromFlutter: true)
-        case "pointerUp": self.handleTouchEnded(point: point, touchId: touchId)
-        default: self.handleTouchCancelled(point: point, touchId: touchId)
-        }
-        result(nil)
-      } else if call.method == "tapAt",
-                let args = call.arguments as? [String: Any],
-                let self {
-        // Pointer events inside a Flutter SliverList area are recognised by
-        // Flutter's GestureDetector (tap, scroll...); feed the tap back into
-        // the Skyline hit-test/tap dispatch pipeline.
-        let point = CGPoint(x: skylineCGFloat(args["x"]), y: skylineCGFloat(args["y"]))
-        self.handleTouchBegan(point: point, touchId: 999001)
-        self.handleTouchEnded(point: point, touchId: 999001)
-        result(nil)
-      } else if call.method == "scrollTo",
-                let args = call.arguments as? [String: Any],
-                let id = args["id"] as? String,
-                let self {
-        let left = (args["left"] as? NSNumber)?.floatValue
-        let top = (args["top"] as? NSNumber)?.floatValue
-        if let raw = try? self.skylinePage.scrollNodeTo(id: id, scrollLeft: left, scrollTop: top),
-           raw != "null" {
-          self.handleScrollChange(raw)
-        }
-        result(nil)
-      } else {
-        result(FlutterMethodNotImplemented)
-      }
-    }
-    flutterEngine = engine
-    flutterViewController = controller
-    flutterChannel = channel
-    HostDebug.log("skyline flutter renderer installed page=\(pageId)")
-
-    // The transparent UIKit canvas stays on top to keep the existing
-    // touch/gesture handling; Flutter renders underneath.
-  }
-
-  /// Walk drawImage commands and let the native image cache start loading so
-  /// natural sizes (widthFix/etc) and load events still work in Flutter mode.
-  private func primeFlutterImages(_ raw: String) {
-    guard
-      let data = raw.data(using: .utf8),
-      let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-      let commands = parsed["commands"] as? [[String: Any]]
-    else { return }
-    for cmd in commands where (cmd["op"] as? String) == "drawImage" {
-      guard let src = cmd["src"] as? String, let nodeId = cmd["nodeId"] as? String else { continue }
-      _ = imageCache.image(for: src, nodeId: nodeId)
-    }
-  }
-
-  /// Verification hook: with -TINY_SKYLINE_FLUTTER_SCROLL_TEST, scroll the first
-  /// <scroll-view> by 30px from the native side after the scene arrived. This
-  /// exercises the native → Flutter Sliver sync (didUpdateWidget jumpTo) and the
-  /// resulting Flutter → native scrollTo round-trip.
-  private func scheduleFlutterScrollTestIfNeeded() {
-    guard ProcessInfo.processInfo.arguments.contains("-TINY_SKYLINE_FLUTTER_SCROLL_TEST") else { return }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-      guard
-        let self,
-        let scene = self.flutterScene,
-        let data = scene.data(using: .utf8),
-        let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-        let views = root["scrollViews"] as? [[String: Any]],
-        let id = views.first?["id"] as? String
-      else { return }
-      if let raw = try? self.skylinePage.scrollNodeTo(id: id, scrollLeft: nil, scrollTop: 30),
-         raw != "null" {
-        self.handleScrollChange(raw)
-      }
-    }
-  }
-
-  /// Verification hook: with -TINY_SKYLINE_FLUTTER_GESTURE_TEST, Dart
-  /// synthesizes a pointer drag through Flutter's GestureBinding to exercise
-  /// the Scrollable gesture path end to end.
-  private func scheduleFlutterGestureTestIfNeeded() {
-    guard ProcessInfo.processInfo.arguments.contains("-TINY_SKYLINE_FLUTTER_GESTURE_TEST") else { return }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-      self?.flutterChannel?.invokeMethod("debugDrag", arguments: nil)
-    }
-  }
-
-  /// Verification hook: with -TINY_SKYLINE_FLUTTER_SCROLL_X_TEST, scroll the
-  /// first horizontal scroll-view (nested under the page scroll-view) to
-  /// scrollLeft 80 to exercise the nested horizontal Sliver path.
-  private func scheduleFlutterHorizontalScrollTestIfNeeded() {
-    guard ProcessInfo.processInfo.arguments.contains("-TINY_SKYLINE_FLUTTER_SCROLL_X_TEST") else { return }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-      guard let self, let scene = self.flutterScene else { return }
-      let data = scene.data(using: .utf8) ?? Data()
-      let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-      let views = root?["scrollViews"] as? [[String: Any]] ?? []
-      guard let id = self.firstHorizontalScrollViewId(in: views) else { return }
-      if let raw = try? self.skylinePage.scrollNodeTo(id: id, scrollLeft: 80, scrollTop: nil),
-         raw != "null" {
-        self.handleScrollChange(raw)
-      }
-    }
-  }
-
-  private func firstHorizontalScrollViewId(in views: [[String: Any]]) -> String? {
-    for view in views {
-      if (view["scrollX"] as? Bool) == true, let id = view["id"] as? String { return id }
-      for child in view["children"] as? [[String: Any]] ?? [] {
-        let nested = child["scrollViews"] as? [[String: Any]] ?? []
-        if let hit = firstHorizontalScrollViewId(in: nested) { return hit }
-      }
-    }
-    return nil
-  }
-
-  /// Verification hook: with -TINY_SKYLINE_FLUTTER_TAP_TEST, ask Dart to tap
-  /// the last SliverList child (view-demo's sv-item-4 bindtap -> hit4=1).
-  private func scheduleFlutterTapTestIfNeeded() {
-    guard ProcessInfo.processInfo.arguments.contains("-TINY_SKYLINE_FLUTTER_TAP_TEST") else { return }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-      self?.flutterChannel?.invokeMethod("debugTap", arguments: nil)
-    }
-  }
-
-  private func pushFlutterDisplayList() {
-    guard let channel = flutterChannel else { return }
-    if let scene = flutterScene {
-      channel.invokeMethod("updateScene", arguments: scene)
-    } else if let raw = flutterDisplayList {
-      channel.invokeMethod("updateDisplayList", arguments: raw)
-    }
-  }
-
-  /// Parse the Flutter Sliver scene and remember the scroll-view rects for
-  /// UIKit hit-test passthrough (touches there go to Flutter's scroll view).
-  private func updateFlutterPassthroughRegions(_ raw: String) {
-    guard
-      let data = raw.data(using: .utf8),
-      let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-      let views = root["scrollViews"] as? [[String: Any]]
-    else {
-      canvasView.flutterPassthroughRects = []
-      return
-    }
-    canvasView.flutterPassthroughRects = flutterScrollViewRects(views)
-  }
-
-  /// Flattens the hierarchical Flutter scene (top-level scrollViews plus nested
-  /// child scrollViews) into UIKit hit-test passthrough rects.
-  private func flutterScrollViewRects(_ views: [[String: Any]]) -> [CGRect] {
-    var rects: [CGRect] = []
-    for view in views {
-      rects.append(CGRect(
-        x: skylineCGFloat(view["x"]),
-        y: skylineCGFloat(view["y"]),
-        width: skylineCGFloat(view["width"]),
-        height: skylineCGFloat(view["height"])
-      ))
-      for child in view["children"] as? [[String: Any]] ?? [] {
-        let nested = child["scrollViews"] as? [[String: Any]] ?? []
-        rects.append(contentsOf: flutterScrollViewRects(nested))
-      }
-    }
-    return rects
-  }
-
-  private func layoutAndPaint() {
-    guard let raw = try? skylinePage.layoutAndPaint() else { return }
-    flutterDisplayList = raw
-    if raw != lastFlutterDisplayList {
-      lastFlutterDisplayList = raw
-      primeFlutterImages(raw)
-    }
-    if let data = raw.data(using: .utf8),
-       let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-      // Kept up to date for native input overlays (presentNativeInput looks up
-      // drawInput commands); the UIKit canvas itself is transparent and paints nothing.
-      canvasView.displayList = parsed
-    }
-    if let scene = try? skylinePage.flutterSliverSceneJson() {
-      flutterScene = scene
-      updateFlutterPassthroughRegions(scene)
-    }
-    pushFlutterDisplayList()
   }
 
   private func measureNodeIds(_ ids: [String]) -> [String: Any] {
     guard
       let idsJson = encodeJSON(ids),
-      let raw = try? skylinePage.measure(idsJson: idsJson),
+      let raw = withUtf8Bytes(idsJson, { ptr, len in
+        readOwnedRustString { outPtr, outLen in
+          tiny_skyline_page_measure_json(windowId, numericPageId, ptr, len, outPtr, outLen)
+        }
+      }),
       let data = raw.data(using: .utf8),
       let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     else { return [:] }
@@ -879,7 +466,9 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
 
   private func inspectTreeObject() -> Any? {
     guard
-      let raw = try? skylinePage.inspectTree(),
+      let raw = readOwnedRustString({ outPtr, outLen in
+        tiny_skyline_page_inspect_tree_json(windowId, numericPageId, outPtr, outLen)
+      }),
       raw != "null",
       let data = raw.data(using: .utf8)
     else { return nil }
@@ -896,17 +485,11 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
     )
   }
 
-  // MARK: - Touch, Hover, Scroll & Gesture Routing
+  // MARK: - Touch, Hover & Gesture Routing (fed by Flutter `dart:ffi`)
 
   private func handleTouchBegan(point: CGPoint, touchId: Int) {
     guard let hit = hitTestPoint(point) else { return }
     activeTouch?.longpressTimer?.invalidate()
-    let scrollId = (try? skylinePage.findScrollableAt(
-      x: Float(point.x),
-      y: Float(point.y),
-      allowX: true,
-      allowY: true
-    )) ?? nil
 
     let timer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: false) { [weak self] _ in
       Task { @MainActor in
@@ -922,7 +505,6 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
       last: point,
       lastTime: Date().timeIntervalSince1970,
       hit: hit,
-      scrollNodeId: scrollId,
       moved: false,
       longpressed: false,
       longpressTimer: timer,
@@ -932,7 +514,7 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
     emitPointerEvent(name: "touchstart", hit: hit, point: point, touchId: touchId)
   }
 
-  private func handleTouchMoved(point: CGPoint, touchId: Int, fromFlutter: Bool = false) {
+  private func handleTouchMoved(point: CGPoint, touchId: Int) {
     guard var state = activeTouch, state.id == touchId else { return }
     let now = Date().timeIntervalSince1970
     let dt = max(0.001, now - state.lastTime)
@@ -940,15 +522,13 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
     let stepDy = point.y - state.last.y
     let totalDx = point.x - state.start.x
     let totalDy = point.y - state.start.y
-    let dist = hypot(totalDx, totalDy)
 
-    if dist > 10 {
+    if hypot(totalDx, totalDy) > 10 {
       state.moved = true
       state.longpressTimer?.invalidate()
       state.longpressTimer = nil
     }
 
-    // Gesture recognition for pan / horizontal-drag / vertical-drag handlers along hit path.
     if state.moved, let gestures = state.hit["gestures"] as? [[String: Any]] {
       if state.claimedPanId == nil {
         for g in gestures {
@@ -967,16 +547,6 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
         let tag = gestures.first(where: { ($0["id"] as? String) == gid })?["tag"] as? String ?? ""
         emitGestureEvent(nodeId: gid, state: 2, point: point, start: state.start, delta: CGPoint(x: stepDx, y: stepDy), velocity: CGPoint(x: stepDx / dt, y: stepDy / dt), tag: tag)
       }
-    }
-
-    if !fromFlutter, state.moved, state.claimedPanId == nil, let svId = state.scrollNodeId {
-      if let raw = try? skylinePage.scrollNodeBy(id: svId, deltaX: Float(-stepDx), deltaY: Float(-stepDy)) {
-        handleScrollChange(raw)
-      }
-    } else if !fromFlutter, state.moved, state.claimedPanId == nil, state.scrollNodeId == nil {
-      let curTop = (try? skylinePage.scrollTop()) ?? 0
-      try? skylinePage.setScrollTop(scrollTop: curTop + Float(-stepDy))
-      layoutAndPaint()
     }
 
     state.last = point
@@ -1004,119 +574,8 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
         emitGestureEvent(nodeId: gid, state: 2, point: point, start: state.start, delta: .zero, velocity: .zero, tag: tag)
         emitGestureEvent(nodeId: gid, state: 3, point: point, start: state.start, delta: .zero, velocity: .zero, tag: tag)
       }
-      let tag = releaseHit["tag"] as? String ?? ""
-      if tag == "input" || tag == "textarea" {
-        presentNativeInput(hit: releaseHit)
-      } else if activeInputNodeId != nil {
-        dismissNativeInput(emitBlur: true)
-      }
       emitPointerEvent(name: "tap", hit: releaseHit, point: point, touchId: touchId)
     }
-  }
-
-  // MARK: - Native UIKit Input Overlay (UITextField / UITextView, Zero WKWebView)
-
-  private func presentNativeInput(hit: [String: Any]) {
-    guard
-      let nodeId = hit["targetId"] as? String,
-      let commands = canvasView.displayList?["commands"] as? [[String: Any]],
-      let cmd = commands.first(where: { ($0["op"] as? String) == "drawInput" && ($0["nodeId"] as? String) == nodeId }),
-      (cmd["disabled"] as? Bool) != true
-    else { return }
-    if activeInputNodeId == nodeId {
-      activeTextField?.becomeFirstResponder()
-      activeTextView?.becomeFirstResponder()
-      return
-    }
-    dismissNativeInput(emitBlur: true)
-    let rect = hit["rect"] as? [String: Any] ?? [:]
-    let frame = CGRect(
-      x: skylineCGFloat(rect["left"]),
-      y: skylineCGFloat(rect["top"]),
-      width: max(20, skylineCGFloat(rect["width"])),
-      height: max(24, skylineCGFloat(rect["height"]))
-    )
-    let fontSize = max(10, skylineCGFloat(cmd["fontSize"], default: 15))
-    let font = skylineFont(size: fontSize, weight: cmd["fontWeight"] as? String ?? "400", style: "normal", family: cmd["fontFamily"] as? String)
-    let color = skylineColor(cmd["color"] as? [Any])
-    let value = cmd["value"] as? String ?? ""
-    let placeholder = cmd["placeholder"] as? String ?? ""
-    let multiline = (cmd["multiline"] as? Bool) ?? false
-
-    activeInputNodeId = nodeId
-    try? skylinePage.setInputFocused(id: nodeId)
-    layoutAndPaint()
-
-    if multiline {
-      let tv = UITextView(frame: frame)
-      tv.text = value
-      tv.font = font
-      tv.textColor = color
-      tv.backgroundColor = .clear
-      tv.textContainerInset = UIEdgeInsets(top: 6, left: 2, bottom: 6, right: 2)
-      tv.delegate = self
-      canvasView.addSubview(tv)
-      activeTextView = tv
-      tv.becomeFirstResponder()
-    } else {
-      let tf = UITextField(frame: frame.insetBy(dx: 6, dy: 0))
-      tf.text = value
-      tf.placeholder = placeholder
-      tf.font = font
-      tf.textColor = color
-      tf.backgroundColor = .clear
-      tf.borderStyle = .none
-      tf.isSecureTextEntry = (cmd["password"] as? Bool) == true
-      let inputType = cmd["inputType"] as? String ?? "text"
-      if inputType == "number" { tf.keyboardType = .numberPad }
-      else if inputType == "digit" { tf.keyboardType = .decimalPad }
-      tf.delegate = self
-      tf.addTarget(self, action: #selector(handleTextFieldEditingChanged(_:)), for: .editingChanged)
-      canvasView.addSubview(tf)
-      activeTextField = tf
-      tf.becomeFirstResponder()
-    }
-    emitTreeEvent(name: "focus", nodeId: nodeId, detail: ["value": value, "height": 0])
-  }
-
-  private func dismissNativeInput(emitBlur: Bool) {
-    guard let nodeId = activeInputNodeId else { return }
-    let finalValue = activeTextField?.text ?? activeTextView?.text ?? ""
-    activeInputNodeId = nil
-    activeTextField?.resignFirstResponder()
-    activeTextField?.removeFromSuperview()
-    activeTextField = nil
-    activeTextView?.resignFirstResponder()
-    activeTextView?.removeFromSuperview()
-    activeTextView = nil
-    try? skylinePage.setInputFocused(id: nil)
-    _ = try? skylinePage.setInputValue(id: nodeId, value: finalValue)
-    if emitBlur {
-      emitTreeEvent(name: "blur", nodeId: nodeId, detail: ["value": finalValue])
-    }
-    layoutAndPaint()
-  }
-
-  @objc private func handleTextFieldEditingChanged(_ sender: UITextField) {
-    guard let nodeId = activeInputNodeId else { return }
-    let next = sender.text ?? ""
-    _ = try? skylinePage.setInputValue(id: nodeId, value: next)
-    emitTreeEvent(name: "input", nodeId: nodeId, detail: ["value": next, "cursor": next.count, "keyCode": 0])
-  }
-
-  func textFieldShouldReturn(_ textField: UITextField) -> Bool {
-    if let nodeId = activeInputNodeId {
-      emitTreeEvent(name: "confirm", nodeId: nodeId, detail: ["value": textField.text ?? ""])
-    }
-    dismissNativeInput(emitBlur: true)
-    return true
-  }
-
-  func textViewDidChange(_ textView: UITextView) {
-    guard let nodeId = activeInputNodeId else { return }
-    let next = textView.text ?? ""
-    _ = try? skylinePage.setInputValue(id: nodeId, value: next)
-    emitTreeEvent(name: "input", nodeId: nodeId, detail: ["value": next, "cursor": next.count, "keyCode": 0])
   }
 
   private func handleTouchCancelled(point: CGPoint, touchId: Int) {
@@ -1130,13 +589,30 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
     emitPointerEvent(name: "touchcancel", hit: state.hit, point: point, touchId: touchId)
   }
 
+  private func hoverConfig(for nodeId: String) -> [String: Any]? {
+    guard
+      let raw = withUtf8Bytes(nodeId, { ptr, len in
+        readOwnedRustString { outPtr, outLen in
+          tiny_skyline_page_hover_config_json(windowId, numericPageId, ptr, len, outPtr, outLen)
+        }
+      }),
+      raw != "null",
+      let data = raw.data(using: .utf8),
+      let cfg = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    else { return nil }
+    return cfg
+  }
+
+  private func setHoverActive(nodeId: String, active: Bool) {
+    withUtf8Bytes(nodeId) { ptr, len in
+      _ = tiny_skyline_page_set_hover_active(windowId, numericPageId, ptr, len, active ? 1 : 0)
+    }
+  }
+
   private func startHover(path: [String]) {
     for nodeId in path {
       guard
-        let raw = try? skylinePage.hoverConfig(id: nodeId),
-        raw != "null",
-        let data = raw.data(using: .utf8),
-        let cfg = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        let cfg = hoverConfig(for: nodeId),
         let classes = cfg["classes"] as? [String],
         !classes.isEmpty
       else { continue }
@@ -1145,9 +621,7 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
       let activate = { [weak self] in
         guard let self, !self.destroyed else { return }
         self.activeHoverIds.insert(nodeId)
-        if (try? self.skylinePage.setHoverActive(id: nodeId, active: true)) == true {
-          self.layoutAndPaint()
-        }
+        self.setHoverActive(nodeId: nodeId, active: true)
       }
       if startMs <= 0 {
         activate()
@@ -1162,22 +636,12 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
 
   private func endHover() {
     for nodeId in Array(activeHoverIds) {
-      let stayMs: Double
-      if let raw = try? skylinePage.hoverConfig(id: nodeId),
-         raw != "null",
-         let data = raw.data(using: .utf8),
-         let cfg = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-        stayMs = (cfg["stayTime"] as? NSNumber)?.doubleValue ?? 400
-      } else {
-        stayMs = 400
-      }
+      let stayMs = (hoverConfig(for: nodeId)?["stayTime"] as? NSNumber)?.doubleValue ?? 400
       hoverTimers[nodeId]?.invalidate()
       let deactivate = { [weak self] in
         guard let self, !self.destroyed else { return }
         self.activeHoverIds.remove(nodeId)
-        if (try? self.skylinePage.setHoverActive(id: nodeId, active: false)) == true {
-          self.layoutAndPaint()
-        }
+        self.setHoverActive(nodeId: nodeId, active: false)
       }
       if stayMs <= 0 {
         deactivate()
@@ -1189,38 +653,13 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, UITextFieldDelega
     }
   }
 
-  private func handleScrollChange(_ raw: String) {
-    guard
-      raw != "null",
-      let data = raw.data(using: .utf8),
-      let change = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-      let id = change["id"] as? String
-    else { return }
-    layoutAndPaint()
-    emitTreeEvent(name: "scroll", nodeId: id, detail: [
-      "scrollLeft": change["scrollLeft"] ?? 0,
-      "scrollTop": change["scrollTop"] ?? 0,
-      "scrollWidth": change["scrollWidth"] ?? 0,
-      "scrollHeight": change["scrollHeight"] ?? 0,
-      "deltaX": change["deltaX"] ?? 0,
-      "deltaY": change["deltaY"] ?? 0,
-    ])
-    if (change["hitUpper"] as? Bool) == true {
-      emitTreeEvent(name: "scrolltoupper", nodeId: id, detail: ["direction": "top"])
-    }
-    if (change["hitLower"] as? Bool) == true {
-      emitTreeEvent(name: "scrolltolower", nodeId: id, detail: ["direction": "bottom"])
-    }
-  }
-
   private func emitPointerEvent(name: String, hit: [String: Any], point: CGPoint, touchId: Int) {
     guard let targetId = hit["targetId"] as? String else { return }
     let rect = hit["rect"] as? [String: Any] ?? [:]
-    let scrollTop = Double((try? skylinePage.scrollTop()) ?? 0)
     let touchPoint: [String: Any] = [
       "identifier": touchId,
       "pageX": Double(point.x),
-      "pageY": Double(point.y) + scrollTop,
+      "pageY": Double(point.y),
       "clientX": Double(point.x),
       "clientY": Double(point.y),
       "x": Double(point.x),

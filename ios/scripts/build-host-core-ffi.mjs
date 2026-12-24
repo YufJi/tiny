@@ -69,6 +69,10 @@ await fsp.copyFile(
   path.join(bindingsDir, 'tiny_host_core_ffiFFI.h'),
   path.join(headerDir, 'tiny_host_core_ffiFFI.h'),
 )
+await fsp.copyFile(
+  path.join(nativeDir, 'skyline-ffi/include/tiny_skyline_ffi.h'),
+  path.join(headerDir, 'tiny_skyline_ffi.h'),
+)
 for (const generated of [
   'tiny_host_core_ffiFFI.h',
   'tiny_host_core_ffiFFI.modulemap',

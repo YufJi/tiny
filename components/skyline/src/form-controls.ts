@@ -114,30 +114,15 @@ export function registerSkylineFormControlComponents(
   // --- button ---
   // Ported from WeChat Skyline 3.17.5 WARenderContext E("button"): the state is
   // expressed as wx-button-* classes (StyleSegmentIndex.TEMP_EXTRA) toggled by
-  // property observers, the template is the slot only, and the UA CSS lives in
-  // styles.ts verbatim. Tiny still wraps the slot in .sky-btn-inner because the
-  // style engine has no ::before/pseudo-element or background-image support
-  // (WeChat draws the loading spinner with button.wx-button-loading::before).
+  // property observers, the template is a pure <slot/>, and the loading spinner
+  // is drawn by Rust/Flutter via `button.wx-button-loading::before` + `@keyframes`.
   register(
     'button',
     space
       .defineWithMethodCaller(skylineBuiltinTag('button'))
       .template(
-        createSkylineTemplate((ctx, d) => {
-          const disabled = Boolean(d.disabled)
-          ctx.el(
-            'view',
-            {
-              class: 'sky-btn-inner',
-              on: { tap: '_onTap' },
-            },
-            (c) => {
-              c.if(d.loading ? 1 : 0, (lc) => {
-                if (d.loading) lc.el('view', { class: 'sky-btn-spinner' })
-              })
-              c.slot()
-            },
-          )
+        createSkylineTemplate((ctx) => {
+          ctx.slot()
         }) as never,
       )
       .options({ multipleSlots: false, writeIdToDOM: true })
@@ -217,6 +202,9 @@ export function registerSkylineFormControlComponents(
         anyThis.setAttribute?.('hover-class', String(data.hoverClass ?? 'button-hover'))
         anyThis.setAttribute?.('hover-start-time', String(data.hoverStartTime ?? 20))
         anyThis.setAttribute?.('hover-stay-time', String(data.hoverStayTime ?? 70))
+        this.addListener('tap', () => {
+          ;(this.getMethodCaller?.() as unknown as { _onTap?: () => void })?._onTap?.()
+        })
       })
       .methods({
         _onTap(this: glassEasel.GeneralComponent) {

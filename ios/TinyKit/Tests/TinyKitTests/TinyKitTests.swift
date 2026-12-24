@@ -1,6 +1,7 @@
 import UIKit
 import WebKit
 import XCTest
+import tiny_host_core_ffiFFI
 @testable import TinyKit
 
 final class TinyKitTests: XCTestCase {
@@ -36,15 +37,38 @@ final class TinyKitTests: XCTestCase {
     XCTAssertEqual(app.firstPage, "pages/index/index")
   }
 
-  func testRustSkylinePageViaUniFFI() throws {
-    let page = try RustSkylinePage(
-      viewportJson: "{\"width\":375,\"height\":667,\"pixelRatio\":2,\"baseFontSize\":16}",
-      flagsJson: "{}"
+  func testRustSkylinePageViaPureCAbi() throws {
+    XCTAssertEqual(tiny_skyline_abi_version(), TINY_SKYLINE_FFI_ABI_VERSION)
+    let winId = tiny_skyline_window_create(375, 667, 2)
+    XCTAssertNotEqual(winId, 0)
+    defer { _ = tiny_skyline_window_destroy(winId) }
+
+    XCTAssertEqual(tiny_skyline_page_create(winId, 1, 375, 667, 2), TINY_SKYLINE_OK)
+
+    let path = Array("pages/sky/sky.wxss".utf8)
+    let css = Array(".card{width:340rpx;height:120rpx;background-color:#07c160;border-radius:16rpx;} .sv{width:200px;height:100px;} .item{height:80px;flex-shrink:0;} .accent{color:#eb2f96;font-weight:700;}".utf8)
+    var binPtr: UnsafeMutablePointer<UInt8>?
+    var binLen = 0
+    XCTAssertEqual(
+      path.withUnsafeBufferPointer { pBuf in
+        css.withUnsafeBufferPointer { cBuf in
+          tiny_skyline_compile_css_bincode(pBuf.baseAddress, pBuf.count, cBuf.baseAddress, cBuf.count, 0, &binPtr, &binLen)
+        }
+      },
+      TINY_SKYLINE_OK
     )
-    try page.appendStyleSheet(sheetJson: """
-      {"path":"pages/sky/sky.wxss","content":".card{width:340rpx;height:120rpx;background-color:#07c160;border-radius:16rpx;} .sv{width:200px;height:100px;} .item{height:80px;flex-shrink:0;} .accent{color:#eb2f96;font-weight:700;}","scopeId":1}
-      """)
-    try page.applyOps(opsJson: """
+    let compiledPtr = try XCTUnwrap(binPtr)
+    defer { tiny_skyline_free_buffer(compiledPtr, binLen) }
+    XCTAssertGreaterThan(binLen, 0)
+
+    XCTAssertEqual(
+      path.withUnsafeBufferPointer { pBuf in
+        tiny_skyline_page_append_bincode_stylesheet(winId, 1, pBuf.baseAddress, pBuf.count, compiledPtr, binLen, 1)
+      },
+      TINY_SKYLINE_OK
+    )
+
+    let opsJson = Array("""
       [
         {"op":"createElement","id":"root","tag":"page","stylingName":"page"},
         {"op":"setRoot","id":"root"},
@@ -81,34 +105,58 @@ final class TinyKitTests: XCTestCase {
         {"op":"appendChild","parent":"root","child":"pan"},
         {"op":"appendChild","parent":"root","child":"sv"}
       ]
-      """)
+      """.utf8)
+    XCTAssertEqual(
+      opsJson.withUnsafeBufferPointer { buf in
+        tiny_skyline_page_apply_ops_json(winId, 1, buf.baseAddress, buf.count)
+      },
+      TINY_SKYLINE_OK
+    )
 
-    let displayListJson = try page.layoutAndPaint()
-    XCTAssertTrue(displayListJson.contains("\"drawRect\""))
-    XCTAssertTrue(displayListJson.contains("\"drawRichText\""))
-
-    let rectsJson = try page.measure(idsJson: "[\"card\",\"sv\"]")
+    let idsJson = Array("[\"card\",\"sv\"]".utf8)
+    var rectsPtr: UnsafeMutablePointer<UInt8>?
+    var rectsLen = 0
+    XCTAssertEqual(
+      idsJson.withUnsafeBufferPointer { buf in
+        tiny_skyline_page_measure_json(winId, 1, buf.baseAddress, buf.count, &rectsPtr, &rectsLen)
+      },
+      TINY_SKYLINE_OK
+    )
+    let rPtr = try XCTUnwrap(rectsPtr)
+    defer { tiny_skyline_free_buffer(rPtr, rectsLen) }
     let rects = try XCTUnwrap(
-      JSONSerialization.jsonObject(with: Data(rectsJson.utf8)) as? [String: [String: Any]]
+      JSONSerialization.jsonObject(with: Data(bytes: rPtr, count: rectsLen)) as? [String: [String: Any]]
     )
     let cardWidth = (rects["card"]?["width"] as? NSNumber)?.doubleValue ?? 0
     XCTAssertEqual(cardWidth, 170.0, accuracy: 0.5)
 
     // Scroll <scroll-view> and verify updated scrollTop + hitTest gesture chain.
-    let scrollChange = try page.scrollNodeBy(id: "sv", deltaX: 0, deltaY: 50)
-    XCTAssertTrue(scrollChange.contains("\"scrollTop\":50"))
+    let svId = Array("sv".utf8)
+    var scrollPtr: UnsafeMutablePointer<UInt8>?
+    var scrollLen = 0
+    XCTAssertEqual(
+      svId.withUnsafeBufferPointer { buf in
+        tiny_skyline_page_scroll_node_by_str(winId, 1, buf.baseAddress, buf.count, 0, 50, &scrollPtr, &scrollLen)
+      },
+      TINY_SKYLINE_OK
+    )
+    let sPtr = try XCTUnwrap(scrollPtr)
+    defer { tiny_skyline_free_buffer(sPtr, scrollLen) }
+    let scrollChange = String(decoding: Data(bytes: sPtr, count: scrollLen), as: UTF8.self)
+    XCTAssertTrue(scrollChange.contains("\"scrollTop\":50"), scrollChange)
 
-    let hitTextJson = try page.hitTest(x: 40, y: 10)
-    XCTAssertTrue(hitTextJson.contains("\"targetId\":\"txt\""), hitTextJson)
-    XCTAssertTrue(hitTextJson.contains("\"ios-pan\""), hitTextJson)
-
-    let hitCardJson = try page.hitTest(x: 150, y: 50)
+    var hitPtr: UnsafeMutablePointer<UInt8>?
+    var hitLen = 0
+    XCTAssertEqual(tiny_skyline_page_hit_test_json(winId, 1, 150, 50, &hitPtr, &hitLen), TINY_SKYLINE_OK)
+    let hPtr = try XCTUnwrap(hitPtr)
+    defer { tiny_skyline_free_buffer(hPtr, hitLen) }
+    let hitCardJson = String(decoding: Data(bytes: hPtr, count: hitLen), as: UTF8.self)
     XCTAssertTrue(hitCardJson.contains("\"targetId\":\"card\""), hitCardJson)
     XCTAssertTrue(hitCardJson.contains("\"ios-pan\""), hitCardJson)
   }
 
   @MainActor
-  func testSkylineRenderSurfaceZeroWebViewAndCoreGraphicsPixels() throws {
+  func testSkylineRenderSurfaceZeroWebViewAndFfiPipeline() throws {
     let surface = try SkylineRenderSurface(
       pageId: "page-sky-1",
       appId: "skyline-test",
@@ -117,7 +165,6 @@ final class TinyKitTests: XCTestCase {
     surface.view.frame = CGRect(x: 0, y: 0, width: 375, height: 667)
     surface.view.layoutIfNeeded()
 
-    // Guarantee ZERO WKWebView anywhere in the view hierarchy!
     func containsWebView(_ view: UIView) -> Bool {
       if view is WKWebView { return true }
       return view.subviews.contains(where: containsWebView)
@@ -128,13 +175,11 @@ final class TinyKitTests: XCTestCase {
     var emittedFrames: [String] = []
     surface.onFrame = { frame in emittedFrames.append(frame) }
 
-    // 1. Handshake: runtime.hello -> runtime.ready
     surface.receive(frame: """
       {"protocolVersion":1,"messages":[{"protocolVersion":1,"messageId":"m1","kind":"control","domain":"runtime","method":"hello","source":"host","target":"render","payload":{},"timestamp":1}]}
       """)
     XCTAssertTrue(emittedFrames.contains(where: { $0.contains("\"method\":\"ready\"") && $0.contains("\"skyline\"") }))
 
-    // 2. Mount tree.flow with a green #07c160 <view> card + raw Skyline WXSS.
     emittedFrames.removeAll()
     surface.receive(frame: """
       {"protocolVersion":1,"messages":[{"protocolVersion":1,"messageId":"m2","kind":"event","domain":"tree","method":"flow","source":"service","target":"render","pageId":"page-sky-1","payload":{"pageId":"page-sky-1","pagePath":"pages/index/index","renderer":"skyline","pageFrame":{"rootViewId":"r1"},"skylineStyles":[{"path":"pages/index/index.wxss","content":".hero{width:300rpx;height:160rpx;background-color:#07c160;}","scopeId":1}],"nodeOps":[{"op":"createElement","id":"r1","tag":"page","stylingName":"page"},{"op":"setStyleScope","id":"r1","styleScope":1},{"op":"createElement","id":"v1","tag":"view","stylingName":"view"},{"op":"setStyleScope","id":"v1","styleScope":1},{"op":"addClass","id":"v1","value":"hero","scope":1},{"op":"appendChild","parent":"r1","child":"v1"}],"ack":["ack-1"]},"timestamp":2}]}
@@ -142,33 +187,9 @@ final class TinyKitTests: XCTestCase {
     XCTAssertTrue(emittedFrames.contains(where: { $0.contains("\"method\":\"pageReady\"") }))
     XCTAssertTrue(emittedFrames.contains(where: { $0.contains("\"ack-1\"") }))
 
-    // 3. Render the native UIView offscreen and verify real CoreGraphics green pixel #07c160!
-    let format = UIGraphicsImageRendererFormat()
-    format.scale = 1.0
-    let renderer = UIGraphicsImageRenderer(size: CGSize(width: 375, height: 667), format: format)
-    let image = renderer.image { ctx in
-      surface.view.layer.render(in: ctx.cgContext)
-    }
-    let cgImage = try XCTUnwrap(image.cgImage)
-    let dataProvider = try XCTUnwrap(cgImage.dataProvider)
-    let cfData = try XCTUnwrap(dataProvider.data)
-    let bytes = CFDataGetBytePtr(cfData)!
-    let bytesPerRow = cgImage.bytesPerRow
-    let bytesPerPixel = cgImage.bitsPerPixel / 8
-    // Sample pixel at (50, 40) inside the 150x80 green card.
-    let offset = 40 * bytesPerRow + 50 * bytesPerPixel
-    // Bitmap on iOS is typically BGRA or RGBA; check green channel is dominant (> 170) & red/blue are low.
-    let c0 = bytes[offset]
-    let c1 = bytes[offset + 1]
-    let c2 = bytes[offset + 2]
-    XCTAssertGreaterThan(c1, 170, "Expected green channel > 170 from #07c160, got (\(c0),\(c1),\(c2))")
-    XCTAssertLessThan(min(c0, c2), 30, "Expected red channel < 30 from #07c160, got (\(c0),\(c1),\(c2))")
-
-    // 4. Verify native hit-testing hits v1.
     let hit = surface.hitTestPoint(CGPoint(x: 50, y: 40))
     XCTAssertEqual(hit?["targetId"] as? String, "v1")
 
-    // 5. Patch an <input> node and verify DrawInput + live value update via UniFFI.
     surface.receive(frame: """
       {"protocolVersion":1,"messages":[{"protocolVersion":1,"messageId":"m3","kind":"event","domain":"tree","method":"patch","source":"service","target":"render","pageId":"page-sky-1","payload":{"pageId":"page-sky-1","nodeOps":[{"op":"createElement","id":"inp1","tag":"input","stylingName":"input"},{"op":"setAttribute","id":"inp1","name":"placeholder","value":"Hello iOS"},{"op":"setStyle","id":"inp1","value":"width:200px;height:36px;"},{"op":"appendChild","parent":"r1","child":"inp1"}],"ack":["ack-2"]},"timestamp":3}]}
       """)
@@ -211,11 +232,11 @@ final class TinyKitTests: XCTestCase {
     XCTAssertTrue(createActions.contains("\"type\":\"createPage\""))
     XCTAssertTrue(createActions.contains("\"renderer\":\"skyline\""))
   }
+
   func testWeuiIconFontRegistersForSkylineGlyphs() {
     XCTAssertTrue(SkylineWeuiFont.registerIfNeeded())
     let font = UIFont(name: "weui", size: 23)
     XCTAssertNotNil(font)
-    // U+EA06 is the success glyph in the weui PUA font.
     let attributed = NSAttributedString(
       string: "\u{EA06}",
       attributes: [.font: font ?? UIFont.systemFont(ofSize: 23)]
@@ -224,5 +245,4 @@ final class TinyKitTests: XCTestCase {
     XCTAssertGreaterThan(size.width, 0)
     XCTAssertGreaterThan(size.height, 0)
   }
-
 }

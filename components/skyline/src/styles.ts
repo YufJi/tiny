@@ -87,25 +87,25 @@ button.wx-button-disabled.wx-button-type-warn { background-color: #ec8b89; }
 .button-hover.wx-button-type-warn { background-color: #ce3c39; color: rgba(255, 255, 255, 0.6); }
 .button-hover.wx-button-type-warn.wx-button-plain { background-color: transparent; border-color: rgba(230, 67, 64, 0.6); color: rgba(230, 67, 64, 0.6); }
 
-/* WeChat draws the loading spinner with button.wx-button-loading::before (18x18 SVG
-   sprite + steps(12) rotation). Tiny's Skyline style engine has no pseudo-element /
-   background-image support yet, so the template nests a real spinner view instead. */
-.sky-btn-inner {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
+@keyframes wx-button-loading-spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
 }
 
-.sky-btn-spinner {
+button.wx-button-loading::before {
+  content: "";
+  display: block;
   width: 18px;
   height: 18px;
-  border-radius: 9px;
-  border: 2px solid rgba(255, 255, 255, 0.25);
-  border-top-color: #ffffff;
-  box-sizing: border-box;
-  align-self: flex-start;
+  margin-right: 6px;
+  flex-shrink: 0;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'></svg>");
+  animation: wx-button-loading-spin 1s steps(12, end) infinite;
+}
+
+button.wx-button-loading.wx-button-type-default::before,
+button.wx-button-loading.wx-button-plain::before {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' stroke='%23000' viewBox='0 0 18 18'></svg>");
 }
 
 .sky-switch-wrapper {

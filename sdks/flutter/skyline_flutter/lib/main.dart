@@ -1,16 +1,14 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 import 'skyline_live.dart';
 
-/// Flutter entrypoint used by `SkylineRenderSurface` (Skyline pages inside the
-/// mini-program container). Runs the per-page Skyline renderer inside the
-/// embedded FlutterEngine (Dart UI + Flutter Sliver + Impeller).
+/// Flutter entrypoint used by iOS (`TinyKit`), Android, and Desktop Embedder hosts.
+/// Connects directly to `native/skyline-ffi` via `dart:ffi` (ADR-0036).
 @pragma('vm:entry-point')
 void skylineLiveMain() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const SkylineLiveApp());
+  runApp(const SkylineEngineApp());
 }
 
-/// Default Flutter entrypoint (kept so `flutter build ios-framework` succeeds).
-/// Skyline pages run [skylineLiveMain] instead.
+/// Default Flutter entrypoint alias required by `flutter build ios-framework`.
 void main() => skylineLiveMain();

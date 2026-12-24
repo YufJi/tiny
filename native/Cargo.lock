@@ -1027,6 +1027,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tiny-desktop-skyline-embedder"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tiny-skyline-core",
+ "tiny-skyline-ffi",
+]
+
+[[package]]
 name = "tiny-host-core"
 version = "0.1.0"
 dependencies = [
@@ -1043,7 +1053,7 @@ dependencies = [
  "serde_json",
  "thiserror",
  "tiny-host-core",
- "tiny-skyline-core",
+ "tiny-skyline-ffi",
  "uniffi",
 ]
 
@@ -1066,6 +1076,15 @@ dependencies = [
  "float-pigment-layout",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "tiny-skyline-ffi"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tiny-skyline-core",
 ]
 
 [[package]]

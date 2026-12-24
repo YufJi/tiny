@@ -1,0 +1,360 @@
+import 'package:flutter/rendering.dart';
+
+import '../core/ffi_bindings.dart';
+import '../core/render_op.dart';
+import '../rendering/render_skyline_box.dart';
+import '../rendering/render_skyline_image.dart';
+import '../slivers/skyline_slivers.dart';
+
+/// Persistent O(1) registry of [RenderSkylineBox] instances for one Skyline page.
+///
+/// Consumes decoded binary `RenderOp` batches from Rust `skyline-core` and mutates
+/// Flutter's `RenderObject` tree directly.
+class SkylineNodeRegistry {
+  SkylineNodeRegistry({
+    required this.imageCache,
+    this.onImageMetrics,
+    this.onRootChanged,
+    this.onInspectorHighlightChanged,
+    this.onLayoutDirty,
+    this.onListBuilderUpdated,
+  });
+
+  final SkylineImageCache imageCache;
+  final void Function(int nodeId, double natW, double natH)? onImageMetrics;
+  final void Function(int? rootId, RenderSkylineBox? rootBox)? onRootChanged;
+  final void Function(int? highlightedNodeId)? onInspectorHighlightChanged;
+  final VoidCallback? onLayoutDirty;
+  final void Function(int containerId, SetListBuilderPropsOp props)? onListBuilderUpdated;
+
+  final Map<int, RenderSkylineBox> _nodes = <int, RenderSkylineBox>{};
+  final Map<int, String> _heroNodes = <int, String>{};
+  int? _rootNodeId;
+  int? _highlightedNodeId;
+
+  int? get rootNodeId => _rootNodeId;
+  int? get highlightedNodeId => _highlightedNodeId;
+  int get nodeCount => _nodes.length;
+  Map<int, String> get heroNodes => Map<int, String>.unmodifiable(_heroNodes);
+
+  RenderSkylineBox? operator [](int nodeId) => _nodes[nodeId];
+
+  /// Synchronous text measurement entrypoint wired to `SkylineDartFfiTable.measure_text`.
+  SkylineTextMeasureMetrics measureText(int nodeId, double? maxWidth, double? maxHeight) {
+    final node = _nodes[nodeId];
+    if (node == null) {
+      return const SkylineTextMeasureMetrics(width: 0, height: 0, baseline: 0);
+    }
+    return node.measureText(maxWidth);
+  }
+
+  /// Apply an incremental batch of decoded [RenderOp]s to the persistent `RenderObject` tree.
+  void applyOps(List<RenderOp> ops) {
+    bool needsLayout = false;
+    for (final op in ops) {
+      switch (op) {
+        case CreateNodeOp():
+          final existing = _nodes.remove(op.nodeId);
+          existing?.dispose();
+          _nodes[op.nodeId] = RenderSkylineBox(
+            nodeId: op.nodeId,
+            kind: op.kind,
+            imageCache: imageCache,
+            onImageMetrics: onImageMetrics,
+          );
+          needsLayout = true;
+
+        case DisposeNodeOp():
+          final removed = _nodes.remove(op.nodeId);
+          _heroNodes.remove(op.nodeId);
+          if (removed != null) {
+            if (removed.parent is RenderSkylineBox) {
+              (removed.parent! as RenderSkylineBox).remove(removed);
+            }
+            if (_rootNodeId == op.nodeId) {
+              _rootNodeId = null;
+              onRootChanged?.call(null, null);
+            }
+            if (_highlightedNodeId == op.nodeId) {
+              _highlightedNodeId = null;
+              onInspectorHighlightChanged?.call(null);
+            }
+            removed.dispose();
+            needsLayout = true;
+          }
+
+        case SetRootOp():
+          if (op.nodeId == invalidNodeId) {
+            _rootNodeId = null;
+            onRootChanged?.call(null, null);
+          } else {
+            _rootNodeId = op.nodeId;
+            onRootChanged?.call(op.nodeId, _nodes[op.nodeId]);
+          }
+          needsLayout = true;
+
+        case AppendChildOp():
+          final parent = _nodes[op.parent];
+          final child = _nodes[op.child];
+          if (parent != null && child != null) {
+            _detachFromParent(child);
+            parent.add(child);
+            needsLayout = true;
+          }
+
+        case InsertBeforeOp():
+          final parent = _nodes[op.parent];
+          final child = _nodes[op.child];
+          if (parent != null && child != null) {
+            _detachFromParent(child);
+            final anchor = op.before == invalidNodeId ? null : _nodes[op.before];
+            if (anchor == null || anchor.parent != parent) {
+              parent.add(child);
+            } else {
+              final prev = parent.childBefore(anchor);
+              parent.insert(child, after: prev);
+            }
+            needsLayout = true;
+          }
+
+        case RemoveChildOp():
+          final parent = _nodes[op.parent];
+          final child = _nodes[op.child];
+          if (parent != null && child != null && child.parent == parent) {
+            parent.remove(child);
+            needsLayout = true;
+          }
+
+        case MoveChildOp():
+          final parent = _nodes[op.parent];
+          final child = _nodes[op.child];
+          if (parent != null && child != null) {
+            final anchor = op.before == invalidNodeId ? null : _nodes[op.before];
+            if (child.parent == parent) {
+              if (anchor == null || anchor.parent != parent) {
+                parent.move(child, after: parent.lastChild);
+              } else {
+                parent.move(child, after: parent.childBefore(anchor));
+              }
+            } else {
+              _detachFromParent(child);
+              if (anchor == null || anchor.parent != parent) {
+                parent.add(child);
+              } else {
+                parent.insert(child, after: parent.childBefore(anchor));
+              }
+            }
+            needsLayout = true;
+          }
+
+        case MarkLayoutDirtyOp():
+          needsLayout = true;
+
+        case SetVisibilityOp():
+          final node = _nodes[op.nodeId];
+          if (node != null) {
+            node.visible = op.visible;
+            node.pointerEvents = op.pointerEvents;
+            node.markNeedsPaint();
+          }
+
+        case SetOpacityOp():
+          _nodes[op.nodeId]?.setOpacityFast(op.opacity);
+
+        case SetTransformOp():
+          _nodes[op.nodeId]?.setTransformFast(op.matrix);
+
+        case SetBackgroundColorOp():
+          final node = _nodes[op.nodeId];
+          if (node != null) {
+            node.backgroundColor = op.color;
+            node.markNeedsPaint();
+          }
+
+        case SetBorderRadiusOp():
+          final node = _nodes[op.nodeId];
+          if (node != null) {
+            node.borderRadius = op.radii;
+            node.markNeedsPaint();
+          }
+
+        case SetBordersOp():
+          final node = _nodes[op.nodeId];
+          if (node != null) {
+            node.borders = <BorderEdgeOp>[op.top, op.right, op.bottom, op.left];
+            node.markNeedsPaint();
+          }
+
+        case SetClipOp():
+          final node = _nodes[op.nodeId];
+          if (node != null) {
+            node.clipOverflow = op.clipOverflow;
+            node.markNeedsPaint();
+          }
+
+        case SetZIndexOp():
+          final node = _nodes[op.nodeId];
+          if (node != null) {
+            node.zIndex = op.zIndex;
+            node.hasZIndex = op.hasZIndex;
+            node.parent?.markNeedsPaint();
+          }
+
+        case SetLinearGradientOp():
+          final node = _nodes[op.nodeId];
+          if (node != null) {
+            node.gradientAngleDeg = op.stops.length >= 2 ? op.angleDeg : null;
+            node.gradientStops = op.stops;
+            node.markNeedsPaint();
+          }
+
+        case SetBoxShadowsOp():
+          final node = _nodes[op.nodeId];
+          if (node != null) {
+            node.boxShadows = op.shadows;
+            node.markNeedsPaint();
+          }
+
+        case SetBackgroundImageOp():
+          _nodes[op.nodeId]?.setBackgroundImageUrl(op.url);
+
+        case SetTextContentOp():
+          final node = _nodes[op.nodeId];
+          if (node != null) {
+            node.paragraph.setPlain(op);
+            node.markNeedsPaint();
+            needsLayout = true;
+          }
+
+        case SetRichTextContentOp():
+          final node = _nodes[op.nodeId];
+          if (node != null) {
+            node.paragraph.setRich(op);
+            node.markNeedsPaint();
+            needsLayout = true;
+          }
+
+        case SetImagePropsOp():
+          _nodes[op.nodeId]?.setImageProps(op.src, op.mode);
+
+        case SetInputPropsOp():
+          final node = _nodes[op.nodeId];
+          if (node != null) {
+            node.inputProps = op;
+            node.markNeedsPaint();
+          }
+
+        case SetScrollPropsOp():
+          final node = _nodes[op.nodeId];
+          if (node != null) {
+            node.scrollProps = op;
+            node.setScrollOffset(op.scrollLeft, op.scrollTop);
+          }
+
+        case SetListBuilderPropsOp():
+          final node = _nodes[op.nodeId];
+          if (node != null) {
+            node.listBuilderProps = op;
+            onListBuilderUpdated?.call(op.nodeId, op);
+            needsLayout = true;
+          }
+
+        case SetGridPropsOp():
+          final node = _nodes[op.nodeId];
+          if (node != null) {
+            node.gridProps = op;
+            needsLayout = true;
+          }
+
+        case SetStickyHeaderPropsOp():
+          final node = _nodes[op.nodeId];
+          if (node != null) {
+            node.stickyHeaderProps = op;
+            node.markNeedsPaint();
+          }
+
+        case SetSwiperPropsOp():
+          final node = _nodes[op.nodeId];
+          if (node != null) {
+            if (node.swiperState == null) {
+              node.swiperState = SkylineSwiperState(props: op);
+            } else {
+              node.swiperState!.props = op;
+              node.swiperState!.currentIndex = op.current;
+            }
+            node.markNeedsPaint();
+          }
+
+        case SetDraggableSheetPropsOp():
+          final node = _nodes[op.nodeId];
+          if (node != null) {
+            if (node.sheetState == null) {
+              node.sheetState = SkylineDraggableSheetState(props: op);
+            } else {
+              node.sheetState!.props = op;
+            }
+            node.markNeedsPaint();
+          }
+
+        case SetHeroPropsOp():
+          final node = _nodes[op.nodeId];
+          if (node != null) {
+            node.heroTag = op.tag;
+            if (op.tag.isNotEmpty) {
+              _heroNodes[op.nodeId] = op.tag;
+            } else {
+              _heroNodes.remove(op.nodeId);
+            }
+          }
+
+        case TakeSnapshotOp():
+        case SetTextureIdOp():
+          break;
+
+        case SetInspectorHighlightOp():
+          if (_highlightedNodeId != null) {
+            final prev = _nodes[_highlightedNodeId!];
+            if (prev != null) {
+              prev.inspectorHighlighted = false;
+              prev.markNeedsPaint();
+            }
+          }
+          _highlightedNodeId = op.visible ? op.nodeId : null;
+          final next = _nodes[op.nodeId];
+          if (next != null) {
+            next.inspectorHighlighted = op.visible;
+            next.markNeedsPaint();
+          }
+          onInspectorHighlightChanged?.call(_highlightedNodeId);
+      }
+    }
+
+    if (needsLayout) {
+      onLayoutDirty?.call();
+    }
+  }
+
+  void _detachFromParent(RenderSkylineBox child) {
+    final parent = child.parent;
+    if (parent is RenderSkylineBox) {
+      parent.remove(child);
+    }
+  }
+
+  void dispose() {
+    onRootChanged?.call(null, null);
+    for (final node in _nodes.values) {
+      if (!node.isDisposed && node.parent is RenderSkylineBox) {
+        (node.parent! as RenderSkylineBox).remove(node);
+      }
+    }
+    for (final node in _nodes.values) {
+      if (!node.isDisposed) {
+        node.dispose();
+      }
+    }
+    _nodes.clear();
+    _rootNodeId = null;
+    _highlightedNodeId = null;
+  }
+}

@@ -3,9 +3,43 @@ import { ComposedLogicBackendElement } from './composed-backend'
 
 const WORKLET_TRACK_SYMBOL = Symbol.for('tiny.worklet.trackReads')
 const WORKLET_SUBSCRIBE_SYMBOL = Symbol.for('tiny.worklet.subscribe')
+const WORKLET_NATIVE_HOST_SYMBOL = Symbol.for('tiny.worklet.nativeHost')
 
 type TrackedDep = {
   [WORKLET_SUBSCRIBE_SYMBOL]?: (listener: () => void) => () => void
+  __tinySharedId?: number
+}
+
+type NativeWorkletHostBridge = {
+  registerStyleMapper(params: {
+    pageId: string
+    nodeId: string
+    deps: number[]
+    workletHash: number
+    asString: string
+    closureJson: string
+  }): number
+  unregisterStyleMapper(mapperId: number): void
+}
+
+type CompiledWorkletFn = (() => unknown) & {
+  __worklet?: boolean
+  __workletHash?: number
+  asString?: string
+  _closure?: Record<string, unknown>
+}
+
+function serializeWorkletClosure(closure: Record<string, unknown> | undefined): string {
+  if (!closure) return '{}'
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(closure)) {
+    if (v && typeof v === 'object' && typeof (v as TrackedDep).__tinySharedId === 'number') {
+      out[k] = { __tinySharedId: (v as TrackedDep).__tinySharedId }
+    } else if (typeof v !== 'function') {
+      out[k] = v
+    }
+  }
+  return JSON.stringify(out)
 }
 
 type TrackReadsFn = <T>(fn: () => T) => { result: T; deps: Set<TrackedDep> }
@@ -30,6 +64,7 @@ type ActiveBinding = {
   selector: string
   elements: glassEasel.Element[]
   unsubscribes: Array<() => void>
+  nativeMapperIds?: number[]
 }
 
 /**
@@ -101,20 +136,60 @@ export class AnimatedStyleController {
     onUpdate(pageId)
 
     const unsubscribes: Array<() => void> = []
+    const nativeMapperIds: number[] = []
+    const nativeHost = (globalThis as Record<symbol, unknown>)[WORKLET_NATIVE_HOST_SYMBOL] as
+      | NativeWorkletHostBridge
+      | undefined
+    const compiled = updater as CompiledWorkletFn
+    const nativeDepIds = [...tracked.deps]
+      .map((d) => d.__tinySharedId)
+      .filter((id): id is number => typeof id === 'number' && id > 0)
+
+    if (
+      nativeHost
+      && compiled.__worklet
+      && typeof compiled.asString === 'string'
+      && nativeDepIds.length > 0
+    ) {
+      const closureJson = serializeWorkletClosure(compiled._closure)
+      for (const el of matched) {
+        const backend = el.getBackendElement?.()
+        if (backend instanceof ComposedLogicBackendElement && backend.viewId) {
+          const mapperId = nativeHost.registerStyleMapper({
+            pageId,
+            nodeId: backend.viewId,
+            deps: nativeDepIds,
+            workletHash: compiled.__workletHash ?? 0,
+            asString: compiled.asString,
+            closureJson,
+          })
+          if (mapperId > 0) nativeMapperIds.push(mapperId)
+        }
+      }
+    }
+
     const rerun = (): void => {
       const next = updater()
       applyToNodes(styleObjectToCssText(next))
       onUpdate(pageId)
     }
-    for (const dep of tracked.deps) {
-      const sub = dep[WORKLET_SUBSCRIBE_SYMBOL]
-      if (typeof sub === 'function') {
-        unsubscribes.push(sub(rerun))
+    if (nativeMapperIds.length === 0) {
+      for (const dep of tracked.deps) {
+        const sub = dep[WORKLET_SUBSCRIBE_SYMBOL]
+        if (typeof sub === 'function') {
+          unsubscribes.push(sub(rerun))
+        }
       }
     }
 
     const list = this.bindingsByPage.get(pageId) ?? []
-    list.push({ pageId, selector, elements: matched, unsubscribes })
+    list.push({
+      pageId,
+      selector,
+      elements: matched,
+      unsubscribes,
+      ...(nativeMapperIds.length > 0 ? { nativeMapperIds } : {}),
+    })
     this.bindingsByPage.set(pageId, list)
     callback?.()
     return true
@@ -143,9 +218,15 @@ export class AnimatedStyleController {
     const list = this.bindingsByPage.get(pageId)
     if (list) {
       const keep: ActiveBinding[] = []
+      const nativeHost = (globalThis as Record<symbol, unknown>)[WORKLET_NATIVE_HOST_SYMBOL] as
+        | NativeWorkletHostBridge
+        | undefined
       for (const binding of list) {
         if (binding.selector === selector && (!properties || properties.length === 0)) {
           for (const unsub of binding.unsubscribes) unsub()
+          for (const mid of binding.nativeMapperIds ?? []) {
+            nativeHost?.unregisterStyleMapper(mid)
+          }
         } else {
           keep.push(binding)
         }
@@ -184,8 +265,14 @@ export class AnimatedStyleController {
     const list = this.bindingsByPage.get(pageId)
     if (!list) return
     this.bindingsByPage.delete(pageId)
+    const nativeHost = (globalThis as Record<symbol, unknown>)[WORKLET_NATIVE_HOST_SYMBOL] as
+      | NativeWorkletHostBridge
+      | undefined
     for (const binding of list) {
       for (const unsub of binding.unsubscribes) unsub()
+      for (const mid of binding.nativeMapperIds ?? []) {
+        nativeHost?.unregisterStyleMapper(mid)
+      }
     }
   }
 }

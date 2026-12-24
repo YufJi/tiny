@@ -2,6 +2,7 @@ import Foundation
 import JavaScriptCore
 import UIKit
 import CoreText
+import tiny_host_core_ffiFFI
 
 /// One JavaScriptCore context running the mini-program service thread.
 ///
@@ -134,6 +135,89 @@ final class ServiceEngine {
       }
       context.setObject(sync, forKeyedSubscript: "__tinySyncHostCall" as NSString)
     }
+
+    installNativeWorkletBridge(in: context)
+  }
+
+  private func installNativeWorkletBridge(in context: JSContext) {
+    let createShared: @convention(block) (String) -> UInt32 = { initialJson in
+      let winId = tiny_skyline_latest_window_id()
+      guard winId != 0 else { return 0 }
+      let bytes = Array(initialJson.utf8)
+      return bytes.withUnsafeBufferPointer { buf in
+        tiny_skyline_worklet_create_shared(winId, buf.baseAddress, buf.count)
+      }
+    }
+    let getShared: @convention(block) (UInt32) -> String = { sharedId in
+      let winId = tiny_skyline_latest_window_id()
+      guard winId != 0 else { return "null" }
+      var outPtr: UnsafeMutablePointer<UInt8>?
+      var outLen = 0
+      let rc = tiny_skyline_worklet_get_shared_json(winId, sharedId, &outPtr, &outLen)
+      guard rc == TINY_SKYLINE_OK, let ptr = outPtr, outLen > 0 else { return "null" }
+      defer { tiny_skyline_free_buffer(ptr, outLen) }
+      return String(decoding: Data(bytes: ptr, count: outLen), as: UTF8.self)
+    }
+    let setShared: @convention(block) (UInt32, String) -> Void = { sharedId, valueJson in
+      let winId = tiny_skyline_latest_window_id()
+      guard winId != 0 else { return }
+      let bytes = Array(valueJson.utf8)
+      bytes.withUnsafeBufferPointer { buf in
+        _ = tiny_skyline_worklet_set_shared_json(winId, sharedId, buf.baseAddress, buf.count)
+      }
+    }
+    let startAnim: @convention(block) (UInt32, String) -> Void = { sharedId, specJson in
+      let winId = tiny_skyline_latest_window_id()
+      guard winId != 0 else { return }
+      let bytes = Array(specJson.utf8)
+      bytes.withUnsafeBufferPointer { buf in
+        _ = tiny_skyline_worklet_start_animation_json(winId, sharedId, buf.baseAddress, buf.count)
+      }
+    }
+    let cancelAnim: @convention(block) (UInt32) -> Void = { sharedId in
+      let winId = tiny_skyline_latest_window_id()
+      guard winId != 0 else { return }
+      _ = tiny_skyline_worklet_cancel_animation(winId, sharedId)
+    }
+    let registerMapper: @convention(block) (UInt32, String, [NSNumber], NSNumber, String, String) -> UInt32 = {
+      numericPageId, nodeStrId, depsNums, hashNum, asString, closureJson in
+      let winId = tiny_skyline_latest_window_id()
+      guard winId != 0 else { return 0 }
+      let nodeBytes = Array(nodeStrId.utf8)
+      let deps = depsNums.map { $0.uint32Value }
+      let codeBytes = Array(asString.utf8)
+      let closureBytes = Array(closureJson.utf8)
+      return nodeBytes.withUnsafeBufferPointer { nBuf in
+        deps.withUnsafeBufferPointer { dBuf in
+          codeBytes.withUnsafeBufferPointer { cBuf in
+            closureBytes.withUnsafeBufferPointer { clBuf in
+              tiny_skyline_worklet_register_mapper(
+                winId,
+                max(1, numericPageId),
+                nBuf.baseAddress, nBuf.count,
+                dBuf.baseAddress, dBuf.count,
+                hashNum.uint64Value,
+                cBuf.baseAddress, cBuf.count,
+                clBuf.baseAddress, clBuf.count
+              )
+            }
+          }
+        }
+      }
+    }
+    let unregisterMapper: @convention(block) (UInt32) -> Void = { mapperId in
+      let winId = tiny_skyline_latest_window_id()
+      guard winId != 0 else { return }
+      _ = tiny_skyline_worklet_unregister_mapper(winId, mapperId)
+    }
+
+    context.setObject(createShared, forKeyedSubscript: "__tinyWorkletCreateShared" as NSString)
+    context.setObject(getShared, forKeyedSubscript: "__tinyWorkletGetShared" as NSString)
+    context.setObject(setShared, forKeyedSubscript: "__tinyWorkletSetShared" as NSString)
+    context.setObject(startAnim, forKeyedSubscript: "__tinyWorkletStartAnim" as NSString)
+    context.setObject(cancelAnim, forKeyedSubscript: "__tinyWorkletCancelAnim" as NSString)
+    context.setObject(registerMapper, forKeyedSubscript: "__tinyWorkletRegisterMapper" as NSString)
+    context.setObject(unregisterMapper, forKeyedSubscript: "__tinyWorkletUnregisterMapper" as NSString)
   }
 
   private func injectHostInfo(_ info: [String: Any], into context: JSContext) {

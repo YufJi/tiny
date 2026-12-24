@@ -6,27 +6,40 @@ use std::sync::Arc;
 
 use float_pigment_css::length_num::LengthNum;
 use float_pigment_css::property::NodeProperties;
-use float_pigment_css::sheet::PropertyMeta;
+use float_pigment_css::sheet::{PropertyMeta, PseudoElements};
 use float_pigment_forest::{
     ChildOperation, Len, MeasureMode, Node as ForestNode, NodePtr, OptionNum, OptionSize, Size,
     StyleSetter,
 };
-use float_pigment_css::typing::{Display as LayoutDisplay, Overflow as LayoutOverflow};
+use float_pigment_css::typing::{
+    Display as LayoutDisplay, Overflow as LayoutOverflow, PointerEvents, Visibility,
+};
 use serde_json::Value;
 
-use crate::display_list::{
-    build_display_list, DisplayList, InputPaintInfo, NativeSlotInfo, PaintNodeSnapshot, RichTextRun,
+use crate::animation::{
+    compute_element_transform_matrix, resolve_radii, sample_keyframe_animation,
+    ResolvedAnimationSpec,
 };
-use crate::hit_test::hit_test_tree;
-use crate::layout::{apply_layout_style, fallback_measure_text};
+use crate::bincode_css::BincodeStyleSheetInput;
+use crate::hit_test::{hit_test_tree, HitTestNode};
+use crate::layout::{apply_layout_style, fallback_measure_text, ComputedLayoutRect};
 use crate::ops::{
     GestureTarget, HitTestResult, InspectSkylineNode, NodeRect, ScrollChangeEvent,
     SkylineFeatureFlags, SkylineOp, SkylineViewport, StyleSheetInput, TextMeasureRequest,
     TextMeasureResult,
 };
+use crate::render_commit::{
+    MaterializedDraggableSheet, MaterializedGrid, MaterializedInput, MaterializedNode,
+    MaterializedRichText, MaterializedScroll, MaterializedSwiper, MaterializedText,
+    RenderCommitTracker,
+};
+use crate::render_op::{
+    BorderEdgeOp, BorderLineStyle, BoxShadowOp, GradientStopOp, GridLayoutKind, ImageResizeMode,
+    NodeId, PointerEventsMode, RenderNodeKind, RenderOp, RenderOpEncoder, RichTextRunOp,
+    TextAlignKind, TextFontStyle,
+};
 use crate::style::{
-    display_name, format_computed_style, parse_style_declarations, resolve_color,
-    resolve_visual_style,
+    display_name, format_computed_style, parse_style_declarations, resolve_visual_style,
     NodeQueryData, ResolvedVisualStyle, ScopedClass, StyleEngine,
 };
 
@@ -84,7 +97,9 @@ impl Drop for ForestHandle {
 
 struct ShadowNode {
     id: String,
+    numeric_id: NodeId,
     kind: ShadowNodeKind,
+    is_pseudo: bool,
     tag: String,
     styling_name: String,
     dom_id: String,
@@ -104,9 +119,16 @@ struct ShadowNode {
     dataset: HashMap<String, Value>,
     parent: Option<String>,
     children: Vec<String>,
+    pseudo_before_id: Option<String>,
+    pseudo_after_id: Option<String>,
+    anim_key: Option<String>,
+    anim_start_us: Option<u64>,
     forest: Option<ForestHandle>,
     computed_props: Option<NodeProperties>,
     visual: ResolvedVisualStyle,
+    /// Parent-relative box origin updated after layout (consumed by Flutter RenderSkylineBox).
+    rel_x: f32,
+    rel_y: f32,
     /// Absolute page-space bounding rect updated after layout.
     abs_x: f32,
     abs_y: f32,
@@ -128,7 +150,13 @@ struct ShadowNode {
 }
 
 impl ShadowNode {
-    fn new_element(id: String, tag: String, styling_name: Option<String>) -> Self {
+    fn new_element(
+        id: String,
+        numeric_id: NodeId,
+        tag: String,
+        styling_name: Option<String>,
+        is_pseudo: bool,
+    ) -> Self {
         let style_tag = styling_name.unwrap_or_else(|| tag.clone());
         let forest = ForestHandle::new();
         if tag == "text" || tag == "image" {
@@ -136,7 +164,9 @@ impl ShadowNode {
         }
         Self {
             id,
+            numeric_id,
             kind: ShadowNodeKind::Element,
+            is_pseudo,
             tag,
             styling_name: style_tag,
             dom_id: String::new(),
@@ -156,9 +186,15 @@ impl ShadowNode {
             dataset: HashMap::new(),
             parent: None,
             children: Vec::new(),
+            pseudo_before_id: None,
+            pseudo_after_id: None,
+            anim_key: None,
+            anim_start_us: None,
             forest: Some(forest),
             computed_props: None,
             visual: ResolvedVisualStyle::default(),
+            rel_x: 0.0,
+            rel_y: 0.0,
             abs_x: 0.0,
             abs_y: 0.0,
             width: 0.0,
@@ -177,12 +213,14 @@ impl ShadowNode {
         }
     }
 
-    fn new_text(id: String, text: String) -> Self {
+    fn new_text(id: String, numeric_id: NodeId, text: String) -> Self {
         let forest = ForestHandle::new();
         forest.as_ref().set_measurable(true);
         Self {
             id,
+            numeric_id,
             kind: ShadowNodeKind::Text,
+            is_pseudo: false,
             tag: "#text".to_string(),
             styling_name: "#text".to_string(),
             dom_id: String::new(),
@@ -202,9 +240,15 @@ impl ShadowNode {
             dataset: HashMap::new(),
             parent: None,
             children: Vec::new(),
+            pseudo_before_id: None,
+            pseudo_after_id: None,
+            anim_key: None,
+            anim_start_us: None,
             forest: Some(forest),
             computed_props: None,
             visual: ResolvedVisualStyle::default(),
+            rel_x: 0.0,
+            rel_y: 0.0,
             abs_x: 0.0,
             abs_y: 0.0,
             width: 0.0,
@@ -223,10 +267,12 @@ impl ShadowNode {
         }
     }
 
-    fn new_fragment(id: String) -> Self {
+    fn new_fragment(id: String, numeric_id: NodeId) -> Self {
         Self {
             id,
+            numeric_id,
             kind: ShadowNodeKind::Fragment,
+            is_pseudo: false,
             tag: "#fragment".to_string(),
             styling_name: "#fragment".to_string(),
             dom_id: String::new(),
@@ -246,9 +292,15 @@ impl ShadowNode {
             dataset: HashMap::new(),
             parent: None,
             children: Vec::new(),
+            pseudo_before_id: None,
+            pseudo_after_id: None,
+            anim_key: None,
+            anim_start_us: None,
             forest: None,
             computed_props: None,
             visual: ResolvedVisualStyle::default(),
+            rel_x: 0.0,
+            rel_y: 0.0,
             abs_x: 0.0,
             abs_y: 0.0,
             width: 0.0,
@@ -307,6 +359,7 @@ impl ShadowNode {
             style_scope: self.style_scope,
             extra_style_scope: self.extra_style_scope,
             host_style_scope: self.host_style_scope,
+            pseudo_element: None,
         }
     }
 
@@ -372,19 +425,26 @@ impl ShadowNode {
 }
 
 /// One Skyline page context: owns its `StyleEngine`, `ShadowTree`, `float-pigment-forest` layout,
-/// painted `DisplayList`, and hit-testing state.
+/// incremental binary `RenderOp` commit state, CSS `@keyframes` animations, and hit-testing state.
 pub struct SkylinePage {
     style_engine: StyleEngine,
     viewport: SkylineViewport,
     scroll_top: f32,
     root_id: Option<String>,
     nodes: HashMap<String, ShadowNode>,
+    next_numeric_id: u32,
+    str_to_num: HashMap<String, NodeId>,
+    num_to_str: HashMap<NodeId, String>,
+    commit_tracker: RenderCommitTracker,
+    layout_epoch: u64,
     text_measurer: TextMeasurer,
     focused_input_id: Option<String>,
-    last_paint_tree: Option<PaintNodeSnapshot>,
+    last_hit_tree: Option<HitTestNode>,
     dirty: bool,
-    /// Layout/style is fresh but the paint snapshot (scroll offsets, sticky headers,
-    /// hit-test geometry) needs a cheap re-collect without re-running CSS/layout.
+    /// Styles are fresh and ready for layout/commit.
+    styles_dirty: bool,
+    /// Layout/style is fresh but the hit-test snapshot (scroll offsets, sticky headers)
+    /// needs a cheap re-collect without re-running CSS/layout.
     paint_dirty: bool,
 }
 
@@ -396,23 +456,59 @@ impl SkylinePage {
             scroll_top: 0.0,
             root_id: None,
             nodes: HashMap::new(),
+            next_numeric_id: 1,
+            str_to_num: HashMap::new(),
+            num_to_str: HashMap::new(),
+            commit_tracker: RenderCommitTracker::new(),
+            layout_epoch: 1,
             text_measurer: Arc::new(fallback_measure_text),
             focused_input_id: None,
-            last_paint_tree: None,
+            last_hit_tree: None,
             dirty: true,
+            styles_dirty: true,
             paint_dirty: true,
         }
     }
 
+    fn alloc_numeric_id(&mut self, str_id: &str) -> NodeId {
+        if let Some(&existing) = self.str_to_num.get(str_id) {
+            return existing;
+        }
+        let id = self.next_numeric_id;
+        self.next_numeric_id = self.next_numeric_id.saturating_add(1).max(1);
+        self.str_to_num.insert(str_id.to_owned(), id);
+        self.num_to_str.insert(id, str_id.to_owned());
+        id
+    }
+
+    pub fn numeric_id(&self, str_id: &str) -> Option<NodeId> {
+        self.str_to_num.get(str_id).copied()
+    }
+
+    pub fn string_id(&self, num_id: NodeId) -> Option<&str> {
+        self.num_to_str.get(&num_id).map(String::as_str)
+    }
+
+    pub fn root_numeric_id(&self) -> Option<NodeId> {
+        self.root_id.as_deref().and_then(|id| self.numeric_id(id))
+    }
+
+    fn mark_dirty(&mut self) {
+        self.dirty = true;
+        self.styles_dirty = true;
+        self.paint_dirty = true;
+        self.layout_epoch = self.layout_epoch.wrapping_add(1);
+    }
+
     pub fn set_text_measurer(&mut self, measurer: TextMeasurer) {
         self.text_measurer = measurer;
-        self.dirty = true;
+        self.mark_dirty();
     }
 
     pub fn set_viewport(&mut self, viewport: SkylineViewport) {
         if self.viewport != viewport {
             self.viewport = viewport;
-            self.dirty = true;
+            self.mark_dirty();
         }
     }
 
@@ -422,7 +518,7 @@ impl SkylinePage {
 
     pub fn set_feature_flags(&mut self, flags: SkylineFeatureFlags) {
         self.style_engine.set_feature_flags(flags);
-        self.dirty = true;
+        self.mark_dirty();
     }
 
     pub fn feature_flags(&self) -> &SkylineFeatureFlags {
@@ -452,12 +548,17 @@ impl SkylinePage {
 
     pub fn append_style_sheet(&mut self, sheet: StyleSheetInput) {
         self.style_engine.append_style_sheet(sheet);
-        self.dirty = true;
+        self.mark_dirty();
+    }
+
+    pub fn append_style_sheet_bincode(&mut self, sheet: BincodeStyleSheetInput) {
+        self.style_engine.append_style_sheet_bincode(sheet);
+        self.mark_dirty();
     }
 
     pub fn clear_style_sheets(&mut self) {
         self.style_engine.clear_style_sheets();
-        self.dirty = true;
+        self.mark_dirty();
     }
 
     pub fn apply_ops(&mut self, ops: &[SkylineOp]) {
@@ -465,7 +566,7 @@ impl SkylinePage {
             self.apply_op(op);
         }
         if !ops.is_empty() {
-            self.dirty = true;
+            self.mark_dirty();
         }
     }
 
@@ -476,15 +577,24 @@ impl SkylinePage {
                 tag,
                 styling_name,
             } => {
-                let node = ShadowNode::new_element(id.clone(), tag.clone(), styling_name.clone());
+                let num_id = self.alloc_numeric_id(id);
+                let node = ShadowNode::new_element(
+                    id.clone(),
+                    num_id,
+                    tag.clone(),
+                    styling_name.clone(),
+                    false,
+                );
                 self.nodes.insert(id.clone(), node);
             }
             SkylineOp::CreateText { id, text } => {
-                let node = ShadowNode::new_text(id.clone(), text.clone());
+                let num_id = self.alloc_numeric_id(id);
+                let node = ShadowNode::new_text(id.clone(), num_id, text.clone());
                 self.nodes.insert(id.clone(), node);
             }
             SkylineOp::CreateFragment { id } => {
-                let node = ShadowNode::new_fragment(id.clone());
+                let num_id = self.alloc_numeric_id(id);
+                let node = ShadowNode::new_fragment(id.clone(), num_id);
                 self.nodes.insert(id.clone(), node);
             }
             SkylineOp::SetRoot { id } => {
@@ -523,12 +633,31 @@ impl SkylinePage {
                 if let Some(parent_id) = self.nodes.get(id).and_then(|n| n.parent.clone()) {
                     self.remove_child_internal(&parent_id, id);
                 }
+                let pseudos: Vec<String> = self
+                    .nodes
+                    .get(id)
+                    .map(|n| {
+                        [n.pseudo_before_id.clone(), n.pseudo_after_id.clone()]
+                            .into_iter()
+                            .flatten()
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                for pid in pseudos {
+                    self.nodes.remove(&pid);
+                    if let Some(num) = self.str_to_num.remove(&pid) {
+                        self.num_to_str.remove(&num);
+                    }
+                }
                 if let Some(node) = self.nodes.remove(id) {
                     for child_id in node.children {
                         if let Some(child) = self.nodes.get_mut(&child_id) {
                             child.parent = None;
                         }
                     }
+                }
+                if let Some(num) = self.str_to_num.remove(id) {
+                    self.num_to_str.remove(&num);
                 }
                 if self.root_id.as_deref() == Some(id.as_str()) {
                     self.root_id = None;
@@ -979,73 +1108,328 @@ impl SkylinePage {
         }
     }
 
-    /// Recompute styles (via `float-pigment-css`), run layout (via `float-pigment-forest`),
-    /// and generate the frame's `DisplayList`.
-    pub fn layout_and_paint(&mut self) -> DisplayList {
-        self.ensure_layout();
-        let content_height = self.content_height();
-        let max_scroll = content_height.saturating_sub_f32(self.viewport.height);
-        self.scroll_top = self.scroll_top.clamp(0.0, max_scroll);
-        if let Some(root_snapshot) = &self.last_paint_tree {
-            build_display_list(
-                root_snapshot,
-                self.viewport.width,
-                self.viewport.height,
-                content_height,
-                self.scroll_top,
-            )
-        } else {
-            DisplayList {
-                width: self.viewport.width,
-                height: self.viewport.height,
-                content_height: self.viewport.height,
-                scroll_top: self.scroll_top,
-                commands: Vec::new(),
+    /// Recompute CSS styles, `::before`/`::after` pseudo-elements, and `float-pigment-forest`
+    /// style properties without locking in layout yet.
+    pub fn ensure_styles(&mut self) {
+        if !self.styles_dirty {
+            return;
+        }
+        let Some(root_id) = self.root_id.clone() else {
+            self.last_hit_tree = None;
+            self.styles_dirty = false;
+            self.dirty = false;
+            self.paint_dirty = false;
+            return;
+        };
+        if !self.nodes.contains_key(&root_id) {
+            self.last_hit_tree = None;
+            self.styles_dirty = false;
+            self.dirty = false;
+            self.paint_dirty = false;
+            return;
+        }
+        let mut ancestor_stack = Vec::new();
+        self.recalc_style_recursive(&root_id, &mut ancestor_stack, None, false, None);
+        self.styles_dirty = false;
+    }
+
+    /// Compute styles and emit a compact incremental binary `RenderOp` v1 batch for Dart.
+    /// Returns an empty `Vec<u8>` when nothing changed since the previous commit.
+    pub fn commit_render_ops(&mut self) -> Vec<u8> {
+        self.ensure_styles();
+        let force_layout = self.dirty;
+        let Some(root_str) = self.root_id.clone() else {
+            return self.commit_tracker.diff_and_encode(None, HashMap::new(), force_layout);
+        };
+        if !self.nodes.contains_key(&root_str) {
+            return self.commit_tracker.diff_and_encode(None, HashMap::new(), force_layout);
+        }
+        let root_num = self.nodes[&root_str].numeric_id;
+        let mut materialized = HashMap::new();
+        self.materialize_subtree(&root_str, false, &mut materialized);
+        self.commit_tracker
+            .diff_and_encode(Some(root_num), materialized, force_layout)
+    }
+
+    /// Advance active CSS `@keyframes` animations at VSync `now_us` and emit fast-path
+    /// `SetOpacity` / `SetTransform` / `SetBackgroundColor` `RenderOp` bytes.
+    pub fn tick_animations(&mut self, now_us: u64) -> (Option<Vec<u8>>, bool) {
+        self.ensure_styles();
+        let mut enc = RenderOpEncoder::new();
+        let mut any_running = false;
+
+        let animated_ids: Vec<String> = self
+            .nodes
+            .values()
+            .filter(|n| n.visual.animation.is_some())
+            .map(|n| n.id.clone())
+            .collect();
+
+        for id in animated_ids {
+            let (num_id, spec, base_props, box_w, box_h, origin, start_us) = {
+                let Some(node) = self.nodes.get_mut(&id) else {
+                    continue;
+                };
+                let Some(spec) = node.visual.animation.clone() else {
+                    continue;
+                };
+                let key = format!("{}:{}", spec.name, spec.duration_ms);
+                if node.anim_key.as_deref() != Some(key.as_str()) {
+                    node.anim_key = Some(key);
+                    node.anim_start_us = Some(now_us);
+                }
+                let start = *node.anim_start_us.get_or_insert(now_us);
+                (
+                    node.numeric_id,
+                    spec,
+                    node.computed_props.clone(),
+                    node.width.max(1.0),
+                    node.height.max(1.0),
+                    node.visual.transform_origin,
+                    start,
+                )
+            };
+
+            let Some(kf) = self
+                .style_engine
+                .search_keyframes(spec.scope, &spec.name, &self.viewport)
+            else {
+                continue;
+            };
+            let elapsed_ms = now_us.saturating_sub(start_us) as f32 / 1000.0;
+            let sample = sample_keyframe_animation(
+                &spec,
+                &kf,
+                elapsed_ms,
+                base_props.as_ref(),
+                &self.viewport,
+            );
+            if sample.still_running {
+                any_running = true;
             }
+            if let Some(op) = sample.opacity {
+                enc.push(&RenderOp::SetOpacity {
+                    node_id: num_id,
+                    opacity: op,
+                });
+            }
+            if let Some(ops) = sample.transforms {
+                let mat = compute_element_transform_matrix(0.0, 0.0, box_w, box_h, &ops, origin)
+                    .unwrap_or([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+                enc.push(&RenderOp::SetTransform {
+                    node_id: num_id,
+                    matrix: mat,
+                });
+            }
+            if let Some(color) = sample.background_color {
+                enc.push(&RenderOp::SetBackgroundColor {
+                    node_id: num_id,
+                    color,
+                });
+            }
+        }
+
+        let bytes = if enc.is_empty() {
+            None
+        } else {
+            Some(enc.finish())
+        };
+        (bytes, any_running)
+    }
+
+    /// Execute `float-pigment-forest` layout for Flutter `RenderSkylineBox.performLayout`,
+    /// calling `measure_node(node_id, max_width, max_height) -> (width, height)` synchronously
+    /// on the UI thread for every measurable text node.
+    pub fn calculate_layout_for_dart<F>(
+        &mut self,
+        avail_width: f32,
+        avail_height: f32,
+        measure_node: F,
+    ) -> Vec<ComputedLayoutRect>
+    where
+        F: Fn(NodeId, Option<f32>, Option<f32>) -> (f32, f32) + 'static,
+    {
+        self.ensure_styles();
+        let Some(root_id) = self.root_id.clone() else {
+            return Vec::new();
+        };
+        if !self.nodes.contains_key(&root_id) {
+            return Vec::new();
+        }
+
+        let shared_measurer = std::rc::Rc::new(measure_node);
+        for node in self.nodes.values() {
+            let is_text_leaf = node.kind == ShadowNodeKind::Text;
+            let is_rich_root = node.kind == ShadowNodeKind::Element && node.tag == "text";
+            if !(is_text_leaf || is_rich_root) {
+                continue;
+            }
+            let Some(forest) = &node.forest else {
+                continue;
+            };
+            let num_id = node.numeric_id;
+            let max_lines = attr_u64(&node.attributes, &["max-lines", "maxLines"], 0);
+            let line_height = node.visual.line_height;
+            let m = std::rc::Rc::clone(&shared_measurer);
+            forest.as_ref().set_measure_func(Some(Box::new(
+                move |_ptr,
+                      max_w,
+                      w_mode,
+                      max_h,
+                      h_mode,
+                      _min_w,
+                      _min_h,
+                      _max_cw,
+                      _max_ch| {
+                    let limit_w = match w_mode {
+                        MeasureMode::Undefined => None,
+                        MeasureMode::Exactly | MeasureMode::AtMost => {
+                            let w = max_w.to_f32();
+                            if w.is_finite() && w >= 0.0 && w < 1e6 {
+                                Some(w)
+                            } else {
+                                None
+                            }
+                        }
+                    };
+                    let limit_h = match h_mode {
+                        MeasureMode::Undefined => None,
+                        MeasureMode::Exactly | MeasureMode::AtMost => {
+                            let h = max_h.to_f32();
+                            if h.is_finite() && h >= 0.0 && h < 1e6 {
+                                Some(h)
+                            } else {
+                                None
+                            }
+                        }
+                    };
+                    let (mw, mh) = m(num_id, limit_w, limit_h);
+                    let clamped_h = if max_lines > 0 {
+                        mh.min(line_height * (max_lines as f32))
+                    } else {
+                        mh
+                    };
+                    let final_w = match w_mode {
+                        MeasureMode::Exactly => limit_w.unwrap_or(mw),
+                        MeasureMode::AtMost => limit_w.map(|cap| mw.min(cap)).unwrap_or(mw),
+                        MeasureMode::Undefined => mw,
+                    };
+                    let final_h = match h_mode {
+                        MeasureMode::Exactly => limit_h.unwrap_or(clamped_h),
+                        MeasureMode::AtMost => {
+                            limit_h.map(|cap| clamped_h.min(cap)).unwrap_or(clamped_h)
+                        }
+                        MeasureMode::Undefined => clamped_h,
+                    };
+                    Size::new(
+                        Len::from_f32(final_w.max(0.0)),
+                        Len::from_f32(final_h.max(0.0)),
+                    )
+                },
+            )));
+            unsafe {
+                forest.as_ref().mark_self_dirty();
+            }
+        }
+
+        let vw = if avail_width.is_finite() && avail_width > 0.0 {
+            avail_width
+        } else {
+            self.viewport.width.max(1.0)
+        };
+        let vh = if avail_height.is_finite() && avail_height > 0.0 {
+            avail_height
+        } else {
+            self.viewport.height.max(1.0)
+        };
+        let avail_w_opt = if avail_width.is_finite() && avail_width >= 0.0 {
+            OptionNum::some(Len::from_f32(avail_width))
+        } else {
+            OptionNum::none()
+        };
+        let avail_h_opt = if avail_height.is_finite() && avail_height >= 0.0 {
+            OptionNum::some(Len::from_f32(avail_height))
+        } else {
+            OptionNum::none()
+        };
+
+        if let Some(root_ptr) = self
+            .nodes
+            .get(&root_id)
+            .and_then(|n| n.forest.as_ref().map(ForestHandle::ptr))
+        {
+            unsafe {
+                let root = &*root_ptr;
+                root.mark_dirty_propagate_to_descendants();
+                root.layout_with_containing_size(
+                    OptionSize::new(avail_w_opt, avail_h_opt),
+                    Size::new(Len::from_f32(vw), Len::from_f32(vh)),
+                    OptionSize::new(
+                        OptionNum::some(Len::from_f32(vw)),
+                        OptionNum::some(Len::from_f32(vh)),
+                    ),
+                );
+            }
+        }
+
+        self.dirty = false;
+        self.paint_dirty = false;
+        self.last_hit_tree =
+            self.collect_layout_and_hit_tree(&root_id, 0.0, 0.0, Some((0.0, self.scroll_top)));
+
+        let mut rects = Vec::new();
+        self.collect_computed_rects(&root_id, &mut rects);
+        rects
+    }
+
+    fn collect_computed_rects(&self, node_id: &str, out: &mut Vec<ComputedLayoutRect>) {
+        let Some(node) = self.nodes.get(node_id) else {
+            return;
+        };
+        if node.kind == ShadowNodeKind::Fragment {
+            for child_id in &node.children {
+                self.collect_computed_rects(child_id, out);
+            }
+            return;
+        }
+        out.push(ComputedLayoutRect {
+            node_id: node.numeric_id,
+            left: node.rel_x,
+            top: node.rel_y,
+            width: node.width,
+            height: node.height,
+        });
+        if node.kind == ShadowNodeKind::Element && node.tag == "text" {
+            return;
+        }
+        if let Some(before) = &node.pseudo_before_id {
+            self.collect_computed_rects(before, out);
+        }
+        for child_id in &node.children {
+            self.collect_computed_rects(child_id, out);
+        }
+        if let Some(after) = &node.pseudo_after_id {
+            self.collect_computed_rects(after, out);
         }
     }
 
-    /// Flutter Sliver scene: the page display list with scroll-view subtrees
-    /// removed, plus per-scroll-view descriptors (rect, offsets, content extent,
-    /// and per-child paint commands) for a Flutter `CustomScrollView`.
-    pub fn flutter_sliver_scene_json(&mut self) -> String {
-        self.ensure_layout();
-        let Some(root) = self.last_paint_tree.as_ref() else {
-            return "null".to_string();
-        };
-        let page = crate::display_list::build_display_list_without_scroll_views(
-            root,
-            self.viewport.width,
-            self.viewport.height,
-            self.content_height(),
-            self.scroll_top,
-        );
-        let mut views = Vec::new();
-        collect_flutter_scroll_views(root, &mut views);
-        serde_json::json!({ "displayList": page, "scrollViews": views }).to_string()
-    }
-
-    /// Ensure styles and layout geometry are fresh without emitting a full `DisplayList`.
+    /// Ensure styles and layout geometry are fresh for hit-testing / `SelectorQuery`.
     pub fn ensure_layout(&mut self) {
         if self.dirty {
+            self.ensure_styles();
             let Some(root_id) = self.root_id.clone() else {
-                self.last_paint_tree = None;
+                self.last_hit_tree = None;
                 self.dirty = false;
                 self.paint_dirty = false;
                 return;
             };
             if !self.nodes.contains_key(&root_id) {
-                self.last_paint_tree = None;
+                self.last_hit_tree = None;
                 self.dirty = false;
                 self.paint_dirty = false;
                 return;
             }
 
-            // 1. Style recalculation pass (top-down with ancestor query stack + inherited properties).
-            let mut ancestor_stack = Vec::new();
-            self.recalc_style_recursive(&root_id, &mut ancestor_stack, None, false, None);
-
-            // 2. Execute float-pigment-forest layout starting from root.
             let vw = self.viewport.width.max(1.0);
             let vh = self.viewport.height.max(1.0);
             if let Some(root_ptr) = self
@@ -1075,20 +1459,19 @@ impl SkylinePage {
             return;
         }
         let Some(root_id) = self.root_id.clone() else {
-            self.last_paint_tree = None;
+            self.last_hit_tree = None;
             self.paint_dirty = false;
             return;
         };
         if !self.nodes.contains_key(&root_id) {
-            self.last_paint_tree = None;
+            self.last_hit_tree = None;
             self.paint_dirty = false;
             return;
         }
 
-        // 3. Collect absolute page coordinates & paint tree snapshot.
-        // This runs on every scroll frame but skips CSS/layout entirely.
-        let snapshot = self.collect_layout_and_snapshot(&root_id, 0.0, 0.0, Some((0.0, self.scroll_top)));
-        self.last_paint_tree = snapshot;
+        let snapshot =
+            self.collect_layout_and_hit_tree(&root_id, 0.0, 0.0, Some((0.0, self.scroll_top)));
+        self.last_hit_tree = snapshot;
         self.paint_dirty = false;
     }
 
@@ -1151,12 +1534,12 @@ impl SkylinePage {
             && query_data.attributes.get("slot").map(|v| v.as_str()) == Some("refresher");
         let is_text = kind == ShadowNodeKind::Text;
         let is_rich_text_root = !is_text && tag == "text" && !inside_rich_text;
-        let props = if is_text {
+        let (props, anim_scope) = if is_text {
             // Text nodes inherit typography from their parent element.
-            NodeProperties::new(parent_props)
+            (NodeProperties::new(parent_props), None)
         } else {
             ancestors.push(query_data);
-            self.style_engine.compute_node_properties(
+            self.style_engine.compute_node_properties_with_animation_scope(
                 ancestors,
                 parent_props,
                 &inline_styles,
@@ -1165,7 +1548,10 @@ impl SkylinePage {
             )
         };
 
-        let visual = resolve_visual_style(&props, &self.viewport);
+        let mut visual = resolve_visual_style(&props, &self.viewport);
+        if let Some(spec) = ResolvedAnimationSpec::from_properties(&props, anim_scope) {
+            visual.animation = Some(spec);
+        }
         let rendered_text = if is_text {
             collapse_text_for_whitespace(&text, props.white_space())
         } else {
@@ -1324,6 +1710,12 @@ impl SkylinePage {
             node.visual = visual;
         }
 
+        // Resolve `::before` and `::after` pseudo-element virtual nodes.
+        if !is_text && !inside_rich_text && !is_rich_text_root {
+            self.sync_pseudo_element(node_id, ancestors, &props, PseudoElements::Before);
+            self.sync_pseudo_element(node_id, ancestors, &props, PseudoElements::After);
+        }
+
         let child_grid_width = if tag == "grid-view" && grid_cols > 0 {
             let avail = self.viewport.width.max(1.0);
             let total_gap = grid_cross_gap * ((grid_cols.saturating_sub(1)) as f32);
@@ -1411,7 +1803,94 @@ impl SkylinePage {
         }
     }
 
-    fn collect_rich_runs(&self, text_root_id: &str) -> Vec<RichTextRun> {
+    fn sync_pseudo_element(
+        &mut self,
+        host_id: &str,
+        ancestors: &[NodeQueryData],
+        host_props: &NodeProperties,
+        pseudo: PseudoElements,
+    ) {
+        let is_before = matches!(pseudo, PseudoElements::Before);
+        let suffix = if is_before { "::__before__" } else { "::__after__" };
+        let pseudo_id = format!("{host_id}{suffix}");
+
+        let matched = self.style_engine.compute_pseudo_element_properties(
+            ancestors,
+            pseudo,
+            host_props,
+            &self.viewport,
+        );
+
+        let Some((props, anim_scope)) = matched else {
+            let existing = self.nodes.get_mut(host_id).and_then(|host| {
+                if is_before {
+                    host.pseudo_before_id.take()
+                } else {
+                    host.pseudo_after_id.take()
+                }
+            });
+            if let Some(old_id) = existing {
+                self.nodes.remove(&old_id);
+                if let Some(num) = self.str_to_num.remove(&old_id) {
+                    self.num_to_str.remove(&num);
+                }
+            }
+            return;
+        };
+
+        let mut visual = resolve_visual_style(&props, &self.viewport);
+        if let Some(spec) = ResolvedAnimationSpec::from_properties(&props, anim_scope) {
+            visual.animation = Some(spec);
+        }
+
+        let newly_created = !self.nodes.contains_key(&pseudo_id);
+        if newly_created {
+            let num_id = self.alloc_numeric_id(&pseudo_id);
+            let mut pnode = ShadowNode::new_element(
+                pseudo_id.clone(),
+                num_id,
+                "__pseudo__".to_string(),
+                Some("__pseudo__".to_string()),
+                true,
+            );
+            pnode.parent = Some(host_id.to_owned());
+            self.nodes.insert(pseudo_id.clone(), pnode);
+        }
+
+        let pseudo_ptr = {
+            let pnode = self.nodes.get_mut(&pseudo_id).unwrap();
+            if let Some(forest) = &pnode.forest {
+                unsafe {
+                    apply_layout_style(forest.as_ref(), &props, &self.viewport, false);
+                    forest.as_ref().mark_self_dirty();
+                }
+            }
+            pnode.computed_props = Some(props);
+            pnode.visual = visual;
+            pnode.forest.as_ref().map(ForestHandle::ptr)
+        };
+
+        if let Some(host) = self.nodes.get_mut(host_id) {
+            if is_before {
+                host.pseudo_before_id = Some(pseudo_id);
+            } else {
+                host.pseudo_after_id = Some(pseudo_id);
+            }
+            if newly_created {
+                if let (Some(host_forest), Some(p_ptr)) = (&host.forest, pseudo_ptr) {
+                    unsafe {
+                        if is_before {
+                            host_forest.as_ref().insert_child_at(p_ptr, 0);
+                        } else {
+                            host_forest.as_ref().append_child(p_ptr);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn collect_rich_runs(&self, text_root_id: &str) -> Vec<RichTextRunOp> {
         let Some(root) = self.nodes.get(text_root_id) else {
             return Vec::new();
         };
@@ -1438,7 +1917,7 @@ impl SkylinePage {
         node_id: &str,
         decode: bool,
         space: Option<&str>,
-        out: &mut Vec<RichTextRun>,
+        out: &mut Vec<RichTextRunOp>,
     ) {
         let Some(node) = self.nodes.get(node_id) else {
             return;
@@ -1457,12 +1936,12 @@ impl SkylinePage {
                 text = apply_wxml_space(&text, sp);
             }
             if !text.is_empty() {
-                out.push(RichTextRun {
+                out.push(RichTextRunOp {
                     text,
                     color: node.visual.color,
                     font_size: node.visual.font_size,
-                    font_weight: node.visual.font_weight.clone(),
-                    font_style: node.visual.font_style.clone(),
+                    font_weight: parse_font_weight_u16(&node.visual.font_weight),
+                    font_style: parse_font_style_enum(&node.visual.font_style),
                     font_family: node.visual.font_family.clone(),
                 });
             }
@@ -1473,42 +1952,403 @@ impl SkylinePage {
         }
     }
 
-    fn collect_layout_and_snapshot(
+    fn materialize_subtree(
+        &self,
+        node_id: &str,
+        inside_rich_text: bool,
+        out: &mut HashMap<NodeId, MaterializedNode>,
+    ) -> Vec<NodeId> {
+        let Some(node) = self.nodes.get(node_id) else {
+            return Vec::new();
+        };
+        if node.kind == ShadowNodeKind::Fragment {
+            let mut flat = Vec::new();
+            for child_id in &node.children {
+                flat.extend(self.materialize_subtree(child_id, inside_rich_text, out));
+            }
+            return flat;
+        }
+        if inside_rich_text {
+            return Vec::new();
+        }
+
+        let is_text = node.kind == ShadowNodeKind::Text;
+        let is_rich_root = node.kind == ShadowNodeKind::Element && node.tag == "text";
+        let kind = if is_text {
+            RenderNodeKind::Text
+        } else if node.is_pseudo {
+            RenderNodeKind::View
+        } else {
+            RenderNodeKind::from_tag(&node.tag)
+        };
+
+        let mut child_ids = Vec::new();
+        if !is_text && !is_rich_root {
+            if let Some(before) = &node.pseudo_before_id {
+                child_ids.extend(self.materialize_subtree(before, false, out));
+            }
+            for cid in &node.children {
+                child_ids.extend(self.materialize_subtree(cid, false, out));
+            }
+            if let Some(after) = &node.pseudo_after_id {
+                child_ids.extend(self.materialize_subtree(after, false, out));
+            }
+        }
+
+        let visible = !matches!(node.visual.display, LayoutDisplay::None)
+            && matches!(node.visual.visibility, Visibility::Visible);
+        let pointer_events = if matches!(node.visual.pointer_events, PointerEvents::None) {
+            PointerEventsMode::None
+        } else {
+            PointerEventsMode::Auto
+        };
+
+        let radii = resolve_radii(
+            node.visual.border_radius,
+            node.width.max(1.0),
+            node.height.max(1.0),
+        );
+        let b = &node.visual.borders;
+        let borders = [
+            BorderEdgeOp {
+                width: b.top.width,
+                style: BorderLineStyle::from_css_name(&b.top.style),
+                color: b.top.color,
+            },
+            BorderEdgeOp {
+                width: b.right.width,
+                style: BorderLineStyle::from_css_name(&b.right.style),
+                color: b.right.color,
+            },
+            BorderEdgeOp {
+                width: b.bottom.width,
+                style: BorderLineStyle::from_css_name(&b.bottom.style),
+                color: b.bottom.color,
+            },
+            BorderEdgeOp {
+                width: b.left.width,
+                style: BorderLineStyle::from_css_name(&b.left.style),
+                color: b.left.color,
+            },
+        ];
+        let clip_overflow = node.tag == "scroll-view"
+            || node.tag == "image"
+            || matches!(
+                node.visual.overflow_x,
+                LayoutOverflow::Hidden | LayoutOverflow::Scroll | LayoutOverflow::Auto
+            )
+            || matches!(
+                node.visual.overflow_y,
+                LayoutOverflow::Hidden | LayoutOverflow::Scroll | LayoutOverflow::Auto
+            );
+
+        let transform = compute_element_transform_matrix(
+            0.0,
+            0.0,
+            node.width.max(1.0),
+            node.height.max(1.0),
+            &node.visual.transforms,
+            node.visual.transform_origin,
+        )
+        .unwrap_or([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+
+        let linear_gradient = node.visual.background_gradient.as_ref().map(|(deg, stops)| {
+            (
+                *deg,
+                stops
+                    .iter()
+                    .map(|s| GradientStopOp {
+                        color: s.color,
+                        position: s.position,
+                    })
+                    .collect(),
+            )
+        });
+        let box_shadows = node
+            .visual
+            .box_shadows
+            .iter()
+            .map(|s| BoxShadowOp {
+                inset: s.inset,
+                offset_x: s.offset_x,
+                offset_y: s.offset_y,
+                blur: s.blur,
+                spread: s.spread,
+                color: s.color,
+            })
+            .collect();
+
+        let text_align = match node.visual.text_align.as_str() {
+            "center" => TextAlignKind::Center,
+            "right" => TextAlignKind::Right,
+            "justify" => TextAlignKind::Justify,
+            _ => TextAlignKind::Left,
+        };
+        let max_lines = attr_u64(&node.attributes, &["max-lines", "maxLines"], 0) as u32;
+
+        let text_content = if is_text {
+            let white_space = node
+                .computed_props
+                .as_ref()
+                .map(|p| p.white_space())
+                .unwrap_or(float_pigment_css::typing::WhiteSpace::Normal);
+            Some(MaterializedText {
+                text: collapse_text_for_whitespace(&node.text, white_space),
+                font_size: node.visual.font_size,
+                line_height: node.visual.line_height,
+                font_weight: parse_font_weight_u16(&node.visual.font_weight),
+                font_style: parse_font_style_enum(&node.visual.font_style),
+                text_align,
+                ellipsis: node.visual.ellipsis,
+                nowrap: node.visual.nowrap,
+                max_lines,
+                color: node.visual.color,
+                font_family: node.visual.font_family.clone(),
+            })
+        } else if node.is_pseudo {
+            node.visual
+                .content_text
+                .as_ref()
+                .filter(|s| !s.is_empty())
+                .map(|s| MaterializedText {
+                    text: s.clone(),
+                    font_size: node.visual.font_size,
+                    line_height: node.visual.line_height,
+                    font_weight: parse_font_weight_u16(&node.visual.font_weight),
+                    font_style: parse_font_style_enum(&node.visual.font_style),
+                    text_align,
+                    ellipsis: node.visual.ellipsis,
+                    nowrap: node.visual.nowrap,
+                    max_lines,
+                    color: node.visual.color,
+                    font_family: node.visual.font_family.clone(),
+                })
+        } else {
+            None
+        };
+
+        let rich_text_content = if is_rich_root {
+            Some(MaterializedRichText {
+                runs: self.collect_rich_runs(node_id),
+                line_height: node.visual.line_height,
+                text_align,
+                ellipsis: node.visual.ellipsis,
+                nowrap: node.visual.nowrap,
+                max_lines,
+            })
+        } else {
+            None
+        };
+
+        let image_props = if node.tag == "image" {
+            let src = attr_string(&node.attributes, &["src"]).unwrap_or_default();
+            let mode = ImageResizeMode::from_wechat_mode(
+                attr_string(&node.attributes, &["mode"])
+                    .as_deref()
+                    .unwrap_or("scaleToFill"),
+            );
+            Some((src, mode))
+        } else {
+            None
+        };
+
+        let input_props = if node.tag == "input" || node.tag == "textarea" {
+            let input_type =
+                attr_string(&node.attributes, &["type"]).unwrap_or_else(|| "text".to_string());
+            let password = node
+                .attributes
+                .get("password")
+                .map(is_truthy_attr)
+                .unwrap_or(false)
+                || input_type == "safe-password";
+            let disabled = node
+                .attributes
+                .get("disabled")
+                .map(is_truthy_attr)
+                .unwrap_or(false);
+            let max_length = attr_f32(&node.attributes, &["maxlength", "maxLength"])
+                .map(|v| v as i32)
+                .unwrap_or(140);
+            Some(MaterializedInput {
+                value: attr_string(&node.attributes, &["value"]).unwrap_or_default(),
+                placeholder: attr_string(&node.attributes, &["placeholder"]).unwrap_or_default(),
+                multiline: node.tag == "textarea",
+                password,
+                disabled,
+                focused: self.focused_input_id.as_deref() == Some(node.id.as_str()),
+                max_length,
+                font_size: node.visual.font_size,
+                color: node.visual.color,
+            })
+        } else {
+            None
+        };
+
+        let scroll_props = if node.tag == "scroll-view" {
+            Some(MaterializedScroll {
+                scroll_x: node.allows_scroll_x(),
+                scroll_y: node.allows_scroll_y(),
+                bounces: node
+                    .attributes
+                    .get("bounces")
+                    .map(is_truthy_attr)
+                    .unwrap_or(true),
+                show_scrollbar: node
+                    .attributes
+                    .get("show-scrollbar")
+                    .map(is_truthy_attr)
+                    .unwrap_or(true),
+                refresher_enabled: node
+                    .attributes
+                    .get("refresher-enabled")
+                    .map(is_truthy_attr)
+                    .unwrap_or(false),
+                scroll_left: node.scroll_left,
+                scroll_top: node.scroll_top,
+                cache_extent: attr_f32(&node.attributes, &["cache-extent", "cacheExtent"])
+                    .unwrap_or(250.0),
+            })
+        } else {
+            None
+        };
+
+        let grid_props = if node.tag == "grid-view" {
+            let grid_type = if attr_string(&node.attributes, &["type"]).as_deref() == Some("masonry")
+            {
+                GridLayoutKind::Masonry
+            } else {
+                GridLayoutKind::Aligned
+            };
+            Some(MaterializedGrid {
+                grid_type,
+                cross_axis_count: attr_f32(
+                    &node.attributes,
+                    &["cross-axis-count", "crossAxisCount"],
+                )
+                .map(|v| v.max(1.0).round() as u32)
+                .unwrap_or(2),
+                main_axis_gap: attr_f32(&node.attributes, &["main-axis-gap", "mainAxisGap"])
+                    .unwrap_or(0.0),
+                cross_axis_gap: attr_f32(&node.attributes, &["cross-axis-gap", "crossAxisGap"])
+                    .unwrap_or(0.0),
+            })
+        } else {
+            None
+        };
+
+        let sticky_props = if node.tag == "sticky-header" {
+            Some((
+                attr_f32(&node.attributes, &["offset-top", "offsetTop"]).unwrap_or(0.0),
+                node.attributes
+                    .get("allow-overlapping")
+                    .map(is_truthy_attr)
+                    .unwrap_or(false),
+            ))
+        } else {
+            None
+        };
+
+        let list_builder_props = if node.tag == "list-builder" || node.tag == "grid-builder" {
+            Some((
+                attr_u64(&node.attributes, &["child-count", "childCount"], 0) as u32,
+                attr_f32(&node.attributes, &["child-height", "childHeight"]).unwrap_or(64.0),
+            ))
+        } else {
+            None
+        };
+
+        let swiper_props = if node.tag == "swiper" {
+            Some(MaterializedSwiper {
+                current: attr_u64(&node.attributes, &["current"], 0) as u32,
+                vertical: node.attributes.get("vertical").map(is_truthy_attr).unwrap_or(false),
+                circular: node.attributes.get("circular").map(is_truthy_attr).unwrap_or(false),
+                autoplay: node.attributes.get("autoplay").map(is_truthy_attr).unwrap_or(false),
+                interval_ms: attr_u64(&node.attributes, &["interval"], 5000) as u32,
+                indicator_dots: node
+                    .attributes
+                    .get("indicator-dots")
+                    .or_else(|| node.attributes.get("indicatorDots"))
+                    .map(is_truthy_attr)
+                    .unwrap_or(false),
+            })
+        } else {
+            None
+        };
+
+        let sheet_props = if node.tag == "draggable-sheet" {
+            Some(MaterializedDraggableSheet {
+                initial_child_size: attr_f32(&node.attributes, &["initial-child-size", "initialChildSize"]).unwrap_or(0.5),
+                min_child_size: attr_f32(&node.attributes, &["min-child-size", "minChildSize"]).unwrap_or(0.25),
+                max_child_size: attr_f32(&node.attributes, &["max-child-size", "maxChildSize"]).unwrap_or(1.0),
+                snap: node.attributes.get("snap").map(is_truthy_attr).unwrap_or(false),
+            })
+        } else {
+            None
+        };
+
+        let hero_tag = if node.tag == "share-element" {
+            attr_string(&node.attributes, &["key", "name", "tag"])
+        } else {
+            None
+        };
+
+        let materialized = MaterializedNode {
+            node_id: node.numeric_id,
+            kind,
+            children: child_ids,
+            visible,
+            pointer_events,
+            opacity: node.visual.opacity,
+            transform,
+            background_color: node.visual.background_color,
+            border_radius: radii,
+            borders,
+            clip_overflow,
+            z_index: node.visual.z_index,
+            has_z_index: node.visual.has_z_index,
+            linear_gradient,
+            box_shadows,
+            background_image_url: node.visual.background_image_url.clone().unwrap_or_default(),
+            text_content,
+            rich_text_content,
+            image_props,
+            input_props,
+            scroll_props,
+            list_builder_props,
+            grid_props,
+            sticky_props,
+            swiper_props,
+            sheet_props,
+            hero_tag,
+            layout_signature: self.layout_epoch,
+        };
+        out.insert(node.numeric_id, materialized);
+        vec![node.numeric_id]
+    }
+
+    fn collect_layout_and_hit_tree(
         &mut self,
         node_id: &str,
         parent_abs_x: f32,
         parent_abs_y: f32,
         sticky_ctx: Option<(f32, f32)>,
-    ) -> Option<PaintNodeSnapshot> {
+    ) -> Option<HitTestNode> {
         let is_rich_root = self
             .nodes
             .get(node_id)
             .map(|n| n.kind == ShadowNodeKind::Element && n.tag == "text")
             .unwrap_or(false);
-        let rich_runs = if is_rich_root {
-            self.collect_rich_runs(node_id)
-        } else {
-            Vec::new()
-        };
         let (
             tag,
             is_text,
-            text,
+            is_pseudo,
             visual,
             children,
             x,
             y,
             width,
             mut height,
-            max_lines,
-            image_src,
-            image_mode,
-            image_natural_size,
-            input_info,
-            native_slot_info,
             is_scroll_view,
-            allows_scroll_x,
-            allows_scroll_y,
             is_sticky_header,
             is_grid_masonry,
             grid_cols,
@@ -1516,18 +2356,7 @@ impl SkylinePage {
             grid_main_gap,
             cur_scroll_top,
         ) = {
-            let focused_id = self.focused_input_id.clone();
             let node = self.nodes.get_mut(node_id)?;
-            let white_space = node
-                .computed_props
-                .as_ref()
-                .map(|p| p.white_space())
-                .unwrap_or(float_pigment_css::typing::WhiteSpace::Normal);
-            let display_text = if node.kind == ShadowNodeKind::Text {
-                collapse_text_for_whitespace(&node.text, white_space)
-            } else {
-                String::new()
-            };
             let pos = node
                 .forest
                 .as_ref()
@@ -1542,86 +2371,12 @@ impl SkylinePage {
             } else {
                 (parent_abs_x + left, parent_abs_y + top)
             };
+            node.rel_x = left;
+            node.rel_y = top;
             node.abs_x = abs_x;
             node.abs_y = abs_y;
             node.width = w;
             node.height = h;
-            let max_lines_val = attr_u64(&node.attributes, &["max-lines", "maxLines"], 0);
-            let max_lines = if max_lines_val > 0 { Some(max_lines_val as u32) } else { None };
-            let image_src = if node.tag == "image" {
-                attr_string(&node.attributes, &["src"])
-            } else {
-                None
-            };
-            let image_mode = if node.tag == "image" {
-                attr_string(&node.attributes, &["mode"]).unwrap_or_else(|| "scaleToFill".to_string())
-            } else {
-                String::new()
-            };
-            let input_info = if node.tag == "input" || node.tag == "textarea" {
-                let input_type = attr_string(&node.attributes, &["type"]).unwrap_or_else(|| "text".to_string());
-                let password = node
-                    .attributes
-                    .get("password")
-                    .map(is_truthy_attr)
-                    .unwrap_or(false)
-                    || input_type == "safe-password";
-                let disabled = node
-                    .attributes
-                    .get("disabled")
-                    .map(is_truthy_attr)
-                    .unwrap_or(false);
-                let mut placeholder_color = [128, 128, 128, 255];
-                let placeholder_style = match node.attributes.get("placeholder-style") {
-                    Some(Value::String(text)) => Some(text.clone()),
-                    Some(Value::Object(obj)) => obj
-                        .get("color")
-                        .and_then(|c| c.as_str())
-                        .map(|color| format!("color: {color};")),
-                    _ => None,
-                };
-                if let Some(style) = placeholder_style {
-                    let decls = parse_style_declarations(&style);
-                    if !decls.is_empty() {
-                        let mut placeholder_props = NodeProperties::new(None);
-                        for meta in decls.iter() {
-                            match meta {
-                                PropertyMeta::Normal { property }
-                                | PropertyMeta::Important { property } => {
-                                    placeholder_props.merge_property(property, None, 16.0);
-                                }
-                                _ => {}
-                            }
-                        }
-                        placeholder_color = resolve_color(
-                            placeholder_props.color_ref(),
-                            placeholder_color,
-                            placeholder_color,
-                        );
-                    }
-                }
-                Some(InputPaintInfo {
-                    value: attr_string(&node.attributes, &["value"]).unwrap_or_default(),
-                    placeholder: attr_string(&node.attributes, &["placeholder"]).unwrap_or_default(),
-                    placeholder_color,
-                    password,
-                    multiline: node.tag == "textarea",
-                    disabled,
-                    focused: focused_id.as_deref() == Some(node.id.as_str()),
-                    input_type,
-                })
-            } else {
-                None
-            };
-            let native_slot_info = if matches!(node.tag.as_str(), "canvas" | "video" | "map" | "web-view") {
-                Some(NativeSlotInfo {
-                    tag: node.tag.clone(),
-                    canvas_id: attr_string(&node.attributes, &["canvas-id", "canvasId", "id"]).unwrap_or_default(),
-                    src: attr_string(&node.attributes, &["src"]).unwrap_or_default(),
-                })
-            } else {
-                None
-            };
             let is_grid_masonry = node.tag == "grid-view"
                 && attr_string(&node.attributes, &["type"]).as_deref() == Some("masonry");
             let grid_cols = attr_f32(&node.attributes, &["cross-axis-count", "crossAxisCount"])
@@ -1629,25 +2384,27 @@ impl SkylinePage {
                 .unwrap_or(2);
             let grid_cross_gap = attr_f32(&node.attributes, &["cross-axis-gap", "crossAxisGap"]).unwrap_or(0.0);
             let grid_main_gap = attr_f32(&node.attributes, &["main-axis-gap", "mainAxisGap"]).unwrap_or(0.0);
+            let mut effective_children = Vec::new();
+            if !is_rich_root {
+                if let Some(before) = &node.pseudo_before_id {
+                    effective_children.push(before.clone());
+                }
+                effective_children.extend(node.children.iter().cloned());
+                if let Some(after) = &node.pseudo_after_id {
+                    effective_children.push(after.clone());
+                }
+            }
             (
                 node.tag.clone(),
                 node.kind == ShadowNodeKind::Text,
-                display_text,
+                node.is_pseudo,
                 node.visual.clone(),
-                if is_rich_root { Vec::new() } else { node.children.clone() },
+                effective_children,
                 abs_x,
                 abs_y,
                 w,
                 h,
-                max_lines,
-                image_src,
-                image_mode,
-                (node.natural_width, node.natural_height),
-                input_info,
-                native_slot_info,
                 node.tag == "scroll-view",
-                node.allows_scroll_x(),
-                node.allows_scroll_y(),
                 node.tag == "sticky-header",
                 is_grid_masonry,
                 grid_cols,
@@ -1665,7 +2422,7 @@ impl SkylinePage {
         let mut child_snapshots = Vec::with_capacity(children.len());
         for child_id in children {
             if let Some(child_snap) =
-                self.collect_layout_and_snapshot(&child_id, x, y, child_sticky_ctx)
+                self.collect_layout_and_hit_tree(&child_id, x, y, child_sticky_ctx)
             {
                 child_snapshots.push(child_snap);
             }
@@ -1685,6 +2442,10 @@ impl SkylinePage {
                 let dx = target_x - child.x;
                 let dy = cur_y - child.y;
                 child.translate_subtree(dx, dy);
+                if let Some(cn) = self.nodes.get_mut(&child.id) {
+                    cn.rel_x += dx;
+                    cn.rel_y += dy;
+                }
                 self.translate_shadow_coords(&child.id, dx, dy);
                 col_y[best_col] = cur_y + child.height + grid_main_gap;
             }
@@ -1716,6 +2477,9 @@ impl SkylinePage {
                     let dy = target_y - child.y;
                     if dy.abs() > 0.01 {
                         child.translate_subtree(0.0, dy);
+                        if let Some(cn) = self.nodes.get_mut(&child.id) {
+                            cn.rel_y += dy;
+                        }
                         self.translate_shadow_coords(&child.id, 0.0, dy);
                     }
                 }
@@ -1765,22 +2529,13 @@ impl SkylinePage {
             (0.0, 0.0)
         };
 
-        Some(PaintNodeSnapshot {
+        Some(HitTestNode {
             id: node_id.to_string(),
             tag,
             is_text,
-            text,
-            rich_runs,
-            max_lines,
-            image_src,
-            image_mode,
-            image_natural_size,
-            input_info,
-            native_slot_info,
+            is_pseudo,
             is_sticky_header,
             is_scroll_view,
-            allows_scroll_x,
-            allows_scroll_y,
             scroll_left,
             scroll_top,
             x,
@@ -1826,7 +2581,7 @@ impl SkylinePage {
     /// Hit-test viewport coordinates `(x, y)` against the laid-out Skyline tree.
     pub fn hit_test(&mut self, viewport_x: f32, viewport_y: f32) -> Option<HitTestResult> {
         self.ensure_layout();
-        let root = self.last_paint_tree.as_ref()?;
+        let root = self.last_hit_tree.as_ref()?;
         let raw = hit_test_tree(root, viewport_x, viewport_y, self.scroll_top)?;
         let target = self.nodes.get(&raw.target_id)?;
         let gestures: Vec<GestureTarget> = raw
@@ -2128,65 +2883,18 @@ fn apply_wxml_space(input: &str, mode: &str) -> String {
     }
 }
 
-/// Topmost scroll-views inside `node`'s subtree. Stops at the first
-/// scroll-view: its own scene recursively nests any scroll-views inside it.
-fn collect_flutter_scroll_views(node: &PaintNodeSnapshot, out: &mut Vec<serde_json::Value>) {
-    if node.is_scroll_view {
-        out.push(flutter_scroll_view_scene(node));
-        return;
-    }
-    for child in &node.children {
-        collect_flutter_scroll_views(child, out);
+fn parse_font_weight_u16(raw: &str) -> u16 {
+    match raw.trim() {
+        "bold" | "bolder" => 700,
+        "lighter" => 300,
+        "normal" | "" => 400,
+        other => other.parse::<u16>().unwrap_or(400),
     }
 }
 
-/// One `<scroll-view>` descriptor: geometry, allowed axes, content extents and
-/// one entry per direct child. Child commands are built *without* nested
-/// scroll-view subtrees; those are passed as `scrollViews` (page-space rects)
-/// so Dart can nest a Flutter scroll view inside the child's paint layer.
-fn flutter_scroll_view_scene(node: &PaintNodeSnapshot) -> serde_json::Value {
-    let mut content_width = node.width;
-    let mut content_height = node.height;
-    for child in &node.children {
-        content_width = content_width.max(child.x + child.width - node.x);
-        content_height = content_height.max(child.y + child.height - node.y);
+fn parse_font_style_enum(raw: &str) -> TextFontStyle {
+    match raw.trim() {
+        "italic" | "oblique" => TextFontStyle::Italic,
+        _ => TextFontStyle::Normal,
     }
-    let children: Vec<serde_json::Value> = node
-        .children
-        .iter()
-        .map(|child| {
-            let list = crate::display_list::build_display_list_without_scroll_views(
-                child,
-                node.width,
-                node.height,
-                content_height,
-                0.0,
-            );
-            let mut nested = Vec::new();
-            collect_flutter_scroll_views(child, &mut nested);
-            serde_json::json!({
-                "id": child.id,
-                "x": child.x,
-                "y": child.y,
-                "width": child.width,
-                "height": child.height,
-                "commands": list.commands,
-                "scrollViews": nested,
-            })
-        })
-        .collect();
-    serde_json::json!({
-        "id": node.id,
-        "x": node.x,
-        "y": node.y,
-        "width": node.width,
-        "height": node.height,
-        "scrollLeft": node.scroll_left,
-        "scrollTop": node.scroll_top,
-        "scrollX": node.allows_scroll_x,
-        "scrollY": node.allows_scroll_y,
-        "contentWidth": content_width,
-        "contentHeight": content_height,
-        "children": children,
-    })
 }

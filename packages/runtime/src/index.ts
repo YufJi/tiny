@@ -36,6 +36,10 @@ export type {
   ServiceThreadRuntime,
 } from './service/boot'
 export type { BuiltinComponentProvider } from './service/logic-tree/glass/adapter'
+export {
+  createSkylineNativeOperationSink,
+  type SkylineNativeBackend,
+} from './service/logic-tree/skyline-native-backend'
 export type { MiniProgramApiHost, TabBarApi } from './service/api/types'
 export type { MiniProgramRouter } from './service/page/router'
 

@@ -7,10 +7,71 @@ use float_pigment_forest::{Len, Node, StyleSetter};
 use float_pigment_layout::DefLength;
 
 use crate::ops::{SkylineViewport, TextMeasureRequest, TextMeasureResult};
+use crate::render_op::NodeId;
 use crate::style::{
     resolve_length_px, resolve_number, to_forest_aspect_ratio, to_forest_gap, to_forest_length,
     StyleEngine,
 };
+
+/// Parent-relative computed box geometry returned from `calculate_layout_for_dart`.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ComputedLayoutRect {
+    pub node_id: NodeId,
+    pub left: f32,
+    pub top: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// Compute `(src_rect, dst_rect)` in `[x, y, width, height]` form for all 13 WeChat `<image mode="...">` modes.
+pub fn compute_image_rects(
+    mode: &str,
+    box_w: f32,
+    box_h: f32,
+    nat_w: f32,
+    nat_h: f32,
+) -> ([f32; 4], [f32; 4]) {
+    if box_w <= 0.0 || box_h <= 0.0 || nat_w <= 0.0 || nat_h <= 0.0 {
+        return (
+            [0.0, 0.0, nat_w.max(0.0), nat_h.max(0.0)],
+            [0.0, 0.0, box_w.max(0.0), box_h.max(0.0)],
+        );
+    }
+    let full_src = [0.0, 0.0, nat_w, nat_h];
+    let full_dst = [0.0, 0.0, box_w, box_h];
+    match mode {
+        "scaleToFill" | "widthFix" | "heightFix" | "" => (full_src, full_dst),
+        "aspectFit" => {
+            let scale = (box_w / nat_w).min(box_h / nat_h);
+            let dw = nat_w * scale;
+            let dh = nat_h * scale;
+            (full_src, [(box_w - dw) * 0.5, (box_h - dh) * 0.5, dw, dh])
+        }
+        "aspectFill" => {
+            let scale = (box_w / nat_w).max(box_h / nat_h);
+            let sw = box_w / scale;
+            let sh = box_h / scale;
+            ([(nat_w - sw) * 0.5, (nat_h - sh) * 0.5, sw, sh], full_dst)
+        }
+        _ => {
+            let dx = if mode.contains("left") {
+                0.0
+            } else if mode.contains("right") {
+                box_w - nat_w
+            } else {
+                (box_w - nat_w) * 0.5
+            };
+            let dy = if mode.contains("top") {
+                0.0
+            } else if mode.contains("bottom") {
+                box_h - nat_h
+            } else {
+                (box_h - nat_h) * 0.5
+            };
+            (full_src, [dx, dy, nat_w, nat_h])
+        }
+    }
+}
 
 /// Push all layout-affecting properties from `NodeProperties` into a `float-pigment-forest::Node`.
 pub unsafe fn apply_layout_style(
