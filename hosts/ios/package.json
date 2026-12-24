@@ -16,7 +16,7 @@
     "@tiny/runtime": "workspace:*",
     "@tiny/api": "workspace:*",
     "@tiny/host-web": "workspace:*",
-    "@tiny/skyline-components": "workspace:*",
+    "@tiny/components-skyline": "workspace:*",
     "glass-easel": "1.1.0"
   },
   "devDependencies": {

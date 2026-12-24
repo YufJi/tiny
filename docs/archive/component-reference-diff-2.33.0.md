@@ -315,7 +315,7 @@ pnpm lint                # 8 files checked, no fixes applied
 | `@tiny/template-compiler` | 44 |
 | `@tiny/stylesheet-compiler` | 36 |
 | `@tiny/cli` | 18 |
-| `@tiny/host-web-components` | 52 |
+| `@tiny/components-web` | 52 |
 | `@tiny/runtime` | 111 |
 | `@tiny/manifest` | 2 |
 | `@tiny/css-units` | 2 |

@@ -19,7 +19,7 @@ import {
   BUILTIN_BEHAVIOR_IDS,
   bindHostListeners,
   unbindHostListeners,
-} from '@tiny/component-behaviors'
+} from '@tiny/components-behaviors'
 
 export {
   BUILTIN_BEHAVIOR_IDS,
@@ -40,7 +40,7 @@ export {
   createPublicBuiltinBehaviors,
   getPublicBuiltinBehaviors,
   publicBuiltinBehaviorIds,
-} from '@tiny/component-behaviors'
+} from '@tiny/components-behaviors'
 export type {
   AriaRuntime,
   GroupHandler,
@@ -54,14 +54,14 @@ export type {
   LabelTargetRuntime,
   SharedBehaviors,
   TouchTrackEvent,
-} from '@tiny/component-behaviors'
+} from '@tiny/components-behaviors'
 export type { ReloadState } from './types'
 export type { PositionBox, PositioningContainerHost } from './positioningTarget'
 
 /**
  * WebView-specific built-in behaviors. The renderer-independent behaviors
  * (base/aria, hover, disabled, label target, group/item, touch tracking,
- * size normalization, class prefix) live in @tiny/component-behaviors and are
+ * size normalization, class prefix) live in @tiny/components-behaviors and are
  * shared with the Skyline client built-ins.
  */
 export function createBuiltinBehaviors(space: glassEasel.ComponentSpace) {

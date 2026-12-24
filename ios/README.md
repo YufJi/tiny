@@ -3,7 +3,7 @@
 一个可运行的 iOS 小程序宿主：**SwiftUI 原生壳 + 一个 WKWebView 渲染层 + JavaScriptCore 逻辑层**。
 可复用部分抽取为 `ios/TinyKit` Swift Package，`ios/TinyHost` 是消费它的示例 App。
 TinyKit 复用 `@tiny/runtime`、`@tiny/bridge`、`@tiny/host-web` 的 render entry；
-`@tiny/host-web-components` 只提供内置组件定义和样式，不复制小程序运行时语义。
+`@tiny/components-web` 只提供内置组件定义和样式，不复制小程序运行时语义。
 
 当前验证环境：Xcode 27 / iOS 27 Simulator（iPhone 18 Pro）。最低部署版本 iOS 16。
 

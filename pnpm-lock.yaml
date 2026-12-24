@@ -280,7 +280,7 @@ importers:
 
   components/skyline:
     dependencies:
-      '@tiny/component-behaviors':
+      '@tiny/components-behaviors':
         specifier: workspace:*
         version: link:../behaviors
       '@tiny/manifest':
@@ -308,7 +308,7 @@ importers:
 
   components/web:
     dependencies:
-      '@tiny/component-behaviors':
+      '@tiny/components-behaviors':
         specifier: workspace:*
         version: link:../behaviors
       '@tiny/css-units':
@@ -367,15 +367,15 @@ importers:
       '@tiny/bridge':
         specifier: workspace:*
         version: link:../../packages/bridge
+      '@tiny/components-skyline':
+        specifier: workspace:*
+        version: link:../../components/skyline
       '@tiny/host-web':
         specifier: workspace:*
         version: link:../web
       '@tiny/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
-      '@tiny/skyline-components':
-        specifier: workspace:*
-        version: link:../../components/skyline
       glass-easel:
         specifier: 1.1.0
         version: 1.1.0
@@ -398,12 +398,12 @@ importers:
       '@tiny/bridge':
         specifier: workspace:*
         version: link:../../packages/bridge
+      '@tiny/components-web':
+        specifier: workspace:*
+        version: link:../../components/web
       '@tiny/css-units':
         specifier: workspace:*
         version: link:../../packages/css-units
-      '@tiny/host-web-components':
-        specifier: workspace:*
-        version: link:../../components/web
       '@tiny/manifest':
         specifier: workspace:*
         version: link:../../packages/manifest

@@ -223,7 +223,7 @@ WebView renderer 和 glass-easel component framework 为准。
 
 > 降级策略是“静默 undefined”，不是抛错。页面不会立刻崩，但失败会推迟到调用方 `.then`/属性访问时才暴露，排查成本高。
 
-`wx.canIUse` 的判定依据是**引擎实际实现**而不是 `SDKVersion`，且只声明内核自身能保证的部分：裸 API 名（`canIUse('nextTick')`）看注入的 `wx.*` 表；`return`/`success`/`object` 子路径只覆盖内核驱动的回调和内核读取的参数（`navigateTo.object.url`、`getStorage.object.key`）与内核自己组装的返回（`getLaunchOptionsSync.return.path`）——宿主返回的字段和宿主参数集**不声明**，因为宿主可能只用 `errMsg` stub 响应（iOS 原生目前只实现 `storage.*` 与 `system.info`）；`getSystemInfoSync.return.*` / `getSystemInfo.success.*` 通过宿主同步通道读取实时事实；组件标签与属性来自由内置组件定义生成的清单（[builtin-capabilities.ts](../packages/manifest/src/builtin-capabilities.ts:1)，由 host-web-components 的守卫测试防止漂移），语义是“内置组件定义接受该 WXML 属性”，与微信按组件表回答一致，不承诺逐个属性的视觉完全对齐（后续按 3.17.5 重建组件状态表）；组件属性**选项**（`button.open-type.contact`）暂不跟踪，按保守的 `false` 回答。非字符串 schema 按微信行为抛错。
+`wx.canIUse` 的判定依据是**引擎实际实现**而不是 `SDKVersion`，且只声明内核自身能保证的部分：裸 API 名（`canIUse('nextTick')`）看注入的 `wx.*` 表；`return`/`success`/`object` 子路径只覆盖内核驱动的回调和内核读取的参数（`navigateTo.object.url`、`getStorage.object.key`）与内核自己组装的返回（`getLaunchOptionsSync.return.path`）——宿主返回的字段和宿主参数集**不声明**，因为宿主可能只用 `errMsg` stub 响应（iOS 原生目前只实现 `storage.*` 与 `system.info`）；`getSystemInfoSync.return.*` / `getSystemInfo.success.*` 通过宿主同步通道读取实时事实；组件标签与属性来自由内置组件定义生成的清单（[builtin-capabilities.ts](../packages/manifest/src/builtin-capabilities.ts:1)，由 components-web 的守卫测试防止漂移），语义是“内置组件定义接受该 WXML 属性”，与微信按组件表回答一致，不承诺逐个属性的视觉完全对齐（后续按 3.17.5 重建组件状态表）；组件属性**选项**（`button.open-type.contact`）暂不跟踪，按保守的 `false` 回答。非字符串 schema 按微信行为抛错。
 
 > 已知边界：`canIUse` 的 API 名来自**注入的 API 表**，宿主若没有实现某个已声明 API 的 host handler（例如 iOS 侧暂无 `request`），canIUse 无法感知；这类差异需要宿主能力上报补齐。
 
@@ -364,7 +364,7 @@ Shadow DOM：
 2026-11-18 本地跑 `pnpm accept:glass-easel`，全部通过（45.9s）：
 
 - 编译器/运行时/宿主目标构建（含 fixture 平台约束检查）
-- **583 个单元测试**（runtime、host-web-components、template-compiler、stylesheet-compiler、cli、wxs-runtime、bridge、api、manifest、css-units、devtool、simulator）
+- **583 个单元测试**（runtime、components-web、template-compiler、stylesheet-compiler、cli、wxs-runtime、bridge、api、manifest、css-units、devtool、simulator）
 - 5 段浏览器验收：P0 demo、mini、Taro 3、微信 demo 子集、运行时调试器
 - **80 个浏览器步骤**全部通过；P0 覆盖组件语义/样式隔离/button/relations/selectComponent、真实滚动触发的 onPageScroll，WeChat demo 覆盖 swiper autoplay 开关、radio 点击与 WeUI 勾选结构、navigator 点击跳转、WXS 拖拽，devtool 覆盖列表/保活/LRU/tabBar/页面栈上限/每页 render 帧，canvas 覆盖 2D/WebGL/legacy/ECharts
 - 2026-11-11 用微信 3.17.5 自动化 fixture 对照 WXS scope：页面模板按页隔离；同页两个组件实例共用同一模块实例，B 页和 A 页重入各自新建模块实例。`wcc` 生成码的 `f_ = __WXML_GLOBAL__.modules` 与 `nv_require` 缓存给出同一结论；Tiny 的 service 页级 runtime、render 每页 runtime 和事件状态回放都按这一边界实现

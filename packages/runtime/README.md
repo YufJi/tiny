@@ -79,7 +79,7 @@ page registry/instances, component definitions) are intentionally not
 re-exported. Hosts run the runtime through the thread entries above.
 
 The built-in component factory and its host context belong to
-`@tiny/host-web-components`, not to this package. A host that supplies its own
+`@tiny/components-web`, not to this package. A host that supplies its own
 render views does not need a runtime-level built-in component contract.
 
 ## Testing
@@ -141,7 +141,7 @@ const connection = connectHostBridge({
 bootTreeThread({ connection, renderer: entry.createRenderer() })
 ```
 
-`@tiny/host-web-components` (`components/web`) provides the built-in
+`@tiny/components-web` (`components/web`) provides the built-in
 definitions (`tiny-*` host nodes, behaviors, templates, and CSS) consumed by
 the web render tree in `@tiny/host-web`. Built-in CSS stays host-owned. A native host implements
 the same `TreeRenderer` contract with native views and can ignore the web

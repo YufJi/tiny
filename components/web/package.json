@@ -1,5 +1,5 @@
 {
-  "name": "@tiny/host-web-components",
+  "name": "@tiny/components-web",
   "version": "0.1.0",
   "description": "Web/DOM implementations of the Tiny mini-program built-in components (host package, not runtime core)",
   "files": ["dist"],
@@ -26,7 +26,7 @@
     "styles": "node scripts/build-styles.mjs"
   },
   "dependencies": {
-    "@tiny/component-behaviors": "workspace:*",
+    "@tiny/components-behaviors": "workspace:*",
     "@tiny/css-units": "workspace:*",
     "@tiny/manifest": "workspace:*",
     "@tiny/runtime": "workspace:*"

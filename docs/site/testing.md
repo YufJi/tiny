@@ -29,7 +29,7 @@ pnpm accept:glass-easel 是唯一完整的端到端入口，任何单个包的�
 | title | detail | code |
 | --- | --- | --- |
 | 校验 fixture 平台 | 扫描 `tests/apps/*` 与 `tests/e2e/*` 的 `app.json`、页面/组件配置和 `project.config.json`，要求统一为 WebView + glass-easel、基础库 3.17.5，禁止 Skyline 覆盖。 | `pnpm check:fixture-platform` |
-| 构建 12 个目标 | 通过 turbo 构建 css-units、manifest、wxs-runtime、stylesheet-compiler、template-compiler、bridge、cli、runtime、api、host-web-components、host-core-wasm 和 host-web，并把 devtool 前端组装为 CLI 内置界面；本地命中 turbo 缓存时约 1 秒。 | `pnpm build:glass-easel` |
+| 构建 12 个目标 | 通过 turbo 构建 css-units、manifest、wxs-runtime、stylesheet-compiler、template-compiler、bridge、cli、runtime、api、components-web、host-core-wasm 和 host-web，并把 devtool 前端组装为 CLI 内置界面；本地命中 turbo 缓存时约 1 秒。 | `pnpm build:glass-easel` |
 | 检查内核依赖 | 从 packages/runtime/src/index.ts、packages/api/src/index.ts 和 packages/wxs-runtime/src/index.ts 遍历依赖图，禁止浏览器全局，也禁止反向依赖 @tiny/host-* 或 hosts/*；WXS 语言级 require 单独放行。 | `pnpm check:runtime-purity` |
 | 一次跑完单元测试 | 根 `vitest.workspace.ts` 把 14 个包的配置装进同一个 Vitest 进程，各包仍保留自己的 alias、snapshot 和 globals 配置；单包调试仍可 `pnpm --filter <package> test`。 | `pnpm test` |
 | 一次编译全部 fixture | 12 个测试小程序（`tests/apps` + `tests/e2e`）并发编译到 `tests/host/generated/apps/<id>/generated`，并写入 `apps.json` 清单；比逐段重编译少 3 次覆盖和 1 次恢复。 | `node scripts/build/compile-apps.mjs --all` |
@@ -88,7 +88,7 @@ Playwright 失败时会保存截图，并输出页面错误和 console 错误。
 | `@tiny/template-compiler` | 49 | 脚本依赖、WXS transform、模块表、动态事件元数据、change:prop、mut-bind 参数、import/include、模板别名、ProcGen 签名、绑定表复用、事件简写、data-* 绑定、stringify 往返、每次模板求值重新选择页级 WXS |
 | `@tiny/stylesheet-compiler` | 36 | class/tag 前缀、rpx/calc、@import 编码和包装、@layer、:host 低优先级、hostAttribute、keyframes、page 根节点 |
 | `@tiny/cli` | 37 | manifest 全产物、兼容输入配置、WXS 双注册、配置合并、service/templates 入口、TS/source map、样式 role、tag marker、npm 构建与项目配置校验 |
-| `@tiny/host-web-components` | 38 | 内置组件 batches、共享 behaviors 和默认样式断言；`canIUse` 用的组件属性清单与真实定义保持一致；组件行为细节由 host-web 的 render-tree 测试覆盖 |
+| `@tiny/components-web` | 38 | 内置组件 batches、共享 behaviors 和默认样式断言；`canIUse` 用的组件属性清单与真实定义保持一致；组件行为细节由 host-web 的 render-tree 测试覆盖 |
 | `@tiny/host-web` | 226 | 无模板 DOM 渲染镜像（`service-node-ops`）、built-in composition、事件、WXS dispatch、event compositor、内置组件交互态保护与渲染树集成 |
 | `@tiny/web-sdk` | 11 | 产物加载、默认宿主能力推导、安全区处理和线程配置序列化/URL fragment 传递 |
 | `@tiny/runtime` | 208 | 全局安装和命名、双线程 bootstrap、权威逻辑树、`NodeOperationLedger` 与 `nodeOps` 桥接、payload 预算、微信 3.17.5 host 优先 `ready` 顺序、共享节点 id 身份与事件冒泡、按页 Shadow/Composed 后端选择、组件 schema 与页级可见性、behaviors/observers/relations/definitionFilter/externalClasses（`setClassAlias`）/styleIsolation/selectComponent、trait behaviors、generics/pureDataPattern、组件型页面、资源、5 个导航 API、页面/应用生命周期、页面栈快照与 exitState、API 注入缝、诊断、WXS 线程共享与页级作用域、`this.animate`、事件几何 |

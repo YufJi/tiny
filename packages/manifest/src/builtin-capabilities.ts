@@ -3,13 +3,13 @@
  *
  * WeChat answers `canIUse('text.selectable')` / `canIUse('button.open-type')`
  * from its own component table. Tiny derives the same answers from the real
- * built-in component definitions: `@tiny/host-web-components` owns the glass
+ * built-in component definitions: `@tiny/components-web` owns the glass
  * definitions, and this file mirrors their WXML attribute names. A probe
  * means "the built-in component defines this attribute", exactly like
  * WeChat answering from its component table; per-attribute visual parity is
  * tracked in docs/archive/component-reference-diff-2.33.0.md instead.
  *
- * Regenerate with `UPDATE_BUILTIN_CAPABILITIES=1 pnpm --filter @tiny/host-web-components test`
+ * Regenerate with `UPDATE_BUILTIN_CAPABILITIES=1 pnpm --filter @tiny/components-web test`
  * (the guard test in that package compares this file with the definitions and
  * fails when they drift). Attribute names are kebab-case; option lists are not
  * tracked yet, so `component.attribute.option` answers `false`.

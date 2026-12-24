@@ -30,7 +30,7 @@ const aliases = [
   ['@tiny/wxs-runtime', 'packages/wxs-runtime/src/index.ts'],
   ['@tiny/css-units', 'packages/css-units/src/index.ts'],
   ['@tiny/host-web', 'hosts/web/src/index.ts'],
-  ['@tiny/host-web-components', 'components/web/src/index.ts'],
+  ['@tiny/components-web', 'components/web/src/index.ts'],
   ['glass-easel', 'packages/runtime/node_modules/glass-easel/dist/glass_easel.all.es.js'],
 ].map(([find, relative]) => ({
   find,

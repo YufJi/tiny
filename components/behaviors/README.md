@@ -1,4 +1,4 @@
-# @tiny/component-behaviors
+# @tiny/components-behaviors
 
 Platform-neutral glass-easel **behavior** layer shared by Tiny's built-in component implementations. It is the JS half of the WeChat-style split:
 
@@ -19,7 +19,7 @@ Platform-neutral glass-easel **behavior** layer shared by Tiny's built-in compon
 ## Usage
 
 ```ts
-import { createSharedBehaviors } from '@tiny/component-behaviors'
+import { createSharedBehaviors } from '@tiny/components-behaviors'
 
 const behaviors = createSharedBehaviors(componentSpace)
 componentDefinition.behavior(behaviors.base) // WebView and Skyline both use the same object factory

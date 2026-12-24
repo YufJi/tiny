@@ -56,9 +56,9 @@ must not depend on tools, apps, hosts, or tests.
 
 | Path | Scope |
 | --- | --- |
-| `components/behaviors` | `@tiny/component-behaviors`: glass-easel behaviors shared by WebView and Skyline built-in components (base/aria, hover, disabled, label target/aria, group/item, touch tracking, size normalization, class prefix; public `wx://` behavior registry). |
-| `components/web` | `@tiny/host-web-components`: WebView/DOM implementations of the built-in tags and their default styles. |
-| `components/skyline` | `@tiny/skyline-components`: Skyline built-in component definitions for client hosts (glass-easel templates, state classes, default UA styles). Injected into the client service thread via `bootServiceThread({ builtinComponents })` (iOS: `hosts/ios/src/service/start.ts`); rendering stays in Rust `skyline-core` + Flutter. |
+| `components/behaviors` | `@tiny/components-behaviors`: glass-easel behaviors shared by WebView and Skyline built-in components (base/aria, hover, disabled, label target/aria, group/item, touch tracking, size normalization, class prefix; public `wx://` behavior registry). |
+| `components/web` | `@tiny/components-web`: WebView/DOM implementations of the built-in tags and their default styles. |
+| `components/skyline` | `@tiny/components-skyline`: Skyline built-in component definitions for client hosts (glass-easel templates, state classes, default UA styles). Injected into the client service thread via `bootServiceThread({ builtinComponents })` (iOS: `hosts/ios/src/service/start.ts`); rendering stays in Rust `skyline-core` + Flutter. |
 
 ### Tools and apps
 
@@ -149,7 +149,7 @@ pnpm --filter @tiny/website build
 
 Vitest is used by `api`, `bridge`, `css-units`, `manifest`, `runtime`,
 `stylesheet-compiler`, `template-compiler`, `wxs-runtime`, `host-web`,
-`host-web-components`, `cli`, `devtool` and `web-sdk`. The root `vitest.workspace.ts` runs
+`components-web`, `cli`, `devtool` and `web-sdk`. The root `vitest.workspace.ts` runs
 every package config in one process (`pnpm test`); use
 `pnpm --filter <package> test` to iterate on one package.
 
@@ -237,7 +237,7 @@ Reuse a running host with
   `ios/` and do not copy it into browser paths.
 - `@tiny/runtime` must stay host-independent. Web host modules live in
   `@tiny/host-web`; built-in tag implementations live in
-  `@tiny/host-web-components` and are mounted by the web render tree
+  `@tiny/components-web` and are mounted by the web render tree
   (`createGlassRenderEntry` / `createGlassRenderTree`). Run
   `pnpm check:runtime-purity` after touching the core entry.
 - Host packages must import glass-easel through `@tiny/runtime/glass-easel`, not

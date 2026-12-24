@@ -11,7 +11,7 @@
 | 维度 | 参考总数 | 已实现 | 缺口 | 缺口分布 |
 | --- | ---: | ---: | ---: | --- |
 | 内置组件 | 40 项（39 标签 + 1 文档页） | 39 | **0** | 全部 39 个真实标签已注册（含 2.33.0 新增的 grid-view）；20 个组件暂不支持；`aria-component` 是文档页，不是标签 |
-| 内置 behaviors | 42 | 27 | **11** | 全部是宿主 `@tiny/host-web-components` 的 behavior；6 个 runtime `wx://` behavior 已实现；4 个按基线不做 |
+| 内置 behaviors | 42 | 27 | **11** | 全部是宿主 `@tiny/components-web` 的 behavior；6 个 runtime `wx://` behavior 已实现；4 个按基线不做 |
 
 - 组件缺口已清零：剩余 DOM/CSS、音视频与 web-view 标签均已落地；video/audio/web-view 是浏览器近似实现。
 - behaviors 缺口按类别：共享/DOM 4 个、媒体/原生 6 个、宿主平台 1 个。`wx://request-filter` / `wx://request-sender` 按基线不做，声明时回落到 `UNSUPPORTED_BEHAVIOR`。
@@ -143,7 +143,7 @@ components/web/src/behaviors/pending/<name>/PLACEHOLDER.md  # 11 个宿主 behav
 1. 按 `PLACEHOLDER.md` 的清单补 `template.wxml`、`index.css`、`index.ts`。
 2. 在 `packages/manifest/src/builtin.ts` 加入标签，并在 `components/web/src/index.ts` 注册定义。
 3. 删除 `PLACEHOLDER.md`。
-4. 跑 `pnpm --filter @tiny/host-web-components build` 和 `pnpm accept:glass-easel`。
+4. 跑 `pnpm --filter @tiny/components-web build` 和 `pnpm accept:glass-easel`。
 
 不要在实现前先把标签加进 `BUILTIN_COMPONENT_TAGS`：不支持的标签当前会降级成普通 DOM 并只发
 `UNSUPPORTED_COMPONENT` warning，提前登记会制造一个“能挂载但没有行为”的空壳组件。

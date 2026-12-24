@@ -1,7 +1,7 @@
 import type * as glassEasel from '@tiny/runtime/glass-easel'
 
 import { createRichTextFragment, decodeRichTextSpace } from '../components/rich-text/content'
-import { BUILTIN_BEHAVIOR_IDS } from '@tiny/component-behaviors'
+import { BUILTIN_BEHAVIOR_IDS } from '@tiny/components-behaviors'
 
 type FilterTarget = DocumentFragment
 

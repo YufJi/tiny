@@ -1,6 +1,6 @@
 import type * as glassEasel from '@tiny/runtime/glass-easel'
 
-import { BUILTIN_BEHAVIOR_IDS } from '@tiny/component-behaviors'
+import { BUILTIN_BEHAVIOR_IDS } from '@tiny/components-behaviors'
 
 export function createScrollerBehavior(space: glassEasel.ComponentSpace) {
   return space.defineBehavior({

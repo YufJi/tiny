@@ -42,7 +42,7 @@
         "../../Cargo.lock"
       ]
     },
-    "@tiny/host-web-components#build": {
+    "@tiny/components-web#build": {
       "dependsOn": [
         "^build"
       ],

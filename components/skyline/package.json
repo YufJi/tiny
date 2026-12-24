@@ -1,5 +1,5 @@
 {
-  "name": "@tiny/skyline-components",
+  "name": "@tiny/components-skyline",
   "version": "0.1.0",
   "description": "Skyline built-in component definitions for client hosts (glass-easel templates, state classes, UA styles)",
   "private": true,
@@ -21,7 +21,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@tiny/component-behaviors": "workspace:*",
+    "@tiny/components-behaviors": "workspace:*",
     "@tiny/manifest": "workspace:*",
     "@tiny/runtime": "workspace:*"
   },

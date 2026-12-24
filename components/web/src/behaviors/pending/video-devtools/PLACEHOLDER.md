@@ -21,4 +21,4 @@
 - [ ] 在 `src/behaviors/ids.ts` 注册 `tiny-video-devtools`
 - [ ] 在 `src/behaviors/index.ts` 的 `createBuiltinBehaviors` 暴露
 - [ ] 接入相关组件并补单测
-- [ ] 删除本目录并运行 `pnpm --filter @tiny/host-web-components test`
+- [ ] 删除本目录并运行 `pnpm --filter @tiny/components-web test`

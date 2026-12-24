@@ -1,7 +1,7 @@
 import type * as glassEasel from '@tiny/runtime/glass-easel'
 
-import { bindHostListeners, unbindHostListeners } from '@tiny/component-behaviors'
-import { BUILTIN_BEHAVIOR_IDS } from '@tiny/component-behaviors'
+import { bindHostListeners, unbindHostListeners } from '@tiny/components-behaviors'
+import { BUILTIN_BEHAVIOR_IDS } from '@tiny/components-behaviors'
 import type { PositionBox } from './positioningTarget'
 
 type ContainerArgs = {

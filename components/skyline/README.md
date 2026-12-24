@@ -1,4 +1,4 @@
-# @tiny/skyline-components
+# @tiny/components-skyline
 
 Skyline **内置组件定义层**（平台无关）：glass-easel 组件模板、属性/状态类、默认 UA 样式。它不负责绘制，也没有 Web 渲染实现；渲染由客户端链路完成：
 
@@ -54,5 +54,5 @@ iOS 的 service 启动时以 `createSkylineBuiltinComponentProvider()` 注入 `b
 
 ## 测试
 
-- `pnpm --filter @tiny/skyline-components test`：button/switch/checkbox/... 通过 service thread + glass-easel 的行为测试（原 `hosts/web/tests/skyline-components.test.ts`）。
+- `pnpm --filter @tiny/components-skyline test`：button/switch/checkbox/... 通过 service thread + glass-easel 的行为测试（原 `hosts/web/tests/components-skyline.test.ts`）。
 - iOS 客户端验证：`pnpm ios:assets` / `pnpm ios:sim`，并用 iOS 截图与微信 oracle 对拍（button 页）。

@@ -263,7 +263,7 @@ pnpm dev:wechat-demo         # 微信示例宿主：http://127.0.0.1:5174/?path=
 
 pnpm --filter @tiny/runtime test
 pnpm --filter @tiny/cli test
-pnpm --filter @tiny/host-web-components test
+pnpm --filter @tiny/components-web test
 pnpm --filter @tiny/host-web test
 ```
 

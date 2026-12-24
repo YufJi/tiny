@@ -1,5 +1,5 @@
 {
-  "name": "@tiny/component-behaviors",
+  "name": "@tiny/components-behaviors",
   "version": "0.1.0",
   "description": "Platform-neutral glass-easel behaviors shared by Tiny's built-in components (WebView and Skyline)",
   "private": true,

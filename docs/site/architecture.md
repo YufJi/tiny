@@ -146,11 +146,11 @@ glass-easel 不是完整的小程序 SDK。它负责组件、模板、数据绑�
 | `@tiny/stylesheet-compiler` | manifest · css-units · postcss | WXSS → 普通/低优先级 CSS |
 | `@tiny/cli` | manifest · template-compiler · stylesheet-compiler · esbuild · typescript | 负责生成全部产物 |
 | `@tiny/runtime` | manifest · bridge · wxs-runtime · glass-easel | 双线程运行时内核，不依赖宿主 |
-| `@tiny/host-web` | runtime · bridge · api · host-web-components | 通用 Web 宿主：iframe/WebView 线程入口、MessageChannel、DOM 渲染树、Canvas、页面生命周期；Rust HostCore 的 wasm 适配 |
+| `@tiny/host-web` | runtime · bridge · api · components-web | 通用 Web 宿主：iframe/WebView 线程入口、MessageChannel、DOM 渲染树、Canvas、页面生命周期；Rust HostCore 的 wasm 适配 |
 | `@tiny/web-sdk` | host-web · host-core-wasm · runtime · api · manifest | Web 嵌入 SDK：程序生命周期、默认宿主 API、产物加载、能力清单、内嵌 service/render 线程 |
 | `@tiny/host-core-wasm` | Rust `host-core` · wasm-bindgen | 浏览器 HostCore wasm 绑定，devtool/test host 共用 |
 | `@tiny/host-core-ffi` | Rust `host-core` · UniFFI | iOS Swift HostCore 绑定 |
-| `@tiny/host-web-components` | manifest · css-units · runtime · glass-easel；构建期 template-compiler | 39 个内置组件的定义、behaviors、AOT 模板和默认 CSS（不负责 render tree/线程启动） |
+| `@tiny/components-web` | manifest · css-units · runtime · glass-easel；构建期 template-compiler | 39 个内置组件的定义、behaviors、AOT 模板和默认 CSS（不负责 render tree/线程启动） |
 | `@tiny/host-ios` | runtime · bridge · api · host-web | iOS native adapter：JSCore service engine 与每页 WKWebView 的 transport/canvas；render entry 复用 host-web，状态机由 `ios/` 的 UniFFI HostCore 驱动 |
 | `TinyKit` | iOS Swift Package | 可嵌入 iOS SDK：`TinyProgram`/`TinyProgramView`、HostCore 运行时、JSCore service、每页 WKWebView 和默认原生 chrome |
 | `devtool` | host-web · host-core-wasm · glass-easel · React · Redux/rematch | 调试器宿主和控制面板；宿主 API handler 由 app 注入 |
@@ -165,7 +165,7 @@ core        packages/manifest
             packages/stylesheet-compiler
             packages/runtime            -> manifest, bridge, wxs-runtime, glass-easel
 tools       tools/cli                  -> manifest, template-compiler, stylesheet-compiler
-hosts       hosts/web              -> runtime, bridge, api, host-web-components   (Web 宿主适配)
+hosts       hosts/web              -> runtime, bridge, api, components-web   (Web 宿主适配)
             components/web       -> runtime, manifest, css-units, glass-easel
                                           (内置组件，注入 render)
             hosts/ios                  -> runtime, bridge, api, host-web

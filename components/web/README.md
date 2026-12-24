@@ -1,4 +1,4 @@
-# @tiny/host-web-components
+# @tiny/components-web
 
 Web/DOM implementations of the mini-program built-in tags for browser hosts.
 
@@ -89,7 +89,7 @@ host/internal stylesheet split. Runtime startup therefore does **no** WXML
 parsing or CSS transformation.
 
 `src/generated/` is gitignored. `prebuild`, `pretypecheck`, and `pretest`
-regenerate it automatically; run `pnpm --filter @tiny/host-web-components
+regenerate it automatically; run `pnpm --filter @tiny/components-web
 templates` to refresh it manually after editing a `template.wxml`.
 
 ## Adding a component
@@ -97,7 +97,7 @@ templates` to refresh it manually after editing a `template.wxml`.
 1. Create `src/components/<tag>/template.wxml` and `index.ts`.
 2. Add the tag to `src/tags.ts` (or `@tiny/manifest` if it is a shared
    compiler/runtime tag) and the factory map in `src/index.ts`.
-3. Run `pnpm --filter @tiny/host-web-components build` to regenerate templates
+3. Run `pnpm --filter @tiny/components-web build` to regenerate templates
    and styles.
 4. Update the host wiring only if the new tag needs host-specific behavior;
    `@tiny/host-web` owns the render tree and installs the built-in styles it

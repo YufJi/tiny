@@ -111,7 +111,7 @@ tiny-button[native] .tiny-button-cover-view-inner { padding: 0 14px; }
 ## 验证方式
 
 ```bash
-pnpm --filter @tiny/host-web-components test
+pnpm --filter @tiny/components-web test
 pnpm accept:glass-easel   # 至少跑 P0 浏览器阶段
 ```
 

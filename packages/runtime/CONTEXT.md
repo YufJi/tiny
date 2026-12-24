@@ -175,7 +175,7 @@ property installation.
   such as `view`, `text`, `image`, `button`, and `input`. The service logic tree
   emits only semantic tags; the web host supplies `tiny-*` implementations and
   CSS, and a native host supplies its own `TreeRenderer` views. The factory and
-  its host context live with the implementation in `@tiny/host-web-components`;
+  its host context live with the implementation in `@tiny/components-web`;
   the runtime does not re-export a built-in component contract.
 - **Runtime compatibility**: manifest-provided API namespace/aliases,
   registration globals, behavior scheme, and legacy opaque globals. These affect

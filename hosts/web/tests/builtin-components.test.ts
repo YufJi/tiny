@@ -8,7 +8,7 @@ import {
   BUILTIN_HOST_STYLES,
   EVENT_RETURN_TOKEN_FIELD,
   createBuiltinComponents,
-} from '@tiny/host-web-components'
+} from '@tiny/components-web'
 import precompiledTemplates from '../../components/web/src/generated/templates'
 import { applyHostProps } from '../src/render/tree'
 import { getPublicBuiltinBehaviors } from '../../components/web/src/behaviors'

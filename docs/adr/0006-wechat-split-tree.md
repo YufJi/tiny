@@ -169,7 +169,7 @@ Run two trees with a host-neutral protocol between them.
 
 - One render root per page.
 - A host renderer owns a real component tree:
-  - built-in tags become real host components (web: `@tiny/host-web-components`;
+  - built-in tags become real host components (web: `@tiny/components-web`;
     native: native views);
   - custom components become render mirrors or host containers;
   - parent/child, slots, shadow roots, external classes, style scopes and
