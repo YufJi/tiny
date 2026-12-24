@@ -1,7 +1,7 @@
 import type * as glassEasel from '@tiny/runtime/glass-easel'
 
-import { bindHostListeners, unbindHostListeners } from './host-listeners'
-import { BUILTIN_BEHAVIOR_IDS } from './ids'
+import { bindHostListeners, unbindHostListeners } from '@tiny/component-behaviors'
+import { BUILTIN_BEHAVIOR_IDS } from '@tiny/component-behaviors'
 
 type CoverRuntime = {
   _attached?: boolean

@@ -50,6 +50,7 @@ must not depend on tools, apps, hosts, or tests.
 | `packages/runtime` | Host-independent runtime core |
 | `packages/api` | `@tiny/api`: the WeChat-compatible `wx.*` table and host-facing contracts (`ApiContext`, `HostApiHandlers`, `SystemInfo`, `StorageValues`), composed by hosts |
 | `packages/bridge` | Protocol, transport, batching, diagnostics |
+| `packages/component-behaviors` | `@tiny/component-behaviors`: platform-neutral glass-easel behaviors shared by WebView and Skyline built-in components (base/aria, hover, disabled, label target/aria, group/item, touch tracking, size normalization, class prefix; public `wx://` behavior registry). |
 
 ### Tools and apps
 
@@ -78,13 +79,14 @@ must not depend on tools, apps, hosts, or tests.
 | `hosts/web` | `@tiny/host-web`: iframes, message ports, DOM canvas, DOM render tree, WebView entries |
 | `hosts/web-components` | `@tiny/host-web-components`: web/DOM implementations of the built-in tags and their default styles |
 | `hosts/ios` | `@tiny/host-ios`: native adapter; `src/service` builds the JSCore engine, `src/web` builds the WKWebView transport/canvas entry on top of `@tiny/host-web` |
+| `hosts/skyline-components` | `@tiny/skyline-components`: Skyline built-in component definitions for client hosts (glass-easel templates, state classes, default UA styles). Injected into the client service thread via `bootServiceThread({ builtinComponents })` (iOS: `hosts/ios/src/service/start.ts`); rendering stays in Rust `skyline-core` + Flutter. The browser/Web host has no Skyline renderer (WebView only). |
+
 
 ### SDK packages
 
 | Path | Scope |
 | --- | --- |
 | `sdks/web` | `@tiny/web-sdk`: the public Web embedding facade. Owns program lifecycle, default Web host API handlers, artifact loading, capabilities and the embedded service/render thread documents. Built on `@tiny/host-web`; it must not implement runtime semantics itself. |
-| `packages/skyline-components` | `@tiny/skyline-components`: platform-neutral Skyline built-in component definitions (glass-easel templates, state classes, default UA styles). Injected into the client service thread via `bootServiceThread({ builtinComponents })` (iOS: `hosts/ios/src/service/start.ts`); rendering stays in Rust `skyline-core` + Flutter. The browser/Web host has no Skyline renderer (WebView only). |
 | `sdks/flutter/skyline_flutter` | Platform-independent Flutter rendering layer for Skyline: Dart DisplayList painter + Flutter Sliver scroll-view scene. Host contract: `skylineLiveMain` entrypoint + MethodChannel `tiny.skyline.live`, scene JSON from Rust `flutter_sliver_scene_json()`. iOS is the first host (`ios/TinyKit` `SkylineRenderSurface`); other Flutter hosts reuse the same module. |
 | `ios/TinyKit` | `TinyKit`: the embeddable iOS Swift Package. Owns `TinyProgram` / `TinyProgramView`, the HostCore runtime, JSCore service, per-page WKWebView render surfaces and default native host APIs. Runtime JS assets are package resources; Rust HostCore is a generated XCFramework binary target. |
 

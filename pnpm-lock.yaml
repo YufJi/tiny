@@ -285,7 +285,7 @@ importers:
         version: link:../../packages/runtime
       '@tiny/skyline-components':
         specifier: workspace:*
-        version: link:../../packages/skyline-components
+        version: link:../skyline-components
       glass-easel:
         specifier: 1.1.0
         version: 1.1.0
@@ -299,6 +299,34 @@ importers:
       vite:
         specifier: ^5.4.21
         version: 5.4.21(@types/node@22.20.1)
+
+  hosts/skyline-components:
+    dependencies:
+      '@tiny/component-behaviors':
+        specifier: workspace:*
+        version: link:../../packages/component-behaviors
+      '@tiny/manifest':
+        specifier: workspace:*
+        version: link:../../packages/manifest
+      '@tiny/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      '@tiny/bridge':
+        specifier: workspace:*
+        version: link:../../packages/bridge
+      '@tiny/template-compiler':
+        specifier: workspace:*
+        version: link:../../packages/template-compiler
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.1
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^1.6.1
+        version: 1.6.1(@types/node@22.20.1)
 
   hosts/web:
     dependencies:
@@ -336,6 +364,9 @@ importers:
 
   hosts/web-components:
     dependencies:
+      '@tiny/component-behaviors':
+        specifier: workspace:*
+        version: link:../../packages/component-behaviors
       '@tiny/css-units':
         specifier: workspace:*
         version: link:../../packages/css-units
@@ -411,6 +442,28 @@ importers:
         specifier: ^1.6.1
         version: 1.6.1(@types/node@22.20.1)
 
+  packages/component-behaviors:
+    dependencies:
+      '@tiny/css-units':
+        specifier: workspace:*
+        version: link:../css-units
+      '@tiny/manifest':
+        specifier: workspace:*
+        version: link:../manifest
+      '@tiny/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.1
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vite:
+        specifier: ^5.4.21
+        version: 5.4.21(@types/node@22.20.1)
+
   packages/css-units:
     devDependencies:
       '@types/node':
@@ -458,31 +511,6 @@ importers:
     devDependencies:
       '@tiny/template-compiler':
         specifier: workspace:^
-        version: link:../template-compiler
-      '@types/node':
-        specifier: ^22.0.0
-        version: 22.20.1
-      typescript:
-        specifier: ^6.0.3
-        version: 6.0.3
-      vitest:
-        specifier: ^1.6.1
-        version: 1.6.1(@types/node@22.20.1)
-
-  packages/skyline-components:
-    dependencies:
-      '@tiny/manifest':
-        specifier: workspace:*
-        version: link:../manifest
-      '@tiny/runtime':
-        specifier: workspace:*
-        version: link:../runtime
-    devDependencies:
-      '@tiny/bridge':
-        specifier: workspace:*
-        version: link:../bridge
-      '@tiny/template-compiler':
-        specifier: workspace:*
         version: link:../template-compiler
       '@types/node':
         specifier: ^22.0.0

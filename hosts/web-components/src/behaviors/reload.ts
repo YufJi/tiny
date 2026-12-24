@@ -1,6 +1,6 @@
 import type * as glassEasel from '@tiny/runtime/glass-easel'
 
-import { BUILTIN_BEHAVIOR_IDS } from './ids'
+import { BUILTIN_BEHAVIOR_IDS } from '@tiny/component-behaviors'
 import type { ReloadState } from './types'
 
 export function createReloadBehavior(space: glassEasel.ComponentSpace) {

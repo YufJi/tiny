@@ -28,7 +28,8 @@ iOS 的 service 启动时以 `createSkylineBuiltinComponentProvider()` 注入 `b
 | 层 | Tiny 位置 | 对应 WeChat |
 | --- | --- | --- |
 | WebView 内置组件（DOM 模板/行为/样式） | `hosts/web-components` | `WAWebview.js` |
-| Skyline 内置组件定义（本包） | `packages/skyline-components` | `WARenderContext.js` 的 `E("...")` 定义 |
+| Skyline 内置组件定义（本包） | `hosts/skyline-components` | `WARenderContext.js` 的 `E("...")` 定义 |
+| 共享 behaviors（base/hover/disabled/label/...） | `packages/component-behaviors`（WebView 与 Skyline 共用） | 两个上下文里同语义的 wx-* behavior |
 | Skyline UA 样式 | 本包 `src/styles.ts` → service 以 `defaultStyles` 交给 Rust skyline-core | `WASkylineStyle.css` |
 | Skyline 绘制 | `native/skyline-core` + `sdks/flutter/skyline_flutter` + `ios/TinyKit` | Flutter `package:skyline/*` |
 

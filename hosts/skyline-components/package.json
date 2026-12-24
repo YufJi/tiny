@@ -1,7 +1,7 @@
 {
   "name": "@tiny/skyline-components",
   "version": "0.1.0",
-  "description": "Platform-neutral Skyline built-in component definitions (glass-easel templates, state classes, UA styles) shared by client hosts",
+  "description": "Skyline built-in component definitions for client hosts (glass-easel templates, state classes, UA styles)",
   "private": true,
   "files": ["dist"],
   "main": "./dist/index.js",
@@ -21,6 +21,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@tiny/component-behaviors": "workspace:*",
     "@tiny/manifest": "workspace:*",
     "@tiny/runtime": "workspace:*"
   },

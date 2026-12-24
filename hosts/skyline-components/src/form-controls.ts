@@ -1,4 +1,5 @@
 import type * as glassEasel from '@tiny/runtime/glass-easel'
+import { getSkylineSharedBehaviors } from './shared'
 import {
   collectDescendantBuiltins,
   collectDescendantNativeElements,
@@ -235,6 +236,13 @@ export function registerSkylineFormControlComponents(
           this.triggerEvent('tap', {})
         },
       })
+      // Shared WeChat-style behaviors (same factories WebView built-ins use):
+      // base = hidden/aria/tabindex surface, labelAria = _setAria/_setRelatedLabelAria,
+      // labelTarget = labelTap listener contract. Skyline-specific state classes
+      // stay in the component definition below.
+      .behavior(getSkylineSharedBehaviors(space).base)
+      .behavior(getSkylineSharedBehaviors(space).labelAria)
+      .behavior(getSkylineSharedBehaviors(space).labelTarget)
       .registerComponent(),
   )
 

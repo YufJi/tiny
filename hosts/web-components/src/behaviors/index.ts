@@ -1,31 +1,46 @@
 import type * as glassEasel from '@tiny/runtime/glass-easel'
 import { createAutofillBehavior } from './autofill'
-import { createBaseBehavior } from './base'
-import { createPublicBuiltinBehaviors } from './builtin'
-import { createClassPrefixBehavior } from './classPrefix'
 import { createDataComponentBehavior } from './dataComponent'
-import { createDisabledBehavior } from './disabled'
-import { createGroupBehavior } from './group'
-import { createHoverBehavior } from './hover'
-import { createHtmlParseBehavior } from './htmlParse'
 import { createKeyboardAccessoryHostBehavior } from './keyboardAccessoryHost'
+import { createHtmlParseBehavior } from './htmlParse'
 import { createNativeBehavior } from './native'
 import { createNativeCoverBehavior } from './nativeCover'
 import { createNativeHoverBehavior } from './nativeHover'
 import { createPositioningContainerBehavior } from './positioningContainer'
 import { createQuillCoreBehavior } from './quillCore'
 import { createPositioningTargetBehavior } from './positioningTarget'
-import { createItemBehavior } from './item'
-import { createLabelAriaBehavior } from './labelAria'
-import { createLabelTargetBehavior } from './labelTarget'
 import { createReloadBehavior } from './reload'
 import { createScrollerBehavior } from './scroller'
-import { createSizeNormalizerBehavior } from './sizeNormalizer'
-import { createTouchTrackBehavior } from './touchTrack'
+import {
+  createSharedBehaviors,
+  createPublicBuiltinBehaviors,
+  getPublicBuiltinBehaviors,
+  publicBuiltinBehaviorIds,
+  BUILTIN_BEHAVIOR_IDS,
+  bindHostListeners,
+  unbindHostListeners,
+} from '@tiny/component-behaviors'
 
-export { BUILTIN_BEHAVIOR_IDS } from './ids'
-export { bindHostListeners, unbindHostListeners } from './host-listeners'
-export { findAncestorWithBehavior } from './find-ancestor'
+export {
+  BUILTIN_BEHAVIOR_IDS,
+  bindHostListeners,
+  unbindHostListeners,
+  findAncestorWithBehavior,
+  createSharedBehaviors,
+  createBaseBehavior,
+  createClassPrefixBehavior,
+  createDisabledBehavior,
+  createGroupBehavior,
+  createHoverBehavior,
+  createItemBehavior,
+  createLabelAriaBehavior,
+  createLabelTargetBehavior,
+  createSizeNormalizerBehavior,
+  createTouchTrackBehavior,
+  createPublicBuiltinBehaviors,
+  getPublicBuiltinBehaviors,
+  publicBuiltinBehaviorIds,
+} from '@tiny/component-behaviors'
 export type {
   AriaRuntime,
   GroupHandler,
@@ -33,42 +48,30 @@ export type {
   HostEvent,
   HostListenable,
   HoverRuntime,
+  HoverTimer,
   ItemRuntime,
   LabelAriaRuntime,
   LabelTargetRuntime,
-  ReloadState,
+  SharedBehaviors,
   TouchTrackEvent,
-} from './types'
+} from '@tiny/component-behaviors'
+export type { ReloadState } from './types'
 export type { PositionBox, PositioningContainerHost } from './positioningTarget'
-export {
-  createPublicBuiltinBehaviors,
-  getPublicBuiltinBehaviors,
-  publicBuiltinBehaviorIds,
-} from './builtin'
-export type { PublicBuiltinBehaviorRegistry, PublicBuiltinBehaviors } from './builtin'
 
 /**
- * Internal behaviors shared by the built-in component implementations.
- *
- * Each behavior lives in its own module and receives the component space once;
- * this factory is the single registry used by built-in definitions.
+ * WebView-specific built-in behaviors. The renderer-independent behaviors
+ * (base/aria, hover, disabled, label target, group/item, touch tracking,
+ * size normalization, class prefix) live in @tiny/component-behaviors and are
+ * shared with the Skyline client built-ins.
  */
 export function createBuiltinBehaviors(space: glassEasel.ComponentSpace) {
+  const shared = createSharedBehaviors(space)
   const behaviors = {
-    base: createBaseBehavior(space),
-    hover: createHoverBehavior(space),
+    ...shared,
     reload: createReloadBehavior(space),
     autofill: createAutofillBehavior(space),
     keyboardAccessoryHost: createKeyboardAccessoryHostBehavior(space),
-    labelAria: createLabelAriaBehavior(space),
-    labelTarget: createLabelTargetBehavior(space),
-    disabled: createDisabledBehavior(space),
     dataComponent: createDataComponentBehavior(space),
-    group: createGroupBehavior(space),
-    item: createItemBehavior(space),
-    sizeNormalizer: createSizeNormalizerBehavior(space),
-    classPrefix: createClassPrefixBehavior(space),
-    touchTrack: createTouchTrackBehavior(space),
     positioningTarget: createPositioningTargetBehavior(space),
     positioningContainer: createPositioningContainerBehavior(space),
     native: createNativeBehavior(space),

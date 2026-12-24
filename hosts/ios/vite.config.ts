@@ -20,7 +20,7 @@ export default defineConfig(({ mode }) => {
         emptyOutDir: true,
         target: 'es2019',
         commonjsOptions: {
-          include: [/node_modules/, /packages[\\/]runtime/, /packages[\\/]api/, /hosts[\\/]web/, /packages[\\/]skyline-components/],
+          include: [/node_modules/, /packages[\\/]runtime/, /packages[\\/]api/, /hosts[\\/]web/, /hosts[\\/]skyline-components/],
         },
         minify: false,
         sourcemap: false,
@@ -43,7 +43,7 @@ export default defineConfig(({ mode }) => {
       emptyOutDir: true,
       target: 'safari16',
       commonjsOptions: {
-        include: [/node_modules/, /packages[\\/]runtime/, /packages[\\/]api/, /hosts[\\/]web/, /packages[\\/]skyline-components/],
+        include: [/node_modules/, /packages[\\/]runtime/, /packages[\\/]api/, /hosts[\\/]web/, /hosts[\\/]skyline-components/],
       },
       minify: false,
       sourcemap: false,

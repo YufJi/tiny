@@ -26,6 +26,7 @@
     "styles": "node scripts/build-styles.mjs"
   },
   "dependencies": {
+    "@tiny/component-behaviors": "workspace:*",
     "@tiny/css-units": "workspace:*",
     "@tiny/manifest": "workspace:*",
     "@tiny/runtime": "workspace:*"

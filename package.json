@@ -5,7 +5,7 @@
   "description": "A miniprogram framework that based on glass-easel",
   "scripts": {
     "build": "turbo run build && pnpm build:devtool-ui",
-    "build:glass-easel": "turbo run build --filter=@tiny/css-units --filter=@tiny/manifest --filter=@tiny/wxs-runtime --filter=@tiny/stylesheet-compiler --filter=@tiny/template-compiler --filter=@tiny/bridge --filter=@tiny/cli --filter=@tiny/runtime --filter=@tiny/api --filter=@tiny/devtool-simulator --filter=@tiny/host-web-components --filter=@tiny/host-core-wasm --filter=@tiny/skyline-components --filter=@tiny/host-web --filter=@tiny/web-sdk && pnpm build:devtool-ui",
+    "build:glass-easel": "turbo run build --filter=@tiny/css-units --filter=@tiny/manifest --filter=@tiny/wxs-runtime --filter=@tiny/stylesheet-compiler --filter=@tiny/template-compiler --filter=@tiny/bridge --filter=@tiny/cli --filter=@tiny/runtime --filter=@tiny/api --filter=@tiny/devtool-simulator --filter=@tiny/host-web-components --filter=@tiny/host-core-wasm --filter=@tiny/component-behaviors --filter=@tiny/skyline-components --filter=@tiny/host-web --filter=@tiny/web-sdk && pnpm build:devtool-ui",
     "build:devtool-ui": "node scripts/build/build-devtool-ui.mjs",
     "dev": "turbo run dev",
     "watch": "turbo run watch",
