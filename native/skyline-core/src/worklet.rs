@@ -402,6 +402,17 @@ pub struct WorkletStyleMapper {
     pub closure_json: String,
 }
 
+/// UI-thread synchronous Worklet event binding (`worklet:onscrollupdate`, `worklet:ongesture`).
+#[derive(Debug, Clone)]
+pub struct WorkletEventBinding {
+    pub page_id: u32,
+    pub node_id: NodeId,
+    pub event_name: String,
+    pub worklet_hash: u64,
+    pub as_string: String,
+    pub closure_json: String,
+}
+
 /// Host-supplied UI-thread JS evaluator (iOS JSCore / Desktop QuickJS or Node VM).
 pub type WorkletJsEvalFn = Box<dyn Fn(u64, &str, &str) -> Option<String> + Send + Sync>;
 
@@ -412,6 +423,7 @@ pub struct WorkletRuntime {
     next_mapper_id: MapperId,
     shared_values: HashMap<SharedValueId, SharedValueSlot>,
     mappers: HashMap<MapperId, WorkletStyleMapper>,
+    event_bindings: Vec<WorkletEventBinding>,
     dirty_shared: HashSet<SharedValueId>,
     dirty_mappers: HashSet<MapperId>,
     js_evaluator: Option<WorkletJsEvalFn>,
@@ -430,6 +442,7 @@ impl WorkletRuntime {
             next_mapper_id: 1,
             shared_values: HashMap::new(),
             mappers: HashMap::new(),
+            event_bindings: Vec::new(),
             dirty_shared: HashSet::new(),
             dirty_mappers: HashSet::new(),
             js_evaluator: None,
@@ -528,6 +541,60 @@ impl WorkletRuntime {
         for id in to_remove {
             self.unregister_mapper(id);
         }
+        self.event_bindings.retain(|b| b.page_id != page_id);
+    }
+
+    /// Register a synchronous UI-thread Worklet handler (`worklet:onscrollupdate` / `worklet:ongesture`).
+    pub fn register_event_binding(&mut self, binding: WorkletEventBinding) {
+        self.event_bindings.retain(|b| {
+            !(b.page_id == binding.page_id
+                && b.node_id == binding.node_id
+                && b.event_name == binding.event_name)
+        });
+        self.event_bindings.push(binding);
+    }
+
+    /// Synchronously invoke matching UI-thread Worklet event handlers and apply any
+    /// returned `{"sharedUpdates": {"<id>": <value>}}` straight into `SharedValue`s.
+    pub fn dispatch_ui_event(
+        &mut self,
+        page_id: u32,
+        node_id: NodeId,
+        event_name: &str,
+        event_json: &str,
+    ) -> bool {
+        let matches: Vec<WorkletEventBinding> = self
+            .event_bindings
+            .iter()
+            .filter(|b| b.page_id == page_id && b.node_id == node_id && b.event_name == event_name)
+            .cloned()
+            .collect();
+        if matches.is_empty() {
+            return false;
+        }
+        let mut mutated = false;
+        for binding in matches {
+            let hydrated = self.hydrate_closure_json(&binding.closure_json);
+            let combined = format!(r#"{{"closure":{hydrated},"event":{event_json}}}"#);
+            let result = self
+                .js_evaluator
+                .as_ref()
+                .and_then(|eval| eval(binding.worklet_hash, &binding.as_string, &combined));
+            if let Some(raw) = result {
+                if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&raw) {
+                    if let Some(Value::Object(updates)) = map.get("sharedUpdates") {
+                        for (k, v) in updates {
+                            if let Ok(sid) = k.parse::<SharedValueId>() {
+                                if self.set_shared(sid, v.clone()) {
+                                    mutated = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        mutated
     }
 
     pub fn has_active_animations(&self) -> bool {
@@ -867,5 +934,26 @@ mod tests {
             op,
             RenderOp::SetBackgroundColor { node_id: 9, color } if *color == [7, 193, 96, 255]
         )));
+    }
+
+    #[test]
+    fn synchronous_ui_event_worklet_updates_shared_value_on_scroll() {
+        let mut rt = WorkletRuntime::new();
+        let scroll_y = rt.create_shared(Value::from(0.0));
+        rt.set_js_evaluator(Some(Box::new(move |_hash, _code, combined| {
+            let v: Value = serde_json::from_str(combined).ok()?;
+            let top = v["event"]["scrollTop"].as_f64()?;
+            Some(format!(r#"{{"sharedUpdates":{{"{scroll_y}":{top}}}}}"#))
+        })));
+        rt.register_event_binding(WorkletEventBinding {
+            page_id: 1,
+            node_id: 5,
+            event_name: "onscrollupdate".into(),
+            worklet_hash: 77,
+            as_string: "function(e){ scrollY.value = e.scrollTop; }".into(),
+            closure_json: "{}".into(),
+        });
+        assert!(rt.dispatch_ui_event(1, 5, "onscrollupdate", r#"{"scrollTop":128.5}"#));
+        assert_eq!(rt.get_shared(scroll_y).unwrap().as_f64().unwrap(), 128.5);
     }
 }

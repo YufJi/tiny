@@ -11,9 +11,12 @@
     "start": "electron ./dist/main/index.js"
   },
   "dependencies": {
+    "@tiny/api": "workspace:*",
     "@tiny/cli": "workspace:*",
+    "@tiny/components-skyline": "workspace:*",
     "@tiny/devtool-simulator": "workspace:*",
-    "@tiny/manifest": "workspace:*"
+    "@tiny/manifest": "workspace:*",
+    "@tiny/runtime": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

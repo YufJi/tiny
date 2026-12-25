@@ -122,6 +122,11 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
       height: Float(initBounds.height),
       scale: scale
     )
+    SkylineEnginePool.shared.registerPageRoute(
+      pageId: pageId,
+      windowId: windowId,
+      numericPageId: numericPageId
+    )
     HostDebug.log("skyline page=\(pageId) attached to shared session window=\(windowId) pageNum=\(numericPageId) shared=\(!ownsSessionView)")
 
     DispatchQueue.main.async { [weak self] in
@@ -152,14 +157,7 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
   }
 
   func setVisible(_ visible: Bool) {
-    if ownsSessionView {
-      view.isHidden = !visible
-      view.alpha = visible ? 1 : 0
-    } else if visible {
-      session.hostView.isHidden = false
-      session.hostView.alpha = 1
-      session.hostView.superview?.bringSubviewToFront(session.hostView)
-    }
+    session.setPageVisible(numericPageId, visible: visible)
   }
 
   func destroy() {
@@ -170,6 +168,7 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
     activeTouch?.longpressTimer?.invalidate()
     activeTouch = nil
     session.detachPage(numericPageId: numericPageId, animated: true)
+    SkylineEnginePool.shared.unregisterPageRoute(pageId: pageId)
     if !ownsSessionView {
       view.removeFromSuperview()
     }
@@ -399,6 +398,19 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
         let path = sheet["path"] as? String ?? ""
         let content = sheet["content"] as? String ?? ""
         let scope = UInt32(max(0, (sheet["scopeId"] as? NSNumber)?.intValue ?? 0))
+        let bincodePath = sheet["bincodeOutputPath"] as? String ?? "styles/\(path).fpcssb"
+        let bincodeURL = appRoot.appendingPathComponent("apps/\(appId)/\(bincodePath)")
+        if let bincodeData = try? Data(contentsOf: bincodeURL), !bincodeData.isEmpty {
+          withUtf8Bytes(path) { pPtr, pLen in
+            bincodeData.withUnsafeBytes { raw in
+              let base = raw.bindMemory(to: UInt8.self).baseAddress
+              _ = tiny_skyline_page_append_bincode_stylesheet(
+                windowId, numericPageId, pPtr, pLen, base, bincodeData.count, scope
+              )
+            }
+          }
+          continue
+        }
         withUtf8Bytes(path) { pPtr, pLen in
           withUtf8Bytes(content) { cPtr, cLen in
             _ = tiny_skyline_page_append_source_stylesheet(

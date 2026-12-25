@@ -35,6 +35,8 @@ extern "C" {
 #define TINY_SKYLINE_EVT_NAVIGATE_BACK 15u
 #define TINY_SKYLINE_EVT_SWIPER_CHANGE 16u
 #define TINY_SKYLINE_EVT_SHEET_SIZE_CHANGE 17u
+#define TINY_SKYLINE_EVT_REFRESHER_REFRESH 18u
+#define TINY_SKYLINE_EVT_SNAPSHOT_READY 19u
 
 typedef struct SkylineDartFfiTable {
   uint32_t abi_version;

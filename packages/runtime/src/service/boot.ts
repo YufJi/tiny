@@ -14,6 +14,7 @@ import type { MiniProgramPageInstance } from './page/instance'
 import { installMiniProgramGlobals } from './api/globals'
 import { ServiceRenderBridge, type TreeProtocolOptions } from './render-bridge/bridge'
 import type { BuiltinComponentProvider, PageBackendSelector } from './logic-tree/glass/adapter'
+import type { SkylineNativeBackend } from './logic-tree/skyline-native-backend'
 import { ServicePageStack } from './page/stack'
 import { createServiceRouter } from './page/router'
 import { ServiceTabBar } from './app/tab-bar'
@@ -83,6 +84,12 @@ export type ServiceThreadOptions = {
   selectBackend?: PageBackendSelector
   /** Optional host/glue-supplied built-in component provider (keeps kernel pure). */
   builtinComponents?: BuiltinComponentProvider
+  /**
+   * Optional host-owned native Skyline backend (iOS JSCore / Desktop N-API).
+   * When provided, Skyline Composed `nodeOps` bypass the JSON bridge and write
+   * directly into Rust `skyline-core` (ADR-0036 Phase 3 / P1-4).
+   */
+  skylineBackend?: SkylineNativeBackend
 }
 
 export type ServiceThreadRuntime = {
@@ -196,6 +203,7 @@ export function bootServiceThread(options: ServiceThreadOptions): ServiceThreadR
     ...(options.treeProtocol ? { treeProtocol: options.treeProtocol } : {}),
     ...(options.selectBackend ? { selectBackend: options.selectBackend } : {}),
     ...(options.builtinComponents ? { builtinComponents: options.builtinComponents } : {}),
+    ...(options.skylineBackend ? { skylineBackend: options.skylineBackend } : {}),
     onError: (message) => registry.reportError(message),
   })
   const pages = new ServicePageStack({

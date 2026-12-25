@@ -41,6 +41,7 @@ for (const [mode, other] of modes) {
       other,
       '--no-profile',
       '--no-tree-shake-icons',
+      ...(process.env.TINY_FLUTTER_CODESIGN === '1' ? [] : ['--no-codesign']),
       '--output',
       outDir,
     ],

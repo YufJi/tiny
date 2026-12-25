@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { ThemeTable, StyleArtifact } from '../types'
 import {
@@ -11,6 +12,7 @@ import { StyleSheetTransformer } from '@tiny/stylesheet-compiler'
 import { diagnostic, relativeFromTarget, sanitizeScope, writeFileWithSourceMap } from '../utils'
 import { withoutConfiguredExtension } from './extensions'
 import { outputPath, relativePath, type CompilerContext } from './context'
+import { compileSkylineCssBincode } from './skyline-bincode'
 import type { Project } from './project'
 
 /**
@@ -88,12 +90,20 @@ export async function compileStyles(
         lowPriorityMap,
       )
       let rawOutputRelativePath: string | undefined
+      let bincodeOutputRelativePath: string | undefined
       if (projectUsesSkyline) {
         rawOutputRelativePath = `styles/${sourcePath}.skyline.wxss`
         const rawCss = isAppStyle
           ? `${themeVariablesCss(project.appConfig.theme)}${source}`
           : source
         await writeFileWithSourceMap(outputPath(context, rawOutputRelativePath), rawCss)
+        const bincode = compileSkylineCssBincode(sourcePath, rawCss, isAppStyle)
+        if (bincode) {
+          bincodeOutputRelativePath = `styles/${sourcePath}.fpcssb`
+          const bincodeAbs = outputPath(context, bincodeOutputRelativePath)
+          await mkdir(path.dirname(bincodeAbs), { recursive: true })
+          await writeFile(bincodeAbs, bincode)
+        }
       }
       const warnings = transformer.extractWarnings()
       for (const warning of warnings) {
@@ -111,6 +121,7 @@ export async function compileStyles(
         sourcePath,
         outputPath: outputRelativePath,
         ...(rawOutputRelativePath ? { rawOutputPath: rawOutputRelativePath } : {}),
+        ...(bincodeOutputRelativePath ? { bincodeOutputPath: bincodeOutputRelativePath } : {}),
         sourceMapPath: outputMapRelativePath,
         lowPriorityPath: lowPriorityRelativePath,
         lowPrioritySourceMapPath: lowPriorityMapRelativePath,

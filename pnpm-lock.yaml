@@ -246,15 +246,24 @@ importers:
 
   apps/devtool-desktop:
     dependencies:
+      '@tiny/api':
+        specifier: workspace:*
+        version: link:../../packages/api
       '@tiny/cli':
         specifier: workspace:*
         version: link:../../tools/cli
+      '@tiny/components-skyline':
+        specifier: workspace:*
+        version: link:../../components/skyline
       '@tiny/devtool-simulator':
         specifier: workspace:*
         version: link:../devtool-simulator
       '@tiny/manifest':
         specifier: workspace:*
         version: link:../../packages/manifest
+      '@tiny/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
     devDependencies:
       '@types/node':
         specifier: ^22.0.0

@@ -30,6 +30,8 @@ const int tinySkylineEvtSliverUnmount = 14;
 const int tinySkylineEvtNavigateBack = 15;
 const int tinySkylineEvtSwiperChange = 16;
 const int tinySkylineEvtSheetSizeChange = 17;
+const int tinySkylineEvtRefresherRefresh = 18;
+const int tinySkylineEvtSnapshotReady = 19;
 
 typedef SkylineApplyRenderOpsNative = ffi.Void Function(
   ffi.Uint32 windowId,

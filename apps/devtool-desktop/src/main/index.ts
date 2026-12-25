@@ -92,6 +92,9 @@ export async function launchDesktopDevtools(): Promise<void> {
   electron.ipcMain.on(DESKTOP_IPC.skylineHighlight, (_e, p) => {
     skylineHost.handleCommand({ type: 'setHighlight', ...p })
   })
+  electron.ipcMain.handle(DESKTOP_IPC.skylineInspectPoint, (_e, p) =>
+    skylineHost.inspectPoint(p.pageId, p.x, p.y),
+  )
   electron.ipcMain.handle(DESKTOP_IPC.compilerBuild, (_e, p) =>
     compiler.buildOnce(p.projectDir, p.outDir),
   )

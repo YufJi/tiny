@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
@@ -61,6 +62,9 @@ class RenderSkylineBox extends RenderBox
   List<GradientStopOp> gradientStops = const <GradientStopOp>[];
   List<BoxShadowOp> boxShadows = const <BoxShadowOp>[];
   String backgroundImageUrl = '';
+  double backdropBlurSigma = 0.0;
+  int? textureId;
+  double refresherPullDistance = 0.0;
 
   // Text / Image / Input / Scroll content state.
   final SkylineParagraphHolder paragraph = SkylineParagraphHolder();
@@ -81,10 +85,29 @@ class RenderSkylineBox extends RenderBox
   final LayerHandle<OpacityLayer> _opacityLayer = LayerHandle<OpacityLayer>();
   final LayerHandle<TransformLayer> _transformLayer = LayerHandle<TransformLayer>();
   final LayerHandle<ClipRRectLayer> _clipLayer = LayerHandle<ClipRRectLayer>();
+  final LayerHandle<BackdropFilterLayer> _backdropFilterLayer =
+      LayerHandle<BackdropFilterLayer>();
   bool _isDisposed = false;
 
   bool get isDisposed => _isDisposed;
   double get opacity => _opacity;
+
+  @override
+  bool get isRepaintBoundary => kind == RenderNodeKind.snapshot;
+
+  /// Capture this `<snapshot>` subtree to PNG bytes via Flutter's `OffsetLayer.toImage()`.
+  Future<Uint8List?> captureSnapshotPng({double pixelRatio = 2.0}) async {
+    if (_isDisposed || !hasSize || size.isEmpty) return null;
+    final currentLayer = layer;
+    if (currentLayer is! OffsetLayer) return null;
+    final ui.Image image = await currentLayer.toImage(Offset.zero & size, pixelRatio: pixelRatio);
+    try {
+      final ByteData? data = await image.toByteData(format: ui.ImageByteFormat.png);
+      return data?.buffer.asUint8List();
+    } finally {
+      image.dispose();
+    }
+  }
   List<double> get transformMatrix => _transformMatrix;
 
   bool get _hasNonIdentityTransform =>
@@ -96,11 +119,11 @@ class RenderSkylineBox extends RenderBox
       _transformMatrix[5].abs() > 1e-4;
 
   @override
-  bool get isRepaintBoundary => false;
-
-  @override
   bool get alwaysNeedsCompositing =>
-      _opacity < 0.9999 || _hasNonIdentityTransform;
+      _opacity < 0.9999 ||
+      _hasNonIdentityTransform ||
+      backdropBlurSigma > 0.05 ||
+      (textureId != null && textureId! >= 0);
 
   @override
   void setupParentData(RenderBox child) {
@@ -301,6 +324,24 @@ class RenderSkylineBox extends RenderBox
     }
 
     // 3. Leaf content: image, text, or input placeholder/value.
+    final int? texId = textureId;
+    if (texId != null && texId >= 0) {
+      context.addLayer(TextureLayer(rect: bounds, textureId: texId));
+    }
+    if (backdropBlurSigma > 0.05) {
+      _backdropFilterLayer.layer ??= BackdropFilterLayer();
+      _backdropFilterLayer.layer!.filter = ui.ImageFilter.blur(
+        sigmaX: backdropBlurSigma,
+        sigmaY: backdropBlurSigma,
+      );
+      context.pushLayer(
+        _backdropFilterLayer.layer!,
+        (PaintingContext ctx, Offset off) {},
+        offset,
+      );
+    } else {
+      _backdropFilterLayer.layer = null;
+    }
     if (kind == RenderNodeKind.image && imageSrc.isNotEmpty) {
       final img = imageCache.get(imageSrc);
       if (img != null) {
@@ -342,6 +383,25 @@ class RenderSkylineBox extends RenderBox
       for (final child in _sortedChildren()) {
         final pd = child.parentData! as SkylineBoxParentData;
         ctx.paintChild(child, childBase + pd.offset);
+      }
+      if (kind == RenderNodeKind.scrollView && refresherPullDistance > 4.0) {
+        final double progress = (refresherPullDistance / 56.0).clamp(0.0, 1.0);
+        final Offset center = Offset(
+          off.dx + size.width * 0.5,
+          off.dy + math.min(28.0, refresherPullDistance * 0.5),
+        );
+        final paint = Paint()
+          ..color = const Color(0xFF07C160).withValues(alpha: progress)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.5
+          ..strokeCap = StrokeCap.round;
+        ctx.canvas.drawArc(
+          Rect.fromCircle(center: center, radius: 9.0),
+          -math.pi / 2,
+          math.pi * 1.6 * progress,
+          false,
+          paint,
+        );
       }
     }
 
@@ -619,6 +679,7 @@ class RenderSkylineBox extends RenderBox
     _opacityLayer.layer = null;
     _transformLayer.layer = null;
     _clipLayer.layer = null;
+    _backdropFilterLayer.layer = null;
     super.dispose();
   }
 }

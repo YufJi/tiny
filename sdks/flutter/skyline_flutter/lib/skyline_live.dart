@@ -16,6 +16,7 @@ import 'inspector/dom_highlighter.dart';
 import 'rendering/render_skyline_box.dart';
 import 'rendering/render_skyline_image.dart';
 import 'routing/skyline_page_stack.dart';
+import 'slivers/skyline_scroll_physics.dart';
 import 'slivers/skyline_slivers.dart';
 
 typedef SkylinePointerSink = void Function(
@@ -42,6 +43,8 @@ class SkylinePageController extends ChangeNotifier {
     this.onSliverUnmount,
     this.onSwiperChanged,
     this.onSheetSizeChanged,
+    this.onRefresherTriggered,
+    this.onSnapshotReady,
   }) : imageCache = imageCache ?? SkylineImageCache() {
     virtualizer = SkylineSliverVirtualizer(
       onMountChild: (int containerId, int index) => onSliverMount?.call(containerId, index),
@@ -66,6 +69,13 @@ class SkylinePageController extends ChangeNotifier {
           viewportExtent: vpH,
         );
       },
+      onTakeSnapshot: (int nodeId, int requestId, RenderSkylineBox box) {
+        box.captureSnapshotPng().then((Uint8List? png) {
+          if (png != null && !_disposed) {
+            onSnapshotReady?.call(nodeId, requestId, png);
+          }
+        });
+      },
     );
     rootRenderBox = RenderSkylineRootBox(
       lookupNode: (int id) => registry[id],
@@ -88,6 +98,8 @@ class SkylinePageController extends ChangeNotifier {
   final void Function(int containerId, int index)? onSliverUnmount;
   final void Function(int nodeId, int currentIndex)? onSwiperChanged;
   final void Function(int nodeId, double sizeFraction)? onSheetSizeChanged;
+  final void Function(int nodeId)? onRefresherTriggered;
+  final void Function(int nodeId, int requestId, Uint8List pngBytes)? onSnapshotReady;
 
   int? _focusedInputNodeId;
   bool _overlayRefreshScheduled = false;
@@ -152,9 +164,12 @@ class SkylinePageSurface extends StatefulWidget {
   State<SkylinePageSurface> createState() => _SkylinePageSurfaceState();
 }
 
-class _SkylinePageSurfaceState extends State<SkylinePageSurface> {
+class _SkylinePageSurfaceState extends State<SkylinePageSurface>
+    with SingleTickerProviderStateMixin {
   final SkylineGestureArbitrator _arena = SkylineGestureArbitrator();
+  late final SkylineScrollFlingController _flingController;
   RenderSkylineBox? _activeScrollBox;
+  RenderSkylineBox? _flingTargetBox;
   RenderSkylineBox? _activeSwiperBox;
   RenderSkylineBox? _activeSheetBox;
 
@@ -162,6 +177,26 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface> {
   void initState() {
     super.initState();
     widget.controller.addListener(_onControllerChanged);
+    _flingController = SkylineScrollFlingController(
+      vsync: this,
+      onStep: (double pos) {
+        final sv = _flingTargetBox;
+        if (sv == null || sv.isDisposed) {
+          _flingController.stop();
+          return;
+        }
+        final sp = sv.scrollProps;
+        if (sp == null) return;
+        final double maxY = math.max(0.0, sv.computeScrollContentSize().height - sv.size.height);
+        final double nextTop = pos.clamp(0.0, maxY);
+        if ((nextTop - sv.scrollTop).abs() > 0.05) {
+          sv.setScrollOffset(sv.scrollLeft, nextTop);
+          _updateListBuildersForScrollView(sv, nextTop, sp.cacheExtent);
+          widget.controller.onScrollChanged?.call(sv.nodeId, sv.scrollLeft, nextTop);
+        }
+      },
+      onDone: () => _flingTargetBox = null,
+    );
   }
 
   @override
@@ -176,6 +211,7 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface> {
   @override
   void dispose() {
     widget.controller.removeListener(_onControllerChanged);
+    _flingController.dispose();
     super.dispose();
   }
 
@@ -184,6 +220,8 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface> {
   }
 
   void _handlePointerDown(PointerDownEvent e) {
+    _flingController.stop();
+    _flingTargetBox = null;
     final rootChild = widget.controller.rootRenderBox.child;
     final hit = rootChild?.hitTestSkylineNode(e.localPosition);
     _arena.begin(
@@ -245,12 +283,34 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface> {
     if (_arena.activePointerId != e.pointer) return;
     final bool wasDragged = _arena.movedBeyondSlop;
     final velocity = _arena.velocityPxPerSec;
+    final sv = _activeScrollBox;
     final sw = _activeSwiperBox;
     final sh = _activeSheetBox;
     _arena.reset();
     _activeScrollBox = null;
     _activeSwiperBox = null;
     _activeSheetBox = null;
+
+    if (sv != null && sv.scrollProps != null) {
+      if (sv.refresherPullDistance > 0) {
+        final bool triggered = sv.refresherPullDistance >= 56.0;
+        sv.refresherPullDistance = 0.0;
+        sv.markNeedsPaint();
+        if (triggered) {
+          widget.controller.onRefresherTriggered?.call(sv.nodeId);
+        }
+      } else if (wasDragged && sv.scrollProps!.scrollY && velocity.dy.abs() > 60.0) {
+        final double maxY = math.max(0.0, sv.computeScrollContentSize().height - sv.size.height);
+        _flingTargetBox = sv;
+        _flingController.start(
+          position: sv.scrollTop,
+          velocity: -velocity.dy,
+          minExtent: 0.0,
+          maxExtent: maxY,
+          bounces: sv.scrollProps!.bounces,
+        );
+      }
+    }
 
     if (sw != null && sw.swiperState != null && sw.swiperState!.dragOffset.abs() > 0.5) {
       final double extent = sw.swiperState!.props.vertical ? sw.size.height : sw.size.width;
@@ -319,25 +379,48 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface> {
     final contentSize = sv.computeScrollContentSize();
     final double maxX = math.max(0.0, contentSize.width - sv.size.width);
     final double maxY = math.max(0.0, contentSize.height - sv.size.height);
-    final double nextLeft = sp.scrollX ? (sv.scrollLeft + dx).clamp(0.0, maxX) : sv.scrollLeft;
-    final double nextTop = sp.scrollY ? (sv.scrollTop + dy).clamp(0.0, maxY) : sv.scrollTop;
+    if (sp.refresherEnabled && sp.scrollY && sv.scrollTop <= 0.01 && dy < 0) {
+      sv.refresherPullDistance = (sv.refresherPullDistance - dy * 0.55).clamp(0.0, 96.0);
+      sv.markNeedsPaint();
+      return;
+    }
+    final double rawLeft = sp.scrollX ? sv.scrollLeft + dx : sv.scrollLeft;
+    final double rawTop = sp.scrollY ? sv.scrollTop + dy : sv.scrollTop;
+    final double nextLeft = rawLeft.clamp(0.0, maxX);
+    final double nextTop = rawTop.clamp(0.0, maxY);
+    final double unconsumedDy = sp.scrollY ? (rawTop - nextTop) : dy;
+    final double unconsumedDx = sp.scrollX ? (rawLeft - nextLeft) : dx;
+
     if ((nextLeft - sv.scrollLeft).abs() > 0.01 || (nextTop - sv.scrollTop).abs() > 0.01) {
       sv.setScrollOffset(nextLeft, nextTop);
-      // Notify nested `<list-builder>` Slivers to mount/unmount visible items lazily.
-      var child = sv.firstChild;
-      while (child != null) {
-        if (child.listBuilderProps != null) {
-          widget.controller.virtualizer.updateViewport(
-            containerId: child.nodeId,
-            props: child.listBuilderProps!,
-            scrollOffset: nextTop,
-            viewportExtent: sv.size.height,
-            cacheExtent: sp.cacheExtent,
-          );
-        }
-        child = sv.childAfter(child);
-      }
+      _updateListBuildersForScrollView(sv, nextTop, sp.cacheExtent);
       widget.controller.onScrollChanged?.call(sv.nodeId, nextLeft, nextTop);
+    }
+    if (unconsumedDy.abs() > 0.5 || unconsumedDx.abs() > 0.5) {
+      var ancestor = sv.parent;
+      while (ancestor is RenderSkylineBox) {
+        if (ancestor.kind == RenderNodeKind.scrollView && ancestor.scrollProps != null) {
+          _applyScrollDelta(ancestor, unconsumedDx, unconsumedDy);
+          break;
+        }
+        ancestor = ancestor.parent;
+      }
+    }
+  }
+
+  void _updateListBuildersForScrollView(RenderSkylineBox sv, double scrollTop, double cacheExtent) {
+    var child = sv.firstChild;
+    while (child != null) {
+      if (child.listBuilderProps != null) {
+        widget.controller.virtualizer.updateViewport(
+          containerId: child.nodeId,
+          props: child.listBuilderProps!,
+          scrollOffset: scrollTop,
+          viewportExtent: sv.size.height,
+          cacheExtent: cacheExtent,
+        );
+      }
+      child = sv.childAfter(child);
     }
   }
 
@@ -655,6 +738,30 @@ class _SkylineEngineAppState extends State<SkylineEngineApp> {
             nodeId: nodeId,
             eventKind: tinySkylineEvtSheetSizeChange,
             payload: Uint8List.fromList(utf8.encode(jsonEncode(<String, double>{'size': size}))),
+          );
+        },
+        onRefresherTriggered: (int nodeId) {
+          _ffi?.dispatchEvent(
+            windowId: _windowId,
+            pageId: pageId,
+            nodeId: nodeId,
+            eventKind: tinySkylineEvtRefresherRefresh,
+          );
+        },
+        onSnapshotReady: (int nodeId, int requestId, Uint8List pngBytes) {
+          _ffi?.dispatchEvent(
+            windowId: _windowId,
+            pageId: pageId,
+            nodeId: nodeId,
+            eventKind: tinySkylineEvtSnapshotReady,
+            payload: Uint8List.fromList(
+              utf8.encode(
+                jsonEncode(<String, Object>{
+                  'requestId': requestId,
+                  'pngBase64': base64Encode(pngBytes),
+                }),
+              ),
+            ),
           );
         },
       );

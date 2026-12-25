@@ -15,6 +15,10 @@ let package = Package(
       name: "TinyHostCoreFFI",
       path: "Vendor/TinyHostCoreFFI.xcframework"
     ),
+    .binaryTarget(
+      name: "Flutter",
+      path: "Vendor/Flutter.xcframework"
+    ),
     .target(
       name: "tiny_host_core_ffiFFI",
       path: "Sources/tiny_host_core_ffiFFI",
@@ -22,7 +26,7 @@ let package = Package(
     ),
     .target(
       name: "TinyKit",
-      dependencies: ["tiny_host_core_ffiFFI", "TinyHostCoreFFI"],
+      dependencies: ["tiny_host_core_ffiFFI", "TinyHostCoreFFI", "Flutter"],
       path: "Sources/TinyKit",
       resources: [
         .copy("Resources/Runtime"),

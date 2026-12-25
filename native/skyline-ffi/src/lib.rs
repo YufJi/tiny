@@ -46,6 +46,8 @@ pub const TINY_SKYLINE_EVT_SLIVER_UNMOUNT: u32 = 14;
 pub const TINY_SKYLINE_EVT_NAVIGATE_BACK: u32 = 15;
 pub const TINY_SKYLINE_EVT_SWIPER_CHANGE: u32 = 16;
 pub const TINY_SKYLINE_EVT_SHEET_SIZE_CHANGE: u32 = 17;
+pub const TINY_SKYLINE_EVT_REFRESHER_REFRESH: u32 = 18;
+pub const TINY_SKYLINE_EVT_SNAPSHOT_READY: u32 = 19;
 
 /// Bidirectional callback table registered by Dart's UI isolate once per `SkylineWindow`.
 #[repr(C)]
@@ -191,6 +193,7 @@ struct SkylineFfiWindow {
     worklet: WorkletRuntime,
     pages: HashMap<u32, SkylineFfiPage>,
     page_order: Vec<u32>,
+    pending_route_pushes: Vec<(u32, Vec<u8>)>,
     last_frame_timestamp_us: u64,
     events: Vec<DispatchedHostEvent>,
     sliver_requests: Vec<SliverMountRequest>,
@@ -207,6 +210,7 @@ impl SkylineFfiWindow {
             worklet: WorkletRuntime::new(),
             pages: HashMap::new(),
             page_order: Vec::new(),
+            pending_route_pushes: Vec::new(),
             last_frame_timestamp_us: 0,
             events: Vec::new(),
             sliver_requests: Vec::new(),
@@ -423,16 +427,20 @@ pub unsafe extern "C" fn tiny_skyline_window_push_page_route(
     };
     let cfg_owned = cfg.to_vec();
     let push_cb = {
-        let Ok(reg) = registry().lock() else {
+        let Ok(mut reg) = registry().lock() else {
             return TINY_SKYLINE_ERR_LOCK;
         };
-        let Some(win) = reg.windows.get(&window_id) else {
+        let Some(win) = reg.windows.get_mut(&window_id) else {
             return TINY_SKYLINE_ERR_NOT_FOUND;
         };
         if !win.pages.contains_key(&page_id) {
             return TINY_SKYLINE_ERR_NOT_FOUND;
         }
-        win.dart_table.and_then(|t| t.push_page_route)
+        let cb = win.dart_table.and_then(|t| t.push_page_route);
+        if cb.is_none() {
+            win.pending_route_pushes.push((page_id, cfg_owned.clone()));
+        }
+        cb
     };
     if let Some(cb) = push_cb {
         cb(window_id, page_id, cfg_owned.as_ptr(), cfg_owned.len());
@@ -637,8 +645,19 @@ pub unsafe extern "C" fn tiny_skyline_page_apply_ops_json(
     let Ok(bytes) = slice_from_raw(ops_ptr, ops_len) else {
         return TINY_SKYLINE_ERR_INVALID_ARG;
     };
-    let Ok(ops) = serde_json::from_slice::<Vec<SkylineOp>>(bytes) else {
-        return TINY_SKYLINE_ERR_DECODE;
+    let ops: Vec<SkylineOp> = match serde_json::from_slice::<Vec<SkylineOp>>(bytes) {
+        Ok(parsed) => parsed,
+        Err(_) => {
+            // Filter out non-Skyline glass-easel NodeOperation variants cleanly instead
+            // of rejecting the entire batch.
+            let Ok(values) = serde_json::from_slice::<Vec<serde_json::Value>>(bytes) else {
+                return TINY_SKYLINE_ERR_DECODE;
+            };
+            values
+                .into_iter()
+                .filter_map(|v| serde_json::from_value::<SkylineOp>(v).ok())
+                .collect()
+        }
     };
     {
         let Ok(mut reg) = registry().lock() else {
@@ -1119,7 +1138,14 @@ pub unsafe extern "C" fn tiny_skyline_page_hover_config_json(
 /// invokes `SkylineDartFfiTable.apply_render_ops` strictly outside the registry lock.
 #[no_mangle]
 pub unsafe extern "C" fn tiny_skyline_begin_frame(window_id: u32, timestamp_us: u64) -> i32 {
-    let (apply_cb, schedule_cb, drained, any_anim_running): (Option<_>, Option<_>, Vec<(u32, Vec<u8>)>, bool) = {
+    let (apply_cb, push_cb, schedule_cb, pending_pushes, drained, any_anim_running): (
+        Option<_>,
+        Option<_>,
+        Option<_>,
+        Vec<(u32, Vec<u8>)>,
+        Vec<(u32, Vec<u8>)>,
+        bool,
+    ) = {
         let Ok(mut reg) = registry().lock() else {
             return TINY_SKYLINE_ERR_LOCK;
         };
@@ -1128,9 +1154,25 @@ pub unsafe extern "C" fn tiny_skyline_begin_frame(window_id: u32, timestamp_us: 
         };
         win.last_frame_timestamp_us = timestamp_us;
         let apply_cb = win.dart_table.and_then(|t| t.apply_render_ops);
+        let push_cb = win.dart_table.and_then(|t| t.push_page_route);
         let schedule_cb = win.dart_table.and_then(|t| t.schedule_frame);
         let mut batches = Vec::new();
         let mut anim_running = false;
+        // Never advance RenderCommitTracker diffs before Dart attaches its receiver,
+        // otherwise the initial CreateNode/SetRoot batch would be consumed and dropped.
+        if apply_cb.is_none() {
+            let win_vp = SkylineViewport {
+                width: win.width,
+                height: win.height,
+                pixel_ratio: win.dpr,
+                ..Default::default()
+            };
+            let _ = win
+                .worklet
+                .tick(timestamp_us, &win_vp, |_, _| (win.width, win.height));
+            return TINY_SKYLINE_OK;
+        }
+        let pending_pushes = std::mem::take(&mut win.pending_route_pushes);
         for &page_id in &win.page_order {
             if let Some(entry) = win.pages.get_mut(&page_id) {
                 let committed = entry.page.commit_render_ops();
@@ -1162,9 +1204,14 @@ pub unsafe extern "C" fn tiny_skyline_begin_frame(window_id: u32, timestamp_us: 
             anim_running = true;
         }
         batches.extend(worklet_batches);
-        (apply_cb, schedule_cb, batches, anim_running)
+        (apply_cb, push_cb, schedule_cb, pending_pushes, batches, anim_running)
     };
 
+    if let Some(cb) = push_cb {
+        for (pid, cfg) in pending_pushes {
+            cb(window_id, pid, cfg.as_ptr(), cfg.len());
+        }
+    }
     if let Some(cb) = apply_cb {
         for (page_id, batch) in &drained {
             cb(window_id, *page_id, batch.as_ptr(), batch.len());
@@ -1253,7 +1300,7 @@ pub unsafe extern "C" fn tiny_skyline_dispatch_event(
     let Ok(payload) = slice_from_raw(payload_ptr, payload_len) else {
         return TINY_SKYLINE_ERR_INVALID_ARG;
     };
-    let host_cb = {
+    let (host_cb, worklet_mutated) = {
         let Ok(mut reg) = registry().lock() else {
             return TINY_SKYLINE_ERR_LOCK;
         };
@@ -1266,8 +1313,25 @@ pub unsafe extern "C" fn tiny_skyline_dispatch_event(
             event_kind,
             payload: payload.to_vec(),
         });
-        win.host_callback
+        let evt_name = match event_kind {
+            TINY_SKYLINE_EVT_SCROLL => Some("onscrollupdate"),
+            TINY_SKYLINE_EVT_POINTER_DOWN
+            | TINY_SKYLINE_EVT_POINTER_MOVE
+            | TINY_SKYLINE_EVT_POINTER_UP => Some("ongesture"),
+            _ => None,
+        };
+        let mutated = if let Some(name) = evt_name {
+            let payload_str = std::str::from_utf8(payload).unwrap_or("{}");
+            win.worklet
+                .dispatch_ui_event(page_id, node_id, name, payload_str)
+        } else {
+            false
+        };
+        (win.host_callback, mutated)
     };
+    if worklet_mutated {
+        schedule_frame_if_registered(window_id);
+    }
     if let Some(hc) = host_cb {
         (hc.cb)(
             window_id,

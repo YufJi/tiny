@@ -91,6 +91,12 @@ export type StyleArtifact = {
    * native `rpx`, `:host`, and `styleScope` directly.
    */
   rawOutputPath?: string
+  /**
+   * Pre-compiled `float-pigment-css` binary stylesheet (`.fpcssb`) emitted at
+   * build time for Skyline pages/components so native hosts achieve zero-parse
+   * stylesheet startup (ADR-0036).
+   */
+  bincodeOutputPath?: string
   sourceMapPath?: string
   lowPriorityPath?: string
   lowPrioritySourceMapPath?: string

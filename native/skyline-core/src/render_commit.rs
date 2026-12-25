@@ -27,6 +27,7 @@ pub struct MaterializedNode {
     pub linear_gradient: Option<(f32, Vec<GradientStopOp>)>,
     pub box_shadows: Vec<BoxShadowOp>,
     pub background_image_url: String,
+    pub backdrop_blur_sigma: f32,
     pub text_content: Option<MaterializedText>,
     pub rich_text_content: Option<MaterializedRichText>,
     pub image_props: Option<(String, ImageResizeMode)>,
@@ -373,6 +374,12 @@ fn emit_all_props(enc: &mut RenderOpEncoder, n: &MaterializedNode) {
             url: n.background_image_url.clone(),
         });
     }
+    if n.backdrop_blur_sigma > 0.01 {
+        enc.push(&RenderOp::SetBackdropFilter {
+            node_id: n.node_id,
+            blur_sigma: n.backdrop_blur_sigma,
+        });
+    }
     emit_content_props(enc, n);
 }
 
@@ -572,6 +579,12 @@ fn emit_changed_props(
         enc.push(&RenderOp::SetBackgroundImage {
             node_id: next.node_id,
             url: next.background_image_url.clone(),
+        });
+    }
+    if (prev.backdrop_blur_sigma - next.backdrop_blur_sigma).abs() > 0.01 {
+        enc.push(&RenderOp::SetBackdropFilter {
+            node_id: next.node_id,
+            blur_sigma: next.backdrop_blur_sigma,
         });
     }
     if prev.text_content != next.text_content {

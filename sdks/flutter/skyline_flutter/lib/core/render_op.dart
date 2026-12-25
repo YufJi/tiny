@@ -175,6 +175,7 @@ abstract final class RenderOpCode {
   static const int setLinearGradient = 0x29;
   static const int setBoxShadows = 0x2A;
   static const int setBackgroundImage = 0x2B;
+  static const int setBackdropFilter = 0x2C;
 
   static const int setTextContent = 0x30;
   static const int setImageProps = 0x31;
@@ -395,6 +396,12 @@ final class SetBackgroundImageOp extends RenderOp {
   const SetBackgroundImageOp({required this.nodeId, required this.url});
   final int nodeId;
   final String url;
+}
+
+final class SetBackdropFilterOp extends RenderOp {
+  const SetBackdropFilterOp({required this.nodeId, required this.blurSigma});
+  final int nodeId;
+  final double blurSigma;
 }
 
 final class SetTextContentOp extends RenderOp {
@@ -725,6 +732,10 @@ class RenderOpEncoder {
         _u8(RenderOpCode.setBackgroundImage);
         _u32(op.nodeId);
         _str(op.url);
+      case SetBackdropFilterOp():
+        _u8(RenderOpCode.setBackdropFilter);
+        _u32(op.nodeId);
+        _f32(op.blurSigma);
       case SetTextContentOp():
         _u8(RenderOpCode.setTextContent);
         _u32(op.nodeId);
@@ -1028,6 +1039,8 @@ class RenderOpDecoder {
         return SetBoxShadowsOp(nodeId: nodeId, shadows: shadows);
       case RenderOpCode.setBackgroundImage:
         return SetBackgroundImageOp(nodeId: _u32(), url: _str());
+      case RenderOpCode.setBackdropFilter:
+        return SetBackdropFilterOp(nodeId: _u32(), blurSigma: _f32());
       case RenderOpCode.setTextContent:
         final nodeId = _u32();
         final text = _str();

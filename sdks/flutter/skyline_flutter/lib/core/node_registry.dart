@@ -18,6 +18,7 @@ class SkylineNodeRegistry {
     this.onInspectorHighlightChanged,
     this.onLayoutDirty,
     this.onListBuilderUpdated,
+    this.onTakeSnapshot,
   });
 
   final SkylineImageCache imageCache;
@@ -26,6 +27,7 @@ class SkylineNodeRegistry {
   final void Function(int? highlightedNodeId)? onInspectorHighlightChanged;
   final VoidCallback? onLayoutDirty;
   final void Function(int containerId, SetListBuilderPropsOp props)? onListBuilderUpdated;
+  final void Function(int nodeId, int requestId, RenderSkylineBox box)? onTakeSnapshot;
 
   final Map<int, RenderSkylineBox> _nodes = <int, RenderSkylineBox>{};
   final Map<int, String> _heroNodes = <int, String>{};
@@ -218,6 +220,14 @@ class SkylineNodeRegistry {
         case SetBackgroundImageOp():
           _nodes[op.nodeId]?.setBackgroundImageUrl(op.url);
 
+        case SetBackdropFilterOp():
+          final node = _nodes[op.nodeId];
+          if (node != null) {
+            node.backdropBlurSigma = op.blurSigma;
+            node.markNeedsCompositingBitsUpdate();
+            node.markNeedsPaint();
+          }
+
         case SetTextContentOp():
           final node = _nodes[op.nodeId];
           if (node != null) {
@@ -308,8 +318,17 @@ class SkylineNodeRegistry {
           }
 
         case TakeSnapshotOp():
+          final node = _nodes[op.nodeId];
+          if (node != null) {
+            onTakeSnapshot?.call(op.nodeId, op.requestId, node);
+          }
+
         case SetTextureIdOp():
-          break;
+          final node = _nodes[op.nodeId];
+          if (node != null) {
+            node.textureId = op.textureId >= 0 ? op.textureId : null;
+            node.markNeedsPaint();
+          }
 
         case SetInspectorHighlightOp():
           if (_highlightedNodeId != null) {

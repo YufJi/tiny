@@ -2,6 +2,8 @@
 //! transport for Tiny Desktop DevTools (ADR-0036 Phase 4).
 
 pub mod flutter_abi;
+#[cfg(not(test))]
+pub mod napi_addon;
 pub mod shared_frame;
 
 use std::collections::HashMap;

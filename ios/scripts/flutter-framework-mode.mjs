@@ -17,5 +17,13 @@ export function activateFlutterFrameworks(iosDir, mode) {
   const active = path.join(base, 'Active')
   fs.rmSync(active, { recursive: true, force: true })
   fs.symlinkSync(mode, active, 'dir')
+
+  // Mirror active Flutter.xcframework into TinyKit/Vendor so standalone SwiftPM
+  // builds and `pnpm ios:tinykit:test` resolve `import Flutter` cleanly.
+  const tinyKitVendor = path.join(iosDir, 'TinyKit/Vendor')
+  fs.mkdirSync(tinyKitVendor, { recursive: true })
+  const tinyKitFlutter = path.join(tinyKitVendor, 'Flutter.xcframework')
+  fs.rmSync(tinyKitFlutter, { recursive: true, force: true })
+  fs.symlinkSync('../../Vendor/Flutter/Active/Flutter.xcframework', tinyKitFlutter, 'dir')
   return active
 }

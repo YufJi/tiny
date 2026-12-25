@@ -17,8 +17,8 @@ use float_pigment_css::typing::{
 use serde_json::Value;
 
 use crate::animation::{
-    compute_element_transform_matrix, resolve_radii, sample_keyframe_animation,
-    ResolvedAnimationSpec,
+    compute_element_transform_matrix, parse_backdrop_blur_sigma, parse_transition_spec,
+    resolve_radii, sample_keyframe_animation, ActiveTransition, ResolvedAnimationSpec,
 };
 use crate::bincode_css::BincodeStyleSheetInput;
 use crate::hit_test::{hit_test_tree, HitTestNode};
@@ -437,6 +437,9 @@ pub struct SkylinePage {
     num_to_str: HashMap<NodeId, String>,
     commit_tracker: RenderCommitTracker,
     layout_epoch: u64,
+    transitions: HashMap<String, Vec<ActiveTransition>>,
+    last_visual_state: HashMap<String, (f32, [u8; 4])>,
+    last_tick_us: u64,
     text_measurer: TextMeasurer,
     focused_input_id: Option<String>,
     last_hit_tree: Option<HitTestNode>,
@@ -461,6 +464,9 @@ impl SkylinePage {
             num_to_str: HashMap::new(),
             commit_tracker: RenderCommitTracker::new(),
             layout_epoch: 1,
+            transitions: HashMap::new(),
+            last_visual_state: HashMap::new(),
+            last_tick_us: 0,
             text_measurer: Arc::new(fallback_measure_text),
             focused_input_id: None,
             last_hit_tree: None,
@@ -1147,14 +1153,56 @@ impl SkylinePage {
         let root_num = self.nodes[&root_str].numeric_id;
         let mut materialized = HashMap::new();
         self.materialize_subtree(&root_str, false, &mut materialized);
+        self.update_implicit_transitions();
         self.commit_tracker
             .diff_and_encode(Some(root_num), materialized, force_layout)
     }
 
+    fn update_implicit_transitions(&mut self) {
+        let now = self.last_tick_us;
+        for (id, node) in &self.nodes {
+            if let Some((prop, dur_ms, curve)) = parse_transition_spec(&node.inline_style_raw) {
+                let cur_op = node.visual.opacity;
+                let cur_bg = node.visual.background_color;
+                if let Some(&(prev_op, prev_bg)) = self.last_visual_state.get(id) {
+                    let list = self.transitions.entry(id.clone()).or_default();
+                    if (prop == "all" || prop == "opacity") && (prev_op - cur_op).abs() > 0.005 {
+                        list.retain(|t| t.property != "opacity");
+                        list.push(ActiveTransition {
+                            property: "opacity".into(),
+                            start_us: now,
+                            duration_ms: dur_ms,
+                            curve,
+                            from_opacity: Some(prev_op),
+                            to_opacity: Some(cur_op),
+                            from_color: None,
+                            to_color: None,
+                        });
+                    }
+                    if (prop == "all" || prop == "background-color") && prev_bg != cur_bg {
+                        list.retain(|t| t.property != "background-color");
+                        list.push(ActiveTransition {
+                            property: "background-color".into(),
+                            start_us: now,
+                            duration_ms: dur_ms,
+                            curve,
+                            from_opacity: None,
+                            to_opacity: None,
+                            from_color: Some(prev_bg),
+                            to_color: Some(cur_bg),
+                        });
+                    }
+                }
+            }
+            self.last_visual_state
+                .insert(id.clone(), (node.visual.opacity, node.visual.background_color));
+        }
+    }
     /// Advance active CSS `@keyframes` animations at VSync `now_us` and emit fast-path
     /// `SetOpacity` / `SetTransform` / `SetBackgroundColor` `RenderOp` bytes.
     pub fn tick_animations(&mut self, now_us: u64) -> (Option<Vec<u8>>, bool) {
         self.ensure_styles();
+        self.last_tick_us = now_us;
         let mut enc = RenderOpEncoder::new();
         let mut any_running = false;
 
@@ -1227,6 +1275,41 @@ impl SkylinePage {
                     color,
                 });
             }
+        }
+
+        let mut finished_transitions: Vec<String> = Vec::new();
+        for (str_id, list) in &mut self.transitions {
+            let Some(&node_id) = self.str_to_num.get(str_id) else {
+                finished_transitions.push(str_id.clone());
+                continue;
+            };
+            list.retain(|tr| {
+                let mut done = true;
+                if let Some((op, op_done)) = tr.sample_opacity(now_us) {
+                    enc.push(&RenderOp::SetOpacity {
+                        node_id,
+                        opacity: op,
+                    });
+                    done &= op_done;
+                }
+                if let Some((col, col_done)) = tr.sample_color(now_us) {
+                    enc.push(&RenderOp::SetBackgroundColor {
+                        node_id,
+                        color: col,
+                    });
+                    done &= col_done;
+                }
+                if !done {
+                    any_running = true;
+                }
+                !done
+            });
+            if list.is_empty() {
+                finished_transitions.push(str_id.clone());
+            }
+        }
+        for key in finished_transitions {
+            self.transitions.remove(&key);
         }
 
         let bytes = if enc.is_empty() {
@@ -2309,6 +2392,7 @@ impl SkylinePage {
             linear_gradient,
             box_shadows,
             background_image_url: node.visual.background_image_url.clone().unwrap_or_default(),
+            backdrop_blur_sigma: parse_backdrop_blur_sigma(&node.inline_style_raw),
             text_content,
             rich_text_content,
             image_props,

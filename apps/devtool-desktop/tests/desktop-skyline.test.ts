@@ -218,4 +218,54 @@ describe('@tiny/devtool-desktop (ADR-0036 Phase 4)', () => {
     expect(added).toHaveLength(0)
     expect(skylineSurface.dispose).toHaveBeenCalledTimes(1)
   })
+
+  test('live Rust Node-API addon runs .fpcssb, layout, hitTest, inspectTree, and Worklet physics end-to-end', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tiny-desktop-live-'))
+    const worker = new DesktopSkylineWorkerHost(() => {}, { shmDir: tmpDir, maxWidth: 16, maxHeight: 16 })
+    try {
+      if (!worker.addon) {
+        // Skip only if native addon was not built in this environment.
+        return
+      }
+      const backend = worker.createNativeBackend()
+      const worklet = worker.createNativeWorkletHost()
+      expect(backend).not.toBeNull()
+      expect(worklet).not.toBeNull()
+
+      const bincode = worker.addon.compileCssBincode(
+        'pages/home/index.wxss',
+        '.card { width: 150px; height: 60px; background: #07c160; }',
+        true,
+      )
+      expect(bincode.byteLength).toBeGreaterThan(20)
+
+      backend!.ensurePage('page-1', 375, 667, 2)
+      backend!.appendBincodeStylesheet!('page-1', 'pages/home/index.wxss', bincode, 0)
+      backend!.applyOperations('page-1', [
+        { op: 'createElement', id: 'root', tag: 'page', stylingName: 'page' },
+        { op: 'setRoot', id: 'root' } as never,
+        { op: 'createElement', id: 'card-1', tag: 'view', stylingName: 'view' },
+        { op: 'addClass', id: 'card-1', value: 'card' },
+        { op: 'appendChild', parent: 'root', child: 'card-1' },
+      ])
+
+      const pid = worker.numericPageId('page-1')
+      const measured = JSON.parse(worker.addon.measureJson(worker.windowId, pid, JSON.stringify(['card-1'])))
+      expect(measured['card-1']).toMatchObject({ width: 150, height: 60 })
+
+      const hit = worker.inspectPoint('page-1', 75, 30)
+      expect(hit?.nodeId).toBe('card-1')
+      expect(hit?.rect).toMatchObject({ width: 150, height: 60 })
+
+      // Drive real Rust UI-thread Worklet timing animation.
+      const sv = worklet!.createShared(0)
+      worklet!.startAnimation(sv, { type: 'timing', toValue: 200, duration: 100, bezier: [0, 0, 1, 1] })
+      worker.addon.beginFrame(worker.windowId, 0)
+      worker.addon.beginFrame(worker.windowId, 50_000)
+      expect(worklet!.getShared(sv)).toBeCloseTo(100, 1)
+    } finally {
+      worker.dispose()
+      fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
+  })
 })

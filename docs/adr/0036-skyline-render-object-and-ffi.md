@@ -115,6 +115,7 @@ Frozen v1 opcodes (`u8`):
 | | `0x29` | `SetLinearGradient` | `node_id: u32`, `angle_deg: f32`, `stop_count: u16`, stops × (`rgba: [u8; 4]`, `has_pos: u8`, `pos: f32`) |
 | | `0x2A` | `SetBoxShadows` | `node_id: u32`, `count: u16`, shadows × (`inset: u8`, `ox: f32`, `oy: f32`, `blur: f32`, `spread: f32`, `rgba: [u8; 4]`) |
 | | `0x2B` | `SetBackgroundImage` | `node_id: u32`, `url: str` (`data:image/svg+xml,...` or image path/URL) |
+| | `0x2C` | `SetBackdropFilter` | `node_id: u32`, `blur_sigma: f32` |
 | Content | `0x30` | `SetTextContent` | `node_id: u32`, `text: str`, `font_size: f32`, `line_height: f32`, `font_weight: u16`, `font_style: u8`, `text_align: u8`, `flags: u8` (bit0=ellipsis, bit1=nowrap), `max_lines: u32` (`0`=unbounded), `rgba: [u8; 4]`, `font_family: str` |
 | | `0x31` | `SetImageProps` | `node_id: u32`, `src: str`, `mode: u8` |
 | | `0x32` | `SetInputProps` | `node_id: u32`, `value: str`, `placeholder: str`, `flags: u8` (bit0=multiline, bit1=password, bit2=disabled, bit3=focused), `max_length: i32`, `font_size: f32`, `rgba: [u8; 4]` |

@@ -15,6 +15,8 @@ final class SkylineEnginePool {
   static let shared = SkylineEnginePool()
 
   private let engineGroup = FlutterEngineGroup(name: "tiny.skyline.group", project: nil)
+  private var pageLookup: [String: (windowId: UInt32, numericPageId: UInt32)] = [:]
+  private var pendingOpsByPage: [String: [String]] = [:]
 
   private init() {
     _ = tiny_skyline_ffi_ensure_linked()
@@ -35,6 +37,38 @@ final class SkylineEnginePool {
     options.initialRoute = "/window/\(winId)"
     let engine = engineGroup.makeEngine(with: options)
     return SkylineWindowSession(windowId: winId, engine: engine, bounds: bounds)
+  }
+
+  func registerPageRoute(pageId: String, windowId: UInt32, numericPageId: UInt32) {
+    pageLookup[pageId] = (windowId, numericPageId)
+    if let queued = pendingOpsByPage.removeValue(forKey: pageId) {
+      for opsJson in queued {
+        let bytes = Array(opsJson.utf8)
+        bytes.withUnsafeBufferPointer { buf in
+          _ = tiny_skyline_page_apply_ops_json(windowId, numericPageId, buf.baseAddress, buf.count)
+        }
+      }
+    }
+  }
+
+  func unregisterPageRoute(pageId: String) {
+    pageLookup.removeValue(forKey: pageId)
+    pendingOpsByPage.removeValue(forKey: pageId)
+  }
+
+  func resolvePageRoute(pageId: String) -> (windowId: UInt32, numericPageId: UInt32)? {
+    pageLookup[pageId]
+  }
+
+  func applyOrQueueOps(pageId: String, opsJson: String) {
+    if let route = pageLookup[pageId] {
+      let bytes = Array(opsJson.utf8)
+      bytes.withUnsafeBufferPointer { buf in
+        _ = tiny_skyline_page_apply_ops_json(route.windowId, route.numericPageId, buf.baseAddress, buf.count)
+      }
+    } else {
+      pendingOpsByPage[pageId, default: []].append(opsJson)
+    }
   }
 }
 
@@ -74,10 +108,12 @@ final class SkylineWindowSession {
   let viewController: FlutterViewController
   let hostView: UIView
   let workletEngine = SkylineWorkletJSCoreEngine()
+  let textureHost: SkylineTextureHost
 
   private var nextNumericPageId: UInt32 = 1
   private var pages: [UInt32: WeakSkylineSurface] = [:]
   private var pageStackOrder: [UInt32] = []
+  private var visiblePageIds: Set<UInt32> = []
   private var disposed = false
 
   init(windowId: UInt32, engine: FlutterEngine, bounds: CGRect) {
@@ -93,6 +129,10 @@ final class SkylineWindowSession {
       container.addSubview(flutterView)
     }
     self.hostView = container
+    self.textureHost = SkylineTextureHost(registry: engine.textureRegistry)
+    if let registrar = engine.registrar(forPlugin: "TinySkylineMapPlatformView") {
+      registrar.register(SkylineMapPlatformViewFactory(), withId: "tiny/skyline-map")
+    }
 
     let opaqueSelf = Unmanaged.passUnretained(self).toOpaque()
     _ = tiny_skyline_register_host_event_callback(windowId, skylineSessionHostEventTrampoline, opaqueSelf)
@@ -127,10 +167,27 @@ final class SkylineWindowSession {
     return numericId
   }
 
+  func setPageVisible(_ numericPageId: UInt32, visible: Bool) {
+    guard !disposed else { return }
+    if visible {
+      visiblePageIds.insert(numericPageId)
+    } else {
+      visiblePageIds.remove(numericPageId)
+    }
+    let anyVisible = !visiblePageIds.isEmpty
+    hostView.isHidden = !anyVisible
+    hostView.alpha = anyVisible ? 1 : 0
+    if anyVisible {
+      hostView.transform = .identity
+      hostView.superview?.bringSubviewToFront(hostView)
+    }
+  }
+
   func detachPage(numericPageId: UInt32, animated: Bool = true) {
     guard !disposed else { return }
     let wasStackedAboveRoot = pageStackOrder.count > 1 && pageStackOrder.last == numericPageId
     pages.removeValue(forKey: numericPageId)
+    visiblePageIds.remove(numericPageId)
     pageStackOrder.removeAll { $0 == numericPageId }
     if wasStackedAboveRoot {
       _ = tiny_skyline_window_pop_page_route(windowId, 1, animated ? 1 : 0)
@@ -177,6 +234,7 @@ final class SkylineWindowSession {
     _ = tiny_skyline_register_host_event_callback(windowId, nil, nil)
     _ = tiny_skyline_worklet_register_eval_callback(windowId, nil, nil)
     workletEngine.dispose()
+    textureHost.dispose()
     _ = tiny_skyline_window_destroy(windowId)
     viewController.view.removeFromSuperview()
     engine.destroyContext()

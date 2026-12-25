@@ -333,6 +333,7 @@ pub enum RenderOpCode {
     SetLinearGradient = 0x29,
     SetBoxShadows = 0x2A,
     SetBackgroundImage = 0x2B,
+    SetBackdropFilter = 0x2C,
 
     SetTextContent = 0x30,
     SetImageProps = 0x31,
@@ -374,6 +375,7 @@ impl RenderOpCode {
             0x29 => Self::SetLinearGradient,
             0x2A => Self::SetBoxShadows,
             0x2B => Self::SetBackgroundImage,
+            0x2C => Self::SetBackdropFilter,
             0x30 => Self::SetTextContent,
             0x31 => Self::SetImageProps,
             0x32 => Self::SetInputProps,
@@ -476,6 +478,10 @@ pub enum RenderOp {
     SetBackgroundImage {
         node_id: NodeId,
         url: String,
+    },
+    SetBackdropFilter {
+        node_id: NodeId,
+        blur_sigma: f32,
     },
     SetTextContent {
         node_id: NodeId,
@@ -787,6 +793,14 @@ impl RenderOpEncoder {
                 self.u8(RenderOpCode::SetBackgroundImage as u8);
                 self.u32(*node_id);
                 self.str(url);
+            }
+            RenderOp::SetBackdropFilter {
+                node_id,
+                blur_sigma,
+            } => {
+                self.u8(RenderOpCode::SetBackdropFilter as u8);
+                self.u32(*node_id);
+                self.f32(*blur_sigma);
             }
             RenderOp::SetTextContent {
                 node_id,
@@ -1274,6 +1288,10 @@ impl<'a> RenderOpDecoder<'a> {
                 node_id: self.u32()?,
                 url: self.str()?,
             },
+            RenderOpCode::SetBackdropFilter => RenderOp::SetBackdropFilter {
+                node_id: self.u32()?,
+                blur_sigma: self.f32()?,
+            },
             RenderOpCode::SetTextContent => {
                 let node_id = self.u32()?;
                 let text = self.str()?;
@@ -1691,6 +1709,10 @@ mod tests {
             RenderOp::SetBackgroundImage {
                 node_id: 1,
                 url: "data:image/svg+xml;utf8,<svg/>".into(),
+            },
+            RenderOp::SetBackdropFilter {
+                node_id: 1,
+                blur_sigma: 12.0,
             },
             RenderOp::SetTextContent {
                 node_id: 2,

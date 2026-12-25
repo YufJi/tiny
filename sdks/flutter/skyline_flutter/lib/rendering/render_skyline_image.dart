@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import '../core/render_op.dart';
+import 'render_skyline_svg.dart';
 
 typedef ImageLoadedCallback = void Function(String src, ui.Image image);
 typedef ImageErrorCallback = void Function(String src, String error);
@@ -195,6 +196,10 @@ void paintSkylineImage(
 /// WeChat's `button.wx-button-loading::before` 12-spoke spinner) with zero extra deps.
 void paintInlineSvgDataUri(ui.Canvas canvas, ui.Rect bounds, String dataUri) {
   if (bounds.width <= 0 || bounds.height <= 0) return;
+  // First try parsing real SVG primitives (`<path>`, `<circle>`, `<rect>`, etc.).
+  if (SkylineSvgRenderer.paintDataUri(canvas, bounds, dataUri)) {
+    return;
+  }
   final String lower = dataUri.toLowerCase();
   final bool darkStroke = lower.contains('%23000') || lower.contains('#000') || lower.contains('rgb(0');
   final ui.Color baseColor = darkStroke

@@ -865,6 +865,23 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
     interactive: Bool,
     pageId: String
   ) {
+    // Consecutive Skyline pages share ONE FlutterEngine whose internal Dart
+    // SkylinePageStack animates the route transition. Never slide or hide the
+    // shared Flutter hostView out from underneath itself!
+    if let oldSky = oldSurface as? SkylineRenderSurface,
+       let newSky = newSurface as? SkylineRenderSurface,
+       oldSky.session === newSky.session {
+      oldSky.setVisible(false)
+      newSky.setVisible(true)
+      newSky.session.hostView.frame = container.bounds
+      newSky.session.hostView.transform = .identity
+      newSky.session.hostView.alpha = 1
+      container.bringSubviewToFront(newSky.session.hostView)
+      finishDeferredDestroys(keeping: pageId)
+      broadcastPageVisibility()
+      finishSmokeIfNeeded(pageId: pageId)
+      return
+    }
     pageTransitionInProgress = true
     let width = max(container.bounds.width, UIScreen.main.bounds.width)
     newSurface.setVisible(true)

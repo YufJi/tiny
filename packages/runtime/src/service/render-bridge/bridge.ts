@@ -14,6 +14,7 @@ import type {
   LogicFrameworkContext,
   PageBackendSelector,
 } from '../logic-tree/glass/adapter'
+import type { SkylineNativeBackend } from '../logic-tree/skyline-native-backend'
 import { NodeOperationLedger } from '../logic-tree/node-operation-ledger'
 import { attachRenderInbound, type RenderWxsEffect } from './inbound'
 import type { ServiceRenderPage, ServiceRenderPort } from './port'
@@ -78,6 +79,8 @@ export type ServiceRenderBridgeOptions = RenderProjectionOptions & {
   selectBackend?: PageBackendSelector
   /** Optional host/glue-supplied built-in component provider (keeps kernel pure). */
   builtinComponents?: BuiltinComponentProvider
+  /** Optional zero-JSON native Skyline backend bypassing bridge serialization for nodeOps. */
+  skylineBackend?: SkylineNativeBackend
 }
 
 /**
@@ -224,6 +227,9 @@ export class ServiceRenderBridge implements ServiceRenderPort {
   }
 
   unmountPage(pageId: string): void {
+    if (this.pageRenderer(pageId) === 'skyline') {
+      this.options.skylineBackend?.destroyPage(pageId)
+    }
     this.mountedPages.delete(pageId)
     this.scheduler.dropPage(pageId)
     this.bindings.clear(pageId)
@@ -392,8 +398,26 @@ export class ServiceRenderBridge implements ServiceRenderPort {
   private sendTreeFlow(pageId: string): void {
     const ack = this.scheduler.takeCompletionBatch(pageId)
     const nodeOps = this.logicTree?.takeNodeOperations(pageId) ?? []
-    const payload = this.projection.buildServiceFlow(pageId, ack, this.wxsModules, nodeOps)
+    const nativeSkyline = this.pageRenderer(pageId) === 'skyline'
+      ? this.options.skylineBackend
+      : undefined
+    if (nativeSkyline && nodeOps.length > 0) {
+      nativeSkyline.applyOperations(pageId, nodeOps)
+    }
+    const payload = this.projection.buildServiceFlow(
+      pageId,
+      ack,
+      this.wxsModules,
+      nativeSkyline ? [] : nodeOps,
+    )
     if (!payload) return
+    if (nativeSkyline) {
+      const rootViewId = (payload.pageFrame as { rootViewId?: string } | undefined)?.rootViewId
+      if (rootViewId) {
+        nativeSkyline.applyOperations(pageId, [{ op: 'setRoot', id: rootViewId } as never])
+      }
+      nativeSkyline.flush?.(pageId)
+    }
     this.reportTreePayload('flow', pageId, payload)
     this.connection.sendEvent(
       TREE_PROTOCOL.domain,
@@ -417,11 +441,19 @@ export class ServiceRenderBridge implements ServiceRenderPort {
       const definitions = nodeOps
         ? this.projection.newDefinitionsForNodeOps(pageId, nodeOps)
         : []
-      if (Boolean(nodeOps) || hasComponentData || definitions.length > 0) {
+      const nativeSkyline = this.pageRenderer(pageId) === 'skyline'
+        ? this.options.skylineBackend
+        : undefined
+      if (nativeSkyline && nodeOps && nodeOps.length > 0) {
+        nativeSkyline.applyOperations(pageId, nodeOps)
+        nativeSkyline.flush?.(pageId)
+      }
+      const bridgeNodeOps = nativeSkyline ? undefined : nodeOps
+      if (Boolean(bridgeNodeOps) || hasComponentData || definitions.length > 0) {
         const ack = this.scheduler.takeCompletionBatch(pageId)
         const payload: TreePatchPayload = this.projection.buildPatch(pageId, {
           ...(definitions.length > 0 ? { definitions } : {}),
-          ...(nodeOps ? { nodeOps } : {}),
+          ...(bridgeNodeOps ? { nodeOps: bridgeNodeOps } : {}),
           componentData,
           ...(ack ? { ack } : {}),
         })

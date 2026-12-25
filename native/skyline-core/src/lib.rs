@@ -39,8 +39,8 @@ pub use ops::{
 pub use style::{GradientStop, PaintBorderSide, PaintBorders, PaintFill};
 pub use tree::{SkylinePage, TextMeasurer};
 pub use worklet::{
-    MapperId, SharedValueId, WorkletAnimationSpec, WorkletJsEvalFn, WorkletRuntime,
-    WorkletStyleMapper,
+    MapperId, SharedValueId, WorkletAnimationSpec, WorkletEventBinding, WorkletJsEvalFn,
+    WorkletRuntime, WorkletStyleMapper,
 };
 
 #[cfg(test)]

@@ -495,6 +495,24 @@ export function startTinyService(app: TinyIOSApp): void {
       initialPath,
       launchOptions,
       builtinComponents: createSkylineBuiltinComponentProvider(),
+      skylineBackend: typeof host.__tinySkylineApplyOps === 'function'
+        ? {
+            ensurePage() {},
+            destroyPage() {},
+            clearStyleSheets(pageId) {
+              host.__tinySkylineClearStyles?.(pageId)
+            },
+            appendSourceStylesheet(pageId, stylePath, content, scopeId = 0) {
+              host.__tinySkylineAppendStyle?.(pageId, stylePath, content, scopeId)
+            },
+            applyOperations(pageId, ops) {
+              host.__tinySkylineApplyOps?.(pageId, JSON.stringify(ops))
+            },
+            flush(pageId) {
+              host.__tinySkylineFlush?.(pageId)
+            },
+          }
+        : undefined,
       maxPageStack: 10,
       loadTemplates,
       loadStyle: (stylePath) => app.styles[stylePath] ?? '',

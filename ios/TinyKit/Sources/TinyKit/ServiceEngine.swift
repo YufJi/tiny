@@ -218,6 +218,39 @@ final class ServiceEngine {
     context.setObject(cancelAnim, forKeyedSubscript: "__tinyWorkletCancelAnim" as NSString)
     context.setObject(registerMapper, forKeyedSubscript: "__tinyWorkletRegisterMapper" as NSString)
     context.setObject(unregisterMapper, forKeyedSubscript: "__tinyWorkletUnregisterMapper" as NSString)
+
+    installNativeSkylineBackendBridge(in: context)
+  }
+
+  private func installNativeSkylineBackendBridge(in context: JSContext) {
+    let applyOps: @convention(block) (String, String) -> Void = { pageId, opsJson in
+      SkylineEnginePool.shared.applyOrQueueOps(pageId: pageId, opsJson: opsJson)
+    }
+    let clearStyles: @convention(block) (String) -> Void = { pageId in
+      guard let route = SkylineEnginePool.shared.resolvePageRoute(pageId: pageId) else { return }
+      _ = tiny_skyline_page_clear_style_sheets(route.windowId, route.numericPageId)
+    }
+    let appendStyle: @convention(block) (String, String, String, UInt32) -> Void = { pageId, stylePath, content, scopeId in
+      guard let route = SkylineEnginePool.shared.resolvePageRoute(pageId: pageId) else { return }
+      let pBytes = Array(stylePath.utf8)
+      let cBytes = Array(content.utf8)
+      pBytes.withUnsafeBufferPointer { pBuf in
+        cBytes.withUnsafeBufferPointer { cBuf in
+          _ = tiny_skyline_page_append_source_stylesheet(
+            route.windowId, route.numericPageId, pBuf.baseAddress, pBuf.count, cBuf.baseAddress, cBuf.count, scopeId
+          )
+        }
+      }
+    }
+    let flushPage: @convention(block) (String) -> Void = { _ in
+      // `tiny_skyline_page_apply_ops_json` already triggers the thread-safe
+      // `NativeCallable.listener` `schedule_frame` callback so Dart runs
+      // `tiny_skyline_begin_frame` on the Flutter UI thread.
+    }
+    context.setObject(applyOps, forKeyedSubscript: "__tinySkylineApplyOps" as NSString)
+    context.setObject(clearStyles, forKeyedSubscript: "__tinySkylineClearStyles" as NSString)
+    context.setObject(appendStyle, forKeyedSubscript: "__tinySkylineAppendStyle" as NSString)
+    context.setObject(flushPage, forKeyedSubscript: "__tinySkylineFlush" as NSString)
   }
 
   private func injectHostInfo(_ info: [String: Any], into context: JSContext) {

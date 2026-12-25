@@ -233,6 +233,7 @@ class SkylinePageStackController extends ChangeNotifier {
 
   final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
   final List<int> _stack = <int>[];
+  final List<(int, SkylineRouteConfig)> _pendingPushes = <(int, SkylineRouteConfig)>[];
 
   List<int> get stack => List<int>.unmodifiable(_stack);
   int get activePageId => _stack.isNotEmpty ? _stack.last : initialPageId;
@@ -251,8 +252,29 @@ class SkylinePageStackController extends ChangeNotifier {
           onUserNavigateBack: _handleSwipePop,
         ),
       );
+    } else {
+      _pendingPushes.add((pageId, config));
+      WidgetsBinding.instance.addPostFrameCallback((_) => _flushPendingPushes());
     }
     notifyListeners();
+  }
+
+  void _flushPendingPushes() {
+    final nav = navigatorKey.currentState;
+    if (nav == null || _pendingPushes.isEmpty) return;
+    final pending = List<(int, SkylineRouteConfig)>.from(_pendingPushes);
+    _pendingPushes.clear();
+    for (final (pageId, config) in pending) {
+      nav.push<void>(
+        SkylineCustomPageRoute(
+          pageId: pageId,
+          pageController: resolvePageController(pageId),
+          config: config,
+          canSwipeBack: _stack.length > 1,
+          onUserNavigateBack: _handleSwipePop,
+        ),
+      );
+    }
   }
 
   void popPages(int delta, {bool animated = true}) {
