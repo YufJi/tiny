@@ -8,6 +8,7 @@ packages:
   - 'examples/*'
   - 'website'
   - 'native/host-core-wasm'
+  - 'native/desktop-skyline-embedder'
 allowBuilds:
   esbuild: true
   wasm-pack: true

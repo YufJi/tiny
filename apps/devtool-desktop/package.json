@@ -14,6 +14,7 @@
     "@tiny/api": "workspace:*",
     "@tiny/cli": "workspace:*",
     "@tiny/components-skyline": "workspace:*",
+    "@tiny/desktop-skyline-embedder": "workspace:*",
     "@tiny/devtool-simulator": "workspace:*",
     "@tiny/manifest": "workspace:*",
     "@tiny/runtime": "workspace:*"

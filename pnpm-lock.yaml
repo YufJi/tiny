@@ -255,6 +255,9 @@ importers:
       '@tiny/components-skyline':
         specifier: workspace:*
         version: link:../../components/skyline
+      '@tiny/desktop-skyline-embedder':
+        specifier: workspace:*
+        version: link:../../native/desktop-skyline-embedder
       '@tiny/devtool-simulator':
         specifier: workspace:*
         version: link:../devtool-simulator
@@ -455,6 +458,8 @@ importers:
         specifier: ^1.6.1
         version: 1.6.1(@types/node@22.20.1)
 
+  native/desktop-skyline-embedder: {}
+
   native/host-core-wasm:
     devDependencies:
       wasm-pack:
@@ -651,6 +656,9 @@ importers:
 
   tools/cli:
     dependencies:
+      '@tiny/desktop-skyline-embedder':
+        specifier: workspace:*
+        version: link:../../native/desktop-skyline-embedder
       '@tiny/manifest':
         specifier: workspace:*
         version: link:../../packages/manifest

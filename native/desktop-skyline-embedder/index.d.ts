@@ -1,11 +1,6 @@
-import fs from 'node:fs'
-import { createRequire } from 'node:module'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
-
 export interface TinyDesktopNativeAddon {
   abiVersion(): number
-  compileCssBincode(path: string, css: string, globalScope: boolean): Uint8Array
+  compileCssBincode(stylePath: string, css: string, globalScope: boolean): Uint8Array
   createSession(
     width: number,
     height: number,
@@ -73,38 +68,10 @@ export interface TinyDesktopNativeAddon {
   workletUnregisterMapper(windowId: number, mapperId: number): number
 }
 
-const require = createRequire(import.meta.url)
+export function loadDesktopSkylineAddon(): TinyDesktopNativeAddon | null
 
-function candidateAddonPaths(): string[] {
-  const fromEnv = process.env.TINY_DESKTOP_EMBEDDER_ADDON
-  const here = path.dirname(fileURLToPath(import.meta.url))
-  const repoRoot = path.resolve(here, '../../../..')
-  const list: string[] = []
-  if (fromEnv) list.push(fromEnv)
-  list.push(
-    path.join(repoRoot, 'native/target/release/tiny_desktop_skyline_embedder.node'),
-    path.join(repoRoot, 'native/target/debug/tiny_desktop_skyline_embedder.node'),
-  )
-  return list
-}
-
-let cachedAddon: TinyDesktopNativeAddon | null | undefined
-
-/**
- * Load the compiled Rust Node-API addon (`tiny_desktop_skyline_embedder.node`)
- * when available on disk. Returns `null` if the native target has not been built yet.
- */
-export function loadDesktopSkylineAddon(): TinyDesktopNativeAddon | null {
-  if (cachedAddon !== undefined) return cachedAddon
-  for (const candidate of candidateAddonPaths()) {
-    if (!fs.existsSync(candidate)) continue
-    try {
-      cachedAddon = require(candidate) as TinyDesktopNativeAddon
-      return cachedAddon
-    } catch {
-      // Try next candidate path.
-    }
-  }
-  cachedAddon = null
-  return null
-}
+export function compileSkylineCssBincode(
+  stylePath: string,
+  css: string,
+  globalScope: boolean,
+): Uint8Array | null

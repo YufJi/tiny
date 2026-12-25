@@ -191,6 +191,7 @@ Reuse a running host with
 ## Repository conventions
 
 - **不保留 fallback**：技术方案调整、重构、替换旧实现时，除非用户明确要求保留，否则直接删掉旧路径，不要保留 legacy / 回退开关 / 兼容分支。不要为了“以防万一”或对比而留第二套实现（no fallback by default: when changing an approach, remove the old implementation instead of keeping a legacy path or switch unless the user explicitly asks to keep a fallback）。
+- **禁止硬编码跨包相对路径**：任何包/应用/工具/SDK（`packages/*`、`components/*`、`tools/*`、`apps/*`、`hosts/*`、`sdks/*`、`native/*`）的源码与测试中，都禁止通过 `../../..` 硬编码访问另一个包的源码目录或构建产物（例如 `../../../native/target/...`）。跨包引用必须通过 workspace 包名与 `package.json` `exports`（如 `@tiny/host-core-wasm`、`@tiny/desktop-skyline-embedder`）、显式参数注入或约定环境变量传递；只有仓库级编排脚本（`scripts/*`、`ios/scripts/*`）允许以仓库根目录为基准协调多个包。
 - Root-level automation belongs under `scripts/gate/`（门禁）、`scripts/tests/{smoke,parity}/`（定向测试与对拍）、`scripts/checks/`（检查）、`scripts/build/`、`scripts/dev/`、`scripts/release/` 或 `scripts/lib/`（共享 helper）；不要在 `scripts/` 根目录新增脚本。
 - `components/web/src/generated/`, `tests/host/generated/`,
   `apps/devtool/static/`, `ios/Generated/`, and `hosts/ios/dist/` are build output

@@ -10,7 +10,10 @@ import {
   type DesktopSkylineFrameNotice,
   type DesktopSkylinePointerPayload,
 } from '../shared/protocol'
-import { loadDesktopSkylineAddon, type TinyDesktopNativeAddon } from './native-addon'
+import {
+  loadDesktopSkylineAddon,
+  type TinyDesktopNativeAddon,
+} from '@tiny/desktop-skyline-embedder'
 
 export type SkylineWorkerCommand =
   | { type: 'ensurePage'; pageId: string; width: number; height: number; dpr: number }

@@ -11,33 +11,6 @@ import 'package:skyline_flutter/core/render_op.dart';
 String? _resolveDylibPath() {
   final envPath = Platform.environment['TINY_SKYLINE_FFI_LIB'];
   if (envPath != null && File(envPath).existsSync()) return envPath;
-
-  final libName = Platform.isMacOS
-      ? 'libtiny_skyline_ffi.dylib'
-      : Platform.isWindows
-          ? 'tiny_skyline_ffi.dll'
-          : 'libtiny_skyline_ffi.so';
-
-  final triple = switch (ffi.Abi.current()) {
-    ffi.Abi.macosArm64 => 'aarch64-apple-darwin',
-    ffi.Abi.macosX64 => 'x86_64-apple-darwin',
-    ffi.Abi.linuxArm64 => 'aarch64-unknown-linux-gnu',
-    ffi.Abi.linuxX64 => 'x86_64-unknown-linux-gnu',
-    ffi.Abi.windowsX64 => 'x86_64-pc-windows-msvc',
-    ffi.Abi.windowsArm64 => 'aarch64-pc-windows-msvc',
-    _ => null,
-  };
-
-  final candidates = <String>[
-    if (triple != null) '../../../native/target/$triple/debug/$libName',
-    if (triple != null) '../../../native/target/$triple/release/$libName',
-    '../../../native/target/debug/$libName',
-    '../../../native/target/release/$libName',
-  ];
-  for (final candidate in candidates) {
-    final file = File(candidate);
-    if (file.existsSync()) return file.absolute.path;
-  }
   return null;
 }
 

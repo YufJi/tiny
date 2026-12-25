@@ -12,7 +12,7 @@ import { StyleSheetTransformer } from '@tiny/stylesheet-compiler'
 import { diagnostic, relativeFromTarget, sanitizeScope, writeFileWithSourceMap } from '../utils'
 import { withoutConfiguredExtension } from './extensions'
 import { outputPath, relativePath, type CompilerContext } from './context'
-import { compileSkylineCssBincode } from './skyline-bincode'
+import { compileSkylineCssBincode } from '@tiny/desktop-skyline-embedder'
 import type { Project } from './project'
 
 /**
