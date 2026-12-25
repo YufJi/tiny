@@ -27,6 +27,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@tiny/desktop-skyline-embedder": "workspace:*",
     "@tiny/stylesheet-compiler": "workspace:*",
     "@tiny/template-compiler": "workspace:*",
     "@tiny/web-sdk": "workspace:*",

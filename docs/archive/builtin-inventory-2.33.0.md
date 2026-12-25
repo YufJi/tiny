@@ -11,7 +11,7 @@
 | 维度 | 参考总数 | 已实现 | 缺口 | 缺口分布 |
 | --- | ---: | ---: | ---: | --- |
 | 内置组件 | 40 项（39 标签 + 1 文档页） | 39 | **0** | 全部 39 个真实标签已注册（含 2.33.0 新增的 grid-view）；20 个组件暂不支持；`aria-component` 是文档页，不是标签 |
-| 内置 behaviors | 42 | 27 | **11** | 全部是宿主 `@tiny/host-web-components` 的 behavior；6 个 runtime `wx://` behavior 已实现；4 个按基线不做 |
+| 内置 behaviors | 42 | 27 | **11** | 全部是宿主 `@tiny/components-web` 的 behavior；6 个 runtime `wx://` behavior 已实现；4 个按基线不做 |
 
 - 组件缺口已清零：剩余 DOM/CSS、音视频与 web-view 标签均已落地；video/audio/web-view 是浏览器近似实现。
 - behaviors 缺口按类别：共享/DOM 4 个、媒体/原生 6 个、宿主平台 1 个。`wx://request-filter` / `wx://request-sender` 按基线不做，声明时回落到 `UNSUPPORTED_BEHAVIOR`。
@@ -68,7 +68,7 @@
 
 `view`、`grid-view`、`cover-view`、`cover-image`、`root-portal`、`page-container`、`movable-area`、`movable-view`、`scroll-view`、`swiper`、`swiper-item`、`match-media`、`icon`、`text`、`rich-text`、`progress`、`button`、`checkbox`、`checkbox-group`、`radio`、`radio-group`、`slider`、`switch`、`input`、`label`、`picker`、`picker-view`、`picker-view-column`、`form`、`textarea`、`navigator`、`page-meta`、`navigation-bar`、`image`、`audio`、`video`、`map`、`web-view`、`canvas`。
 
-实现入口：[components/](../../hosts/web-components/src/components)、标签清单 [builtin.ts](../../packages/manifest/src/builtin.ts:3)、定义注册 [index.ts](../../hosts/web-components/src/index.ts:50)。
+实现入口：[components/](../../components/web/src/components)、标签清单 [builtin.ts](../../packages/manifest/src/builtin.ts:3)、定义注册 [index.ts](../../components/web/src/index.ts:50)。
 
 ## 4. behaviors 缺口（11）
 
@@ -76,30 +76,30 @@
 
 | 参考 behavior | 实现位置 |
 | --- | --- |
-| `wx-base` / `wx-hover` / `wx-reload` / `wx-disabled` / `wx-group` / `wx-item` / `wx-data-component` / `wx-size-normalizer` / `wx-class-prefix` / `wx-autofill` / `wx-label-aria` / `wx-label-target` / `wx-touchtrack` / `wx-scroller` | [behaviors/](../../hosts/web-components/src/behaviors/index.ts:40) 的 14 个工厂 |
+| `wx-base` / `wx-hover` / `wx-reload` / `wx-disabled` / `wx-group` / `wx-item` / `wx-data-component` / `wx-size-normalizer` / `wx-class-prefix` / `wx-autofill` / `wx-label-aria` / `wx-label-target` / `wx-touchtrack` / `wx-scroller` | [behaviors/](../../components/web/src/behaviors/index.ts:40) 的 14 个工厂 |
 | `wx://component-export` / `wx://form-field` / `wx://form-field-button` / `wx://form-field-group` / `wx://label-target` / `wx://style-filter` | [packages/runtime/src/component/behaviors/](../../packages/runtime/src/component/behaviors/index.ts:1) 的 6 个独立模块 |
 
 ### 4.2 宿主 behaviors 缺口（11）
 
-占位目录：[hosts/web-components/src/behaviors/pending/](../../hosts/web-components/src/behaviors/pending/README.md)。
+占位目录：[components/web/src/behaviors/pending/](../../components/web/src/behaviors/pending/README.md)。
 
 | 参考 behavior | 类别 | 参考使用方 |
 | --- | --- | --- |
-| [`wx-autofill-provider`](../../hosts/web-components/src/behaviors/pending/autofill-provider/PLACEHOLDER.md) | 共享/DOM | form |
-| [`wx-image-route`](../../hosts/web-components/src/behaviors/pending/image-route/PLACEHOLDER.md) | 共享/DOM | map |
-| [`wx-keyboard-accessory-host`](../../hosts/web-components/src/behaviors/keyboardAccessoryHost.ts) | 共享/DOM | input, textarea |
-| [`wx-mask-behavior`](../../hosts/web-components/src/behaviors/pending/mask-behavior/PLACEHOLDER.md) | 共享/DOM | toast, action-sheet, modal |
-| [`wx-player`](../../hosts/web-components/src/behaviors/pending/player/PLACEHOLDER.md) | 媒体/原生 | audio, video |
-| [`wx-request`](../../hosts/web-components/src/behaviors/pending/request/PLACEHOLDER.md) | 宿主平台 | video |
-| [`wx-video-ad`](../../hosts/web-components/src/behaviors/pending/video-ad/PLACEHOLDER.md) | 媒体/原生 | video |
-| [`wx-video-android`](../../hosts/web-components/src/behaviors/pending/video-android/PLACEHOLDER.md) | 媒体/原生 | video |
-| [`wx-video-devtools`](../../hosts/web-components/src/behaviors/pending/video-devtools/PLACEHOLDER.md) | 媒体/原生 | video |
-| [`wx-video-ios`](../../hosts/web-components/src/behaviors/pending/video-ios/PLACEHOLDER.md) | 媒体/原生 | video |
-| [`wx-video-mina`](../../hosts/web-components/src/behaviors/pending/video-mina/PLACEHOLDER.md) | 媒体/原生 | video |
+| [`wx-autofill-provider`](../../components/web/src/behaviors/pending/autofill-provider/PLACEHOLDER.md) | 共享/DOM | form |
+| [`wx-image-route`](../../components/web/src/behaviors/pending/image-route/PLACEHOLDER.md) | 共享/DOM | map |
+| [`wx-keyboard-accessory-host`](../../components/web/src/behaviors/keyboardAccessoryHost.ts) | 共享/DOM | input, textarea |
+| [`wx-mask-behavior`](../../components/web/src/behaviors/pending/mask-behavior/PLACEHOLDER.md) | 共享/DOM | toast, action-sheet, modal |
+| [`wx-player`](../../components/web/src/behaviors/pending/player/PLACEHOLDER.md) | 媒体/原生 | audio, video |
+| [`wx-request`](../../components/web/src/behaviors/pending/request/PLACEHOLDER.md) | 宿主平台 | video |
+| [`wx-video-ad`](../../components/web/src/behaviors/pending/video-ad/PLACEHOLDER.md) | 媒体/原生 | video |
+| [`wx-video-android`](../../components/web/src/behaviors/pending/video-android/PLACEHOLDER.md) | 媒体/原生 | video |
+| [`wx-video-devtools`](../../components/web/src/behaviors/pending/video-devtools/PLACEHOLDER.md) | 媒体/原生 | video |
+| [`wx-video-ios`](../../components/web/src/behaviors/pending/video-ios/PLACEHOLDER.md) | 媒体/原生 | video |
+| [`wx-video-mina`](../../components/web/src/behaviors/pending/video-mina/PLACEHOLDER.md) | 媒体/原生 | video |
 
 ### 4.3 runtime / 插件 behaviors（6，已实现）
 
-6 个 `wx://` 内置 behavior 在内核里各自独立成文件，通过 `resolveBuiltinBehavior` 合并进组件定义。**service 侧全部是占位**（与微信 2.33.0 一致）：只贡献 marker id，不注入 properties / methods / listeners / data；可观察语义由框架（`export` 改写）或渲染侧 behavior（表单按钮重发、label 激活）承担。渲染侧注册表（`hosts/web-components/src/behaviors/builtin.ts`）的 id 集合与内核 `BUILTIN_BEHAVIOR_NAMES` 有单测对齐；两侧的 `wx://form-field` 都是纯 marker；`<form>` 按微信语义读**节点 props**：页面级组件读渲染快照 props，模板内创建的组件读 `unknownPropertyHandler` 捕获的未声明 props（glass 默认会丢弃并告警），组件自己声明的 `value` 仍以实例 data 为准；声明了 `wx://form-field-group` 的包装组件会穿透 shadow tree 收集：
+6 个 `wx://` 内置 behavior 在内核里各自独立成文件，通过 `resolveBuiltinBehavior` 合并进组件定义。**service 侧全部是占位**（与微信 2.33.0 一致）：只贡献 marker id，不注入 properties / methods / listeners / data；可观察语义由框架（`export` 改写）或渲染侧 behavior（表单按钮重发、label 激活）承担。渲染侧注册表（`components/web/src/behaviors/builtin.ts`）的 id 集合与内核 `BUILTIN_BEHAVIOR_NAMES` 有单测对齐；两侧的 `wx://form-field` 都是纯 marker；`<form>` 按微信语义读**节点 props**：页面级组件读渲染快照 props，模板内创建的组件读 `unknownPropertyHandler` 捕获的未声明 props（glass 默认会丢弃并告警），组件自己声明的 `value` 仍以实例 data 为准；声明了 `wx://form-field-group` 的包装组件会穿透 shadow tree 收集：
 
 | 参考 behavior | 实现文件 |
 | --- | --- |
@@ -126,8 +126,8 @@
 ### 5.1 目录
 
 ```text
-hosts/web-components/src/components/<tag>/PLACEHOLDER.md          # 组件占位已全部删除（0）
-hosts/web-components/src/behaviors/pending/<name>/PLACEHOLDER.md  # 11 个宿主 behavior 占位
+components/web/src/components/<tag>/PLACEHOLDER.md          # 组件占位已全部删除（0）
+components/web/src/behaviors/pending/<name>/PLACEHOLDER.md  # 11 个宿主 behavior 占位
 ```
 
 6 个 runtime/插件 behavior 已落成 `packages/runtime/src/component/behaviors/` 下的独立模块；`wx://functional-page-behavior`、`wx://request-filter`、`wx://request-sender` 按基线不做。
@@ -141,9 +141,9 @@ hosts/web-components/src/behaviors/pending/<name>/PLACEHOLDER.md  # 11 个宿主
 ### 5.3 实现一个组件时
 
 1. 按 `PLACEHOLDER.md` 的清单补 `template.wxml`、`index.css`、`index.ts`。
-2. 在 `packages/manifest/src/builtin.ts` 加入标签，并在 `hosts/web-components/src/index.ts` 注册定义。
+2. 在 `packages/manifest/src/builtin.ts` 加入标签，并在 `components/web/src/index.ts` 注册定义。
 3. 删除 `PLACEHOLDER.md`。
-4. 跑 `pnpm --filter @tiny/host-web-components build` 和 `pnpm accept:glass-easel`。
+4. 跑 `pnpm --filter @tiny/components-web build` 和 `pnpm accept:glass-easel`。
 
 不要在实现前先把标签加进 `BUILTIN_COMPONENT_TAGS`：不支持的标签当前会降级成普通 DOM 并只发
 `UNSUPPORTED_COMPONENT` warning，提前登记会制造一个“能挂载但没有行为”的空壳组件。

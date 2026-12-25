@@ -529,7 +529,48 @@ impl HostCore {
             return;
         }
         self.pending_pages.insert(page_id.clone(), path.clone());
-        actions.push(HostAction::CreatePage { page_id, path });
+        let renderer = self.resolve_page_renderer(&path);
+        actions.push(HostAction::CreatePage {
+            page_id,
+            path,
+            renderer,
+        });
+    }
+
+    fn resolve_page_renderer(&self, page_path: &str) -> String {
+        let normalized = page_path
+            .trim_start_matches('/')
+            .split(['?', '#'])
+            .next()
+            .unwrap_or(page_path);
+        if let Some(pages) = self.config.manifest.get("pages").and_then(Value::as_array) {
+            for page in pages {
+                if page.get("path").and_then(Value::as_str) == Some(normalized) {
+                    if let Some(r) = page
+                        .pointer("/configuration/effective/renderer")
+                        .and_then(Value::as_str)
+                    {
+                        if r.eq_ignore_ascii_case("skyline") {
+                            return "skyline".to_string();
+                        }
+                        if r.eq_ignore_ascii_case("webview") {
+                            return "webview".to_string();
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(r) = self
+            .config
+            .manifest
+            .pointer("/app/configuration/effective/renderer")
+            .and_then(Value::as_str)
+        {
+            if r.eq_ignore_ascii_case("skyline") {
+                return "skyline".to_string();
+            }
+        }
+        "webview".to_string()
     }
 
     fn activate_page(&mut self, page_id: &str, actions: &mut Vec<HostAction>) {
@@ -817,9 +858,11 @@ impl HostCore {
                 .insert(page_id.clone(), initial_data.clone());
         }
         self.page_stack.push(page_id.clone());
+        let renderer = self.resolve_page_renderer(&path);
         actions.push(HostAction::CreatePage {
             page_id: page_id.clone(),
             path: path.clone(),
+            renderer,
         });
         self.emit_ui_state(actions);
     }

@@ -27,6 +27,7 @@ pub enum HostAction {
     CreatePage {
         page_id: String,
         path: String,
+        renderer: String,
     },
     ActivatePage {
         page_id: String,

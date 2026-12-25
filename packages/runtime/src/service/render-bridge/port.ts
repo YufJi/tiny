@@ -43,4 +43,18 @@ export type ServiceRenderPort = {
     options?: unknown,
     callback?: unknown,
   ): boolean
+  pageApplyAnimatedStyle?(
+    pageId: string,
+    selector: string,
+    updater: () => unknown,
+    options?: Record<string, unknown>,
+    callback?: () => void,
+  ): boolean
+  pageClearAnimatedStyle?(
+    pageId: string,
+    selector: string,
+    properties?: string[],
+    callback?: () => void,
+  ): boolean
+  pageRenderer?(pageId: string): 'webview' | 'skyline'
 }

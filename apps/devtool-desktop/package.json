@@ -1,0 +1,27 @@
+{
+  "name": "@tiny/devtool-desktop",
+  "version": "0.1.0",
+  "description": "Tiny Desktop DevTools (Electron shell + WebContentsView WebView renderer + Headless Flutter Embedder Skyline renderer)",
+  "private": true,
+  "type": "module",
+  "main": "./dist/main/index.js",
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run",
+    "start": "electron ./dist/main/index.js"
+  },
+  "dependencies": {
+    "@tiny/api": "workspace:*",
+    "@tiny/cli": "workspace:*",
+    "@tiny/components-skyline": "workspace:*",
+    "@tiny/desktop-skyline-embedder": "workspace:*",
+    "@tiny/devtool-simulator": "workspace:*",
+    "@tiny/manifest": "workspace:*",
+    "@tiny/runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^6.0.3",
+    "vitest": "^1.6.1"
+  }
+}

@@ -9,7 +9,7 @@ import type {
   HostApiHandlers,
   SyncApiHandlers,
 } from '@tiny/api'
-import { pageBehaviorOf } from '@tiny/manifest'
+import { pageBehaviorOf, resolvePageRenderer, type RendererKind } from '@tiny/manifest'
 import { BROWSER_RUNTIME_NAMES } from './naming'
 import { installCanvasHandoffRelay } from './canvas-relay'
 
@@ -32,6 +32,7 @@ export type WasmHostCoreFactory = (configJson: string) => Promise<WasmHostCoreLi
 export type RenderUrlContext = {
   pageId: string
   path: string
+  renderer: RendererKind
   pageBehavior: { enablePullDownRefresh: boolean; onReachBottomDistance: number }
 }
 
@@ -79,7 +80,7 @@ export type WasmHostOptions = {
 type CoreAction =
   | { type: 'sendServiceFrame'; frame: TransportFrame }
   | { type: 'sendRenderFrame'; pageId: string; frame: TransportFrame }
-  | { type: 'createPage'; pageId: string; path: string }
+  | { type: 'createPage'; pageId: string; path: string; renderer?: RendererKind }
   | { type: 'activatePage'; pageId: string }
   | { type: 'destroyPage'; pageId: string }
   | { type: 'setAppVisible'; visible: boolean }
@@ -410,7 +411,7 @@ export class WasmBrowserHost {
           }
           break
         case 'createPage':
-          void this.createPage(action.pageId, action.path)
+          void this.createPage(action.pageId, action.path, action.renderer)
           break
         case 'activatePage':
           this.activatePage(action.pageId)
@@ -474,20 +475,28 @@ export class WasmBrowserHost {
     }, 0)
   }
 
-  private async createPage(pageId: string, path: string): Promise<void> {
+  private async createPage(
+    pageId: string,
+    path: string,
+    requestedRenderer?: RendererKind,
+  ): Promise<void> {
     if (this.pages.has(pageId)) {
       this.activePageId = pageId
       this.dispatchEvent({ type: 'pageReady', pageId })
       this.updateVisibility()
       return
     }
+    const renderer: RendererKind = requestedRenderer === 'skyline' || requestedRenderer === 'webview'
+      ? requestedRenderer
+      : resolvePageRenderer(this.options.manifest, path)
     const pageBehavior = pageBehaviorOf(this.options.manifest, path)
     const renderUrl = typeof this.options.renderUrl === 'function'
-      ? this.options.renderUrl({ pageId, path, pageBehavior })
+      ? this.options.renderUrl({ pageId, path, renderer, pageBehavior })
       : this.options.renderUrl
     const iframe = createRenderIframe(
       renderUrl,
       pageId,
+      renderer,
       pageBehavior,
       this.options.renderUrlQuery !== false,
     )
@@ -791,18 +800,21 @@ function threadTargetOrigin(): string {
 function createRenderIframe(
   renderUrl: string,
   pageId: string,
+  renderer: RendererKind,
   behavior: { enablePullDownRefresh: boolean; onReachBottomDistance: number },
   withQuery: boolean,
 ): HTMLIFrameElement {
   const iframe = document.createElement('iframe')
   iframe.className = BROWSER_RUNTIME_NAMES.renderFrameClass
   iframe.dataset.pageId = pageId
+  iframe.dataset.renderer = renderer
   iframe.dataset.pageBehavior = JSON.stringify(behavior)
   iframe.dataset.state = 'hidden'
   iframe.title = `Tiny render thread ${pageId}`
   if (withQuery) {
     const url = new URL(renderUrl, window.location.href)
     url.searchParams.set('pageId', pageId)
+    url.searchParams.set('renderer', renderer)
     url.searchParams.set('enablePullDownRefresh', behavior.enablePullDownRefresh ? '1' : '0')
     url.searchParams.set('onReachBottomDistance', String(behavior.onReachBottomDistance))
     iframe.src = url.href

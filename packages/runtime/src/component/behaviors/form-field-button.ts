@@ -8,7 +8,7 @@ import type { BuiltinBehaviorSpec } from './types'
  * Marker only: WeChat's service-side behavior is an empty `Behavior`. The
  * `formSubmit` / `formReset` re-emit that lets a custom button component (for
  * example Vant's `van-button`) submit an enclosing `<form>` lives on the
- * **render** side (`hosts/web-components/src/behaviors/builtin.ts`), where the
+ * **render** side (`components/web/src/behaviors/builtin.ts`), where the
  * form and the button share one tree; the logic tree never needs it.
  */
 export function createFormFieldButtonBehavior(

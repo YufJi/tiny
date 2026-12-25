@@ -6,7 +6,7 @@ import {
   BUILTIN_COMPONENT_STYLES,
   BUILTIN_HOST_STYLES,
   type BuiltinHostEventSource,
-} from '@tiny/host-web-components'
+} from '@tiny/components-web'
 import { createGlassRenderTree } from './tree'
 
 export type GlassRenderEntryOptions = {

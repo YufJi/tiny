@@ -19,7 +19,7 @@ The initial map treats each package as its own context:
 - `apps/devtool` — web-based debugger
 - `packages/runtime` — host-independent runtime core
 - `hosts/web` — generic web host adapters (iframes, message ports, DOM canvas, DOM render tree, WebView entries)
-- `hosts/web-components` — web/DOM implementations and default styles for the built-in tags
+- `components/web` — web/DOM implementations and default styles for the built-in tags
 - `packages/stylesheet-compiler` — stylesheet compilation
 - `packages/template-compiler` — template compilation
 

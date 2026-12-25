@@ -17,7 +17,7 @@ This package owns the shared manifest/codegen contract and the fixed Tiny engine
 `src/builtin-capabilities.ts` is a **generated** mirror of the WXML attributes
 defined by the built-in component package; `wx.canIUse` reads it to answer
 `component.attribute` probes. Regenerate with
-`UPDATE_BUILTIN_CAPABILITIES=1 pnpm --filter @tiny/host-web-components test`
+`UPDATE_BUILTIN_CAPABILITIES=1 pnpm --filter @tiny/components-web test`
 after changing a built-in definition (that package's guard test fails on drift),
 then rebuild this package.
 

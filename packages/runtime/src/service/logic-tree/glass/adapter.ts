@@ -24,7 +24,10 @@ import {
 } from './styles'
 import {
   GlassDefinitionRegistry,
+  type BuiltinComponentProvider,
 } from './definitions'
+import type { SkylineStyleSheetPayload } from '../../../tree-protocol/protocol'
+export type { BuiltinComponentProvider } from './definitions'
 import type { MiniProgramComponentSchema } from '../../../component/schema'
 import type { StyleLoader, TemplateRegistry } from '../../../shared/template'
 import { toJsonSafe } from '../../../shared/events'
@@ -63,6 +66,8 @@ export type GlassEaselAdapterOptions = {
   backend: glassEasel.GeneralBackendContext
   /** Optional per-page backend factory (WebView Shadow vs Skyline Composed). */
   selectBackend?: PageBackendSelector
+  /** Optional host/glue-supplied built-in component provider (keeps kernel pure). */
+  builtinComponents?: BuiltinComponentProvider
   manifest: Manifest
   templates: TemplateRegistry
   /** Host hook mapping compiler-normalized app-root `url(...)` values to loadable URLs. */
@@ -130,6 +135,19 @@ export type GlassEaselAdapterOptions = {
       selector: string,
       options?: unknown,
       callback?: unknown,
+    ) => boolean
+    applyAnimatedStyle?: (
+      component: glassEasel.GeneralComponent,
+      selector: string,
+      updater: () => unknown,
+      options?: Record<string, unknown>,
+      callback?: () => void,
+    ) => boolean
+    clearAnimatedStyle?: (
+      component: glassEasel.GeneralComponent,
+      selector: string,
+      properties?: string[],
+      callback?: () => void,
     ) => boolean
   }
 }
@@ -217,6 +235,10 @@ export class GlassEaselRuntimeAdapter {
       context: options.frameworkContext,
       pageIdOf: (component) => this.pageIdOf(component),
       pageTree: (pageId) => this.pageTrees.get(pageId),
+      rendererOf: (component) => {
+        const pageId = this.pageIdOf(component)
+        return pageId ? this.pageRenderer(pageId) : this.appRenderer
+      },
     })
     const styleScopeManager = new glassEasel.StyleScopeManager()
     this.componentSpace = new glassEasel.ComponentSpace(undefined, undefined, styleScopeManager, true)
@@ -239,6 +261,7 @@ export class GlassEaselRuntimeAdapter {
       manifest: options.manifest,
       styles: this.styles,
       componentSchemas: this.componentSchemas,
+      ...(options.builtinComponents ? { builtinComponents: options.builtinComponents } : {}),
       pageComponentOptions: new Map(),
       ...(options.isComponentPage ? { isComponentPage: options.isComponentPage } : {}),
       ...(options.logicPageOptions ? { logicPageOptions: options.logicPageOptions } : {}),
@@ -282,6 +305,22 @@ export class GlassEaselRuntimeAdapter {
     options: StyleRegistrationOptions = {},
   ): void {
     this.styles.registerStyles(manifest, loadStyle, componentSchemas, options)
+  }
+
+  skylineStylesForPage(
+    manifest: Manifest,
+    pagePath: string,
+    loadStyle: StyleLoader,
+    componentSchemas: MiniProgramComponentSchema[],
+    defaultSheets: SkylineStyleSheetPayload[] = [],
+  ) {
+    return this.styles.skylineStylesForPage(
+      manifest,
+      pagePath,
+      loadStyle,
+      componentSchemas,
+      defaultSheets,
+    )
   }
 
   registerPage(page: PageArtifact, data: Record<string, unknown> = {}): glassEasel.GeneralComponentDefinition {
@@ -345,6 +384,42 @@ export class GlassEaselRuntimeAdapter {
     }
     items.sort((a, b) => depth(a) - depth(b))
     return items
+  }
+
+  /**
+   * Resolve the app-root source path of the page or custom component that owns
+   * `node` (e.g. `packageComponent/pages/media/image/image`). Host attribute
+   * transform hooks use it to normalize relative asset URLs on Skyline pages.
+   */
+  sourcePathForNode(node: unknown): string | undefined {
+    let current = node as {
+      parentNode?: unknown
+      ownerShadowRoot?: { getHostNode?: () => unknown } | null
+      getHostNode?: () => unknown
+    } | null | undefined
+    for (let depth = 0; current && depth < 64; depth += 1) {
+      if (typeof current === 'object') {
+        const mapped = this.componentPaths.get(current as object)
+        if (mapped) return mapped
+        const pageId = this.pageIdsByComponent.get(current as object)
+        if (pageId) {
+          const path = this.pageTrees.get(pageId)?.path
+          if (path) return path
+        }
+      }
+      const owner = current.ownerShadowRoot?.getHostNode?.()
+      if (owner && owner !== current) {
+        current = owner as typeof current
+        continue
+      }
+      const host = current.getHostNode?.()
+      if (host && host !== current) {
+        current = host as typeof current
+        continue
+      }
+      current = (current.parentNode ?? null) as typeof current
+    }
+    return undefined
   }
 
   registerPageArtifact(page: PageArtifact): void {
@@ -682,7 +757,9 @@ export class GlassEaselRuntimeAdapter {
     }
     // App-global selectors are anchored to this unprefixed marker so the page
     // root participates without exposing built-in component internals.
-    component.classList?.toggle(TINY_ENGINE_NAMING.scopeMarkerClass, true)
+    if (renderer !== 'skyline') {
+      component.classList?.toggle(TINY_ENGINE_NAMING.scopeMarkerClass, true)
+    }
     this.mountedComponents.set(path, component)
     if (pageId) {
       pageTree!.attachComponent(component)

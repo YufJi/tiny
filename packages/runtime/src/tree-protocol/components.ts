@@ -1,4 +1,5 @@
 import type { NodeOperation } from './node-ops'
+import type { RendererKind } from '@tiny/manifest'
 
 /** One service-owned root: the page itself or its independent custom tabBar. */
 export type ServicePageMount = {
@@ -7,6 +8,8 @@ export type ServicePageMount = {
   rootViewId?: string
   pagePath: string
   scope?: string
+  /** Effective renderer for this page (`webview` or `skyline`). */
+  renderer?: RendererKind
   /** Initial service-owned node operations for this page mount. */
   nodeOps?: NodeOperation[]
 }

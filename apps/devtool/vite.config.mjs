@@ -114,7 +114,7 @@ export default defineConfig(({ command, isPreview }) => {
         '@tiny/api': path.join(workspaceRoot, 'packages/api/src/index.ts'),
         '@tiny/devtool-simulator': path.join(workspaceRoot, 'apps/devtool-simulator/src/index.ts'),
         '@tiny/host-web': path.join(workspaceRoot, 'hosts/web/src/index.ts'),
-        '@tiny/host-web-components': path.join(workspaceRoot, 'hosts/web-components/src/index.ts'),
+        '@tiny/components-web': path.join(workspaceRoot, 'components/web/src/index.ts'),
         '@tiny/manifest': path.join(workspaceRoot, 'packages/manifest/src/index.ts'),
         '@tiny/web-sdk': path.join(workspaceRoot, 'sdks/web/dist/index.js'),
       },

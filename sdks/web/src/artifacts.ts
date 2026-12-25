@@ -199,6 +199,7 @@ export function createTinyArtifactLoader(source: TinyProgramSource): TinyArtifac
     for (const style of resolved.styles) {
       paths.add(style.outputPath)
       if (style.lowPriorityPath) paths.add(style.lowPriorityPath)
+      if (style.rawOutputPath) paths.add(style.rawOutputPath)
     }
     const entries = await Promise.all([...paths].map(async (stylePath) => {
       const url = artifactUrl(stylePath)

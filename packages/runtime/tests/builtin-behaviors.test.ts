@@ -52,7 +52,7 @@ describe('built-in behaviors', () => {
     expect(definition.formFieldButton).toBe(true)
     expect(definition.properties).toEqual({})
     // The formSubmit/formReset re-emit is a render-side behavior
-    // (`hosts/web-components/src/behaviors/builtin.ts`).
+    // (`components/web/src/behaviors/builtin.ts`).
     expect(definition.listeners).toEqual({})
   })
 

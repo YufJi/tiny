@@ -10,6 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { activateFlutterFrameworks } from './flutter-framework-mode.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const iosDir = path.resolve(scriptDir, '..')
@@ -70,12 +71,17 @@ function findDevice() {
   return devices.find((device) => device.name.startsWith('iPhone')) ?? devices[0]
 }
 
+if (packageDir === path.join(iosDir, 'TinyKit')) {
+  activateFlutterFrameworks(iosDir, 'Debug')
+}
+
 for (const relative of [
   'Package.swift',
   'Sources/TinyKit/Resources/Runtime/service-engine.js',
   'Sources/TinyKit/HostCoreGenerated/tiny_host_core_ffi.swift',
   'Sources/tiny_host_core_ffiFFI/include/tiny_host_core_ffiFFI.h',
   'Vendor/TinyHostCoreFFI.xcframework',
+  'Vendor/Flutter.xcframework',
 ]) {
   if (!fs.existsSync(path.join(packageDir, relative))) {
     throw new Error(

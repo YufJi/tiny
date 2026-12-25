@@ -1,0 +1,2 @@
+<view id="web-banner" class="banner">Hybrid WebView Page ({{renderer}})</view>
+<view id="back-btn" class="back" bindtap="onBack">Back to Skyline</view>

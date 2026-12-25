@@ -1,0 +1,15 @@
+[package]
+name = "tiny-skyline-ffi"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Pure C ABI for Tiny Skyline dart:ffi hosts (iOS, Android, Desktop Flutter Embedder)"
+
+[lib]
+name = "tiny_skyline_ffi"
+crate-type = ["staticlib", "cdylib", "lib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tiny-skyline-core = { path = "../skyline-core" }

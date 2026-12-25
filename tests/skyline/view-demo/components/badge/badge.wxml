@@ -1,0 +1,4 @@
+<view id="badge-box" class="card">
+  <view class="badge-text">{{title}}</view>
+  <slot />
+</view>

@@ -1,0 +1,47 @@
+{
+  "name": "@tiny/components-web",
+  "version": "0.1.0",
+  "description": "Web/DOM implementations of the Tiny mini-program built-in components (host package, not runtime core)",
+  "files": ["dist"],
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "templates": "node scripts/build-templates.mjs",
+    "prebuild": "node scripts/build-templates.mjs && node scripts/build-styles.mjs",
+    "build": "vite build && tsc -p tsconfig.build.json",
+    "pretypecheck": "node scripts/build-templates.mjs && node scripts/build-styles.mjs",
+    "typecheck": "tsc --noEmit",
+    "pretest": "node scripts/build-templates.mjs && node scripts/build-styles.mjs",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "styles": "node scripts/build-styles.mjs"
+  },
+  "dependencies": {
+    "@tiny/components-behaviors": "workspace:*",
+    "@tiny/css-units": "workspace:*",
+    "@tiny/manifest": "workspace:*",
+    "@tiny/runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "@tiny/stylesheet-compiler": "workspace:*",
+    "@tiny/template-compiler": "workspace:*",
+    "@types/node": "^22.0.0",
+    "postcss": "^8.4.38",
+    "typescript": "^6.0.3",
+    "vite": "^5.4.21",
+    "vitest": "^1.6.1",
+    "glass-easel": "1.1.0"
+  },
+  "peerDependencies": {
+    "glass-easel": "1.1.0"
+  }
+}

@@ -7,13 +7,14 @@ import WebKit
 /// The Rust HostCore owns the render Bridge; this class only transfers frames
 /// between the HostCore and `render.html`.
 @MainActor
-final class NativeRenderSurface: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+final class NativeRenderSurface: NSObject, TinyRenderSurface, WKScriptMessageHandler, WKNavigationDelegate {
   let pageId: String
   let appId: String
   let runtimeRoot: URL
   let appRoot: URL
   let templatesSource: String?
   let view = UIView()
+  let rendererKind = "webview"
   let sameLayerHost = NativeSameLayerHost()
   private(set) var webView: WKWebView!
 

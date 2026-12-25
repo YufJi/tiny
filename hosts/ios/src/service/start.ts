@@ -8,6 +8,7 @@ import type {
 } from '@tiny/runtime'
 import { connectHostBridge, installHostBridge } from '@tiny/bridge'
 import type { Transport, TransportFrame } from '@tiny/bridge'
+import { createSkylineBuiltinComponentProvider } from '@tiny/components-skyline'
 import { installHostShims } from './shims'
 import { answerSyncFrame } from './sync-frame'
 import { createRemoteCanvasAdapter } from './canvas'
@@ -428,7 +429,7 @@ export function startTinyService(app: TinyIOSApp): void {
     canvas,
     // The API layer passes an app-root path; only map it to a loadable URL.
     resolveAssetUrl: (assetPath) => (
-      app.assetsBase + assetPath.split('/').map(encodeURIComponent).join('/')
+      app.assetsBase + assetPath.replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/')
     ),
     events,
     launchOptions,
@@ -443,6 +444,45 @@ export function startTinyService(app: TinyIOSApp): void {
     setNextPageEventChannel: (channel) => (
       runtime?.setNextPageEventChannel(channel) ?? (() => {})
     ),
+    nativeWorklet: typeof host.__tinyWorkletCreateShared === 'function'
+      ? {
+          createShared(initialValue) {
+            return Number(host.__tinyWorkletCreateShared?.(JSON.stringify(initialValue ?? 0)) ?? 0)
+          },
+          getShared(sharedId) {
+            const raw = host.__tinyWorkletGetShared?.(sharedId)
+            if (!raw) return 0
+            try {
+              return JSON.parse(raw)
+            } catch {
+              return 0
+            }
+          },
+          setShared(sharedId, value) {
+            host.__tinyWorkletSetShared?.(sharedId, JSON.stringify(value ?? null))
+          },
+          startAnimation(sharedId, spec) {
+            host.__tinyWorkletStartAnim?.(sharedId, JSON.stringify(spec))
+          },
+          cancelAnimation(sharedId) {
+            host.__tinyWorkletCancelAnim?.(sharedId)
+          },
+          registerStyleMapper(params) {
+            const pageNum = Number(String(params.pageId).replace(/\D+/g, '')) || 1
+            return Number(host.__tinyWorkletRegisterMapper?.(
+              pageNum,
+              params.nodeId,
+              params.deps,
+              params.workletHash,
+              params.asString,
+              params.closureJson,
+            ) ?? 0)
+          },
+          unregisterStyleMapper(mapperId) {
+            host.__tinyWorkletUnregisterMapper?.(mapperId)
+          },
+        }
+      : undefined,
   }
   const apiHost = createApiHost(apiContext, createIOSApiExtensions(iosHost, readSystemInfo))
   host.__tinyServiceStarted?.(initialPath)
@@ -454,6 +494,25 @@ export function startTinyService(app: TinyIOSApp): void {
       manifest: app.manifest,
       initialPath,
       launchOptions,
+      builtinComponents: createSkylineBuiltinComponentProvider(),
+      skylineBackend: typeof host.__tinySkylineApplyOps === 'function'
+        ? {
+            ensurePage() {},
+            destroyPage() {},
+            clearStyleSheets(pageId) {
+              host.__tinySkylineClearStyles?.(pageId)
+            },
+            appendSourceStylesheet(pageId, stylePath, content, scopeId = 0) {
+              host.__tinySkylineAppendStyle?.(pageId, stylePath, content, scopeId)
+            },
+            applyOperations(pageId, ops) {
+              host.__tinySkylineApplyOps?.(pageId, JSON.stringify(ops))
+            },
+            flush(pageId) {
+              host.__tinySkylineFlush?.(pageId)
+            },
+          }
+        : undefined,
       maxPageStack: 10,
       loadTemplates,
       loadStyle: (stylePath) => app.styles[stylePath] ?? '',

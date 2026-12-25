@@ -1,0 +1,306 @@
+# ADR-0036: Skyline persistent RenderObject tree, binary RenderOp, and C FFI contract
+
+## Status
+
+Implemented (Phases 0–4 & P0/P1 complete on `feature/skyline`, commits `b2e01c2e`,
+`d96ee70e`, `f07014c4`, `f10e2c2e`) — superseded DisplayList JSON, `MethodChannel`,
+CoreText text measurement, and transparent UIKit touch overlay paths have been deleted
+without fallbacks. P2 items (desktop GPU/Metal offscreen backend, Android host,
+cross-platform screenshot parity CI) remain open for follow-up.
+
+## Context
+
+Tiny's initial Skyline client pipeline on iOS runs:
+
+```text
+JS ComposedLogicBackendElement -> JSON NodeOperation -> HostCore Bridge ->
+Swift SkylineRenderSurface -> Rust SkylinePage::flutter_sliver_scene_json() ->
+MethodChannel("tiny.skyline.live") -> Dart CustomPaint + top-level SliverList
+```
+
+While this proved end-to-end Flutter rendering on iOS, it has six structural limits
+compared with WeChat 3.17.5's Skyline engine (verified against WeChat DevTools
+`skyline/1.4.23` and base library `3.17.5`):
+
+1. **Per-frame whole-page DisplayList JSON**: every mutation re-serializes the whole
+   page into JSON over `MethodChannel`, preventing Flutter `Layer` caching, incremental
+   repaints, and lazy `list-builder` / `grid-builder` virtualization.
+2. **Split text measurement and painting**: Rust measures text through CoreText while
+   Flutter paints with Skia/Impeller `TextPainter`, causing single-line wrap drift and
+   platform-specific layout divergence.
+3. **One `FlutterEngine` per Skyline page**: memory grows linearly with stack depth
+   and cross-page `<share-element>` (`Hero`) / gesture-driven `CustomRoute` transitions
+   cannot operate across separate Flutter engines.
+4. **Transparent UIKit touch overlay**: splitting hit-testing between UIKit and Flutter
+   `CustomScrollView` cannot scale to nested scroll, horizontal `swiper`,
+   `draggable-sheet`, and simultaneous/wait-for gesture arbitration.
+5. **Service-thread `setTimeout` Worklet simulation**: `wx.worklet` animations stall
+   whenever the JS logic thread is busy instead of executing on the UI thread at VSync.
+6. **No desktop Skyline surface**: browser hosts intentionally omit Skyline, leaving
+   desktop DevTools without a faithful Skyline renderer.
+
+WeChat solves these with a five-layer architecture: single-thread `glass-easel`
+Composed backend -> native JS binding -> C++/Rust ShadowTree + `float-pigment` ->
+bidirectional C FFI table -> persistent Dart `RenderObject` tree (`package:skyline`) ->
+customized Flutter Engine (and a headless Flutter Embedder + shared memory -> WebGL
+canvas inside Electron DevTools).
+
+Tiny adopts the same five-layer topology **without forking upstream Flutter Engine**.
+Using Rust (`native/skyline-core`), a thin pure C ABI crate (`native/skyline-ffi`),
+standard `dart:ffi`, persistent Flutter `RenderObject`s (`sdks/flutter/skyline_flutter`),
+and Flutter's public `flutter_embedder.h` C API on desktop captures the architectural
+gains while staying upgradeable on stock Flutter releases.
+
+## Decision
+
+### 1. Crate and module boundaries
+
+| Layer | Path | Responsibility |
+| --- | --- | --- |
+| Core engine | `native/skyline-core` | Platform-neutral ShadowTree (`u32` `NodeId`), `float-pigment-css` style engine (`.fpcssb` bincode + source), `float-pigment-forest` layout, CSS `::before`/`::after`, `@keyframes` & implicit `transition`, `backdrop-filter`, UI-thread Worklet reactive/physics core (`ShareableValue`, `MapperRegistry`, sync UI events), binary `RenderOp` v1 codec |
+| Pure C ABI | `native/skyline-ffi` | `extern "C"` ABI shared by Dart `dart:ffi` on iOS (`DynamicLibrary.process()`), Android, and Desktop (`DynamicLibrary.open(...)`). Owns window/page registry, thread-safe route command queue, `SkylineDartFfiTable` dispatch, and `tiny_skyline_worklet_*` ABI. Linked into `TinyHostCoreFFI.xcframework` with umbrella header export |
+| Flutter renderer | `sdks/flutter/skyline_flutter` | Persistent `RenderSkylineBox` tree, `RenderOpDecoder`, `dart:ffi` bindings, `ui.ParagraphBuilder` unified text measurement/painting, general SVG data-URI painter, Sliver family (`list-builder` virtualizer, `swiper`, `draggable-sheet`, `Bouncing`/`Clamping` inertial scroll, page-level scroll, refresher, nested scroll handoff), `GestureArena` arbitrator, single-engine `SkylinePageStack` (`CustomRoute`/`DismissiblePage`/`Hero`), `BackdropFilterLayer`, `TextureLayer`, `<snapshot>` PNG export, `SkylineInput`, `DomHighLighter` |
+| Desktop embedder & CLI addon | `native/desktop-skyline-embedder` (`@tiny/desktop-skyline-embedder`) + `apps/devtool-desktop` (`@tiny/devtool-desktop`) | Workspace package exporting zero-dependency Node-API v8 `.node` bindings (`pkg/tiny_desktop_skyline_embedder.node`) for `@tiny/cli` `.fpcssb` compilation and Electron `utilityProcess` (`flutter_embedder.h` headless offscreen -> double-buffered `"TSFM"` shared memory -> WebGL `<canvas>`, 1×1 IME shim, `node:vm` Worklet evaluator, hybrid `WebContentsView` + Skyline `DesktopHybridRuntimePort`) |
+
+`packages/runtime` remains host-independent. In Phase 3 it exposes an optional
+`SkylineNativeBackend` contract so native hosts bind `glass-easel` Composed mutations
+directly to `skyline-core` without serializing JSON `nodeOps` through `HostCore`.
+`HostCore` continues to own app lifecycle, mixed WebView/Skyline route arbitration,
+tabBar state, `wx.*` platform calls, and diagnostics.
+
+### 2. Compact integer identity (`NodeId`)
+
+Every Skyline render node uses a compact `u32` `NodeId` (`0` is reserved as invalid /
+null handle). JS bindings hold opaque integer handles; Rust stores nodes in indexed
+tables; Dart stores `RenderObject`s in an indexed list (`List<SkylineNode?>`) for
+O(1) lookup with zero per-op string hashing.
+
+### 3. Binary `RenderOp` v1 wire format
+
+All incremental tree, style, layout-metadata, route, and inspector updates from Rust
+to Dart are packed into a single little-endian byte buffer per VSync commit, prefixed
+by an 8-byte header:
+
+```text
+Header (8 bytes):
+  magic:   [u8; 4] = b"TSRO"  (Tiny Skyline RenderOp)
+  version: u16     = 1
+  flags:   u16     = 0
+  op_count: u32    (immediately follows header -> total prefix 12 bytes)
+
+Strings:
+  byte_len: u32, followed by UTF-8 bytes (no NUL terminator)
+Color:
+  [r: u8, g: u8, b: u8, a: u8]
+```
+
+Frozen v1 opcodes (`u8`):
+
+| Range | Opcode | Name | Payload |
+| --- | --- | --- | --- |
+| Lifecycle | `0x01` | `CreateNode` | `node_id: u32`, `kind: u8` (`RenderNodeKind`) |
+| | `0x02` | `DisposeNode` | `node_id: u32` |
+| | `0x03` | `SetRoot` | `node_id: u32` |
+| Tree | `0x10` | `AppendChild` | `parent: u32`, `child: u32` |
+| | `0x11` | `InsertBefore` | `parent: u32`, `child: u32`, `before: u32` (`0` = append) |
+| | `0x12` | `RemoveChild` | `parent: u32`, `child: u32` |
+| | `0x13` | `MoveChild` | `parent: u32`, `child: u32`, `before: u32` |
+| Visual / Fast-path | `0x20` | `MarkLayoutDirty` | `node_id: u32` |
+| | `0x21` | `SetVisibility` | `node_id: u32`, `visible: u8`, `pointer_events: u8` |
+| | `0x22` | `SetOpacity` | `node_id: u32`, `opacity: f32` |
+| | `0x23` | `SetTransform` | `node_id: u32`, `matrix: [f32; 6]` (2D affine `[a,b,c,d,e,f]`) |
+| | `0x24` | `SetBackgroundColor` | `node_id: u32`, `rgba: [u8; 4]` |
+| | `0x25` | `SetBorderRadius` | `node_id: u32`, `radii: [f32; 4]` (`[tl, tr, br, bl]`) |
+| | `0x26` | `SetBorders` | `node_id: u32`, 4 edges × (`width: f32`, `style: u8`, `rgba: [u8; 4]`) |
+| | `0x27` | `SetClip` | `node_id: u32`, `clip_overflow: u8` |
+| | `0x28` | `SetZIndex` | `node_id: u32`, `z_index: i32`, `has_z_index: u8` |
+| | `0x29` | `SetLinearGradient` | `node_id: u32`, `angle_deg: f32`, `stop_count: u16`, stops × (`rgba: [u8; 4]`, `has_pos: u8`, `pos: f32`) |
+| | `0x2A` | `SetBoxShadows` | `node_id: u32`, `count: u16`, shadows × (`inset: u8`, `ox: f32`, `oy: f32`, `blur: f32`, `spread: f32`, `rgba: [u8; 4]`) |
+| | `0x2B` | `SetBackgroundImage` | `node_id: u32`, `url: str` (`data:image/svg+xml,...` or image path/URL) |
+| | `0x2C` | `SetBackdropFilter` | `node_id: u32`, `blur_sigma: f32` |
+| Content | `0x30` | `SetTextContent` | `node_id: u32`, `text: str`, `font_size: f32`, `line_height: f32`, `font_weight: u16`, `font_style: u8`, `text_align: u8`, `flags: u8` (bit0=ellipsis, bit1=nowrap), `max_lines: u32` (`0`=unbounded), `rgba: [u8; 4]`, `font_family: str` |
+| | `0x31` | `SetImageProps` | `node_id: u32`, `src: str`, `mode: u8` |
+| | `0x32` | `SetInputProps` | `node_id: u32`, `value: str`, `placeholder: str`, `flags: u8` (bit0=multiline, bit1=password, bit2=disabled, bit3=focused), `max_length: i32`, `font_size: f32`, `rgba: [u8; 4]` |
+| | `0x33` | `SetRichTextContent` | `node_id: u32`, `run_count: u16`, runs × (`text: str`, `rgba: [u8; 4]`, `font_size: f32`, `font_weight: u16`, `font_style: u8`, `font_family: str`), `line_height: f32`, `text_align: u8`, `flags: u8`, `max_lines: u32` |
+| Scroll / Sliver | `0x40` | `SetScrollProps` | `node_id: u32`, `flags: u8` (bit0=scrollX, bit1=scrollY, bit2=bounces, bit3=showScrollbar, bit4=refresherEnabled), `scroll_left: f32`, `scroll_top: f32`, `cache_extent: f32` |
+| | `0x41` | `SetListBuilderProps` | `node_id: u32`, `child_count: u32`, `default_item_extent: f32` |
+| | `0x42` | `SetGridProps` | `node_id: u32`, `grid_type: u8` (0=aligned, 1=masonry), `cross_axis_count: u32`, `main_axis_gap: f32`, `cross_axis_gap: f32` |
+| | `0x43` | `SetStickyHeaderProps` | `node_id: u32`, `offset_top: f32`, `allow_overlapping: u8` |
+| | `0x44` | `SetSwiperProps` | `node_id: u32`, `current: u32`, `flags: u8` (bit0=vertical, bit1=circular, bit2=autoplay, bit3=indicatorDots), `interval_ms: u32` |
+| | `0x45` | `SetDraggableSheetProps` | `node_id: u32`, `initial_child_size: f32`, `min_child_size: f32`, `max_child_size: f32`, `snap: u8` |
+| | `0x46` | `SetHeroProps` | `node_id: u32`, `tag: str` |
+| Inspector / Special | `0x50` | `SetInspectorHighlight` | `node_id: u32`, `visible: u8` |
+| | `0x51` | `TakeSnapshot` | `node_id: u32`, `request_id: u64` |
+| | `0x52` | `SetTextureId` | `node_id: u32`, `texture_id: i64` |
+
+`SetOpacity` and `SetTransform` are intentionally separate fast-path opcodes so CSS
+animations and UI-thread Worklet mappers update Flutter `OpacityLayer` /
+`TransformLayer` without marking layout dirty.
+
+### 4. Bidirectional C ABI (`native/skyline-ffi`)
+
+`SkylineDartFfiTable` is registered once per `SkylineWindow` from Dart's UI isolate
+via `tiny_skyline_register_dart_table`:
+
+```c
+#define TINY_SKYLINE_FFI_ABI_VERSION 1u
+
+typedef struct SkylineDartFfiTable {
+  uint32_t abi_version;
+  void (*apply_render_ops)(uint32_t window_id, uint32_t page_id,
+                           const uint8_t* ptr, size_t len);
+  void (*measure_text)(uint32_t window_id, uint32_t page_id, uint32_t node_id,
+                       float max_width, float max_height,
+                       float* out_width, float* out_height, float* out_baseline);
+  void (*push_page_route)(uint32_t window_id, uint32_t page_id,
+                          const uint8_t* config_ptr, size_t config_len);
+  void (*pop_page_route)(uint32_t window_id, uint32_t delta, uint8_t animated);
+  void (*set_inspector_highlight)(uint32_t window_id, uint32_t page_id,
+                                  uint32_t node_id, uint8_t visible);
+  void (*take_snapshot)(uint32_t window_id, uint32_t page_id,
+                        uint32_t node_id, uint64_t request_id);
+  void (*schedule_frame)(uint32_t window_id);
+} SkylineDartFfiTable;
+```
+
+Key threading invariant: `tiny_skyline_begin_frame` and `tiny_skyline_calculate_layout`
+are invoked strictly on the **Flutter UI thread** (the Dart isolate mutator thread).
+Therefore `apply_render_ops` and `measure_text` execute synchronously on the same
+thread with zero cross-thread locks, allowing `RenderSkylineBox.performLayout` to call
+Rust `float-pigment-forest` and receive exact `ui.Paragraph` measurements inline.
+
+Cross-thread safety rules (verified on iOS Simulator):
+
+- `schedule_frame` **must** be registered with Dart `NativeCallable.listener` (never
+  `isolateLocal`), because host/UIKit/JSCore threads call `schedule_frame_if_registered`
+  after applying ops, resizing, or enqueuing route commands. It is the **only** Dart
+  callback ever invoked from non-Flutter threads.
+- `tiny_skyline_window_push_page_route` and `tiny_skyline_window_pop_page_route` never
+  call `isolateLocal` Dart trampolines directly; they enqueue `PendingRouteCommand`s on
+  `SkylineFfiWindow` and wake Dart via `schedule_frame`, draining inside
+  `tiny_skyline_begin_frame` on the Flutter UI thread.
+- `tiny_skyline_begin_frame` never advances `RenderCommitTracker` diffs while
+  `dart_table` is unregistered, guaranteeing initial full-tree `CreateNode`/`SetRoot`
+  ops are never lost during async Flutter engine startup.
+- `tiny_skyline_unregister_dart_table` clears the window's table before Dart closes its
+  `NativeCallable` handles on teardown.
+- `tiny_skyline_page_set_scroll_top` syncs page-root scroll offset from Flutter back to
+  Rust so `hit_test` and `measure` stay aligned after vertical page scrolling.
+
+### 5. Pre-compiled binary stylesheets (`.fpcssb`)
+
+`native/skyline-core` exposes `compile_stylesheet_bincode(path, source)` using
+`float-pigment-css`'s native `consistent-bincode` serializer and
+`StyleEngine::append_style_sheet_bincode(...)` using `StyleSheetResource::add_bincode`.
+`@tiny/cli` consumes `@tiny/desktop-skyline-embedder` (via workspace package dependency,
+never hardcoded cross-package paths) to emit `.fpcssb` files and record
+`StyleArtifact.bincodeOutputPath` in `@tiny/manifest`; iOS `SkylineRenderSurface`
+loads `.fpcssb` ahead of source WXSS when present.
+
+### 6. Implementation status & remaining P2 work
+
+#### Completed (Phases 0–4 & P0/P1)
+
+- **Phase 0 — Wire & FFI contracts**: `"TSRO"` v1 binary `RenderOp` encoder/decoder
+  (Rust + Dart golden byte-parity), `.fpcssb` bincode serialization, `native/skyline-ffi`
+  pure C ABI, and zero-dependency `dart:ffi` bindings.
+- **Phase 1 — Persistent `RenderObject` tree & legacy deletion**:
+  - `RenderSkylineBox` + `RenderSkylineRootBox` + `SkylineNodeRegistry`, unified
+    `ui.ParagraphBuilder` measurement/paint, `SkylineImageCache` (`tinyapp://`, local
+    `appRoot`/`appId`, HTTP/S, base64, general SVG data-URI vector parser), CSS
+    `::before`/`::after`, `@keyframes` (`steps(N)`, `cubic-bezier`, `infinite`,
+    `forwards`), implicit `transition`, `backdrop-filter: blur(...)`, `SkylineInput`,
+    and `DomHighLighter`.
+  - Restored WeChat 3.17.5 pure `<slot/>` `<button>` template in `@tiny/components-skyline`
+    using `button.wx-button-loading::before` SVG spinner + `@keyframes`.
+  - **Deleted** `native/skyline-core/src/display_list.rs`, `flutter_sliver_scene_json()`,
+    `sdks/flutter/skyline_flutter/lib/skyline_display_list_painter.dart`,
+    `MethodChannel('tiny.skyline.live')`, UniFFI `RustSkylinePage` / `SkylineTextMeasurer`,
+    `SkylineCoreTextMeasurer`, and transparent UIKit touch/`UITextField` overlays.
+- **Phase 2 — Slivers, physics, gestures, single-engine multi-page routing & same-layer**:
+  - `list-builder` / `grid-builder` lazy virtualizer, masonry `grid-view`, `sticky-header`,
+    `swiper`, `draggable-sheet`, `BouncingScrollSimulation`/`ClampingScrollSimulation`
+    inertial scrolling (both `<scroll-view>` and page-root scrolling), pull-to-refresh
+    `refresher`, nested scroll handoff, `<snapshot>` PNG export, `TextureLayer`
+    (`SetTextureIdOp`), and `SkylineGestureArbitrator`.
+  - Single-engine `SkylinePageStack` (`CustomRoute`, `DismissiblePage` swipe-back, `Hero`)
+    + iOS `SkylineEnginePool` (`FlutterEngineGroup` + shared `SkylineWindowSession` +
+    `SkylineSessionHostView` viewport resize + `SkylineTextureHost` `FlutterTexture` &
+    `SkylineMapPlatformViewFactory` `MKMapView`).
+  - Dual-slice (`ios-arm64` + `ios-arm64-simulator`) `TinyHostCoreFFI.xcframework` and
+    `Flutter` `.binaryTarget` in `ios/TinyKit/Package.swift` (single source of truth for
+    both `TinyKitTests` and `TinyHost.app`).
+- **Phase 3 — Zero-JSON `SkylineNativeBackend` & UI-thread Worklet engine**:
+  - Host-independent `SkylineNativeBackend` wired into `@tiny/runtime`
+    `bootServiceThread` / `ServiceRenderBridge` (bypassing JSON `nodeOps` patches on
+    Skyline pages) and iOS JSCore (`ServiceEngine.swift` with pre-mount op queueing).
+  - `native/skyline-core/src/worklet.rs` (`ShareableValue`, native VSync
+    `Timing`/`Spring`/`Decay`/`Delay`/`Repeat`/`Sequence`, `MapperRegistry`, sync UI
+    `worklet:onscrollupdate`/`worklet:ongesture` dispatch), `NativeWorkletHost` in
+    `@tiny/api`, iOS UI-thread `SkylineWorkletJSCoreEngine`, and desktop `node:vm`
+    Worklet evaluator.
+  - Compile-time `.fpcssb` emission integrated into `@tiny/cli` and `@tiny/manifest`.
+- **Phase 4 — Desktop Electron DevTools & Headless Flutter Embedder**:
+  - `@tiny/desktop-skyline-embedder` (`native/desktop-skyline-embedder`): official
+    `flutter_embedder.h` dynamic loader (`kSoftware` offscreen -> 24-byte `"TSFM"`
+    double-buffered ping-pong shared memory) + zero-dependency Node-API v8 `.node` addon.
+  - `@tiny/devtool-desktop` (`apps/devtool-desktop`): Main process + `@tiny/cli`
+    compiler/watcher + `DesktopWebViewManager` (`WebContentsView`) + Preload
+    V8-sandbox-safe `copyLatestFrame` + `DesktopSkylineWorkerHost` (`utilityProcess`) +
+    `SkylineWebGLSurface` (`texImage2D`, pointer/wheel, 1×1 IME shim) + unified hybrid
+    `DesktopHybridRuntimePort`.
+
+#### Remaining P2 work
+
+- Desktop hardware-accelerated offscreen rendering (`kMetal` / `IOSurface` on macOS,
+  `kOpenGL` / ANGLE on Windows/Linux) and `electron-builder` packaging bundling
+  upstream `libflutter_engine` + `skyline_flutter` assets.
+- Real Electron window smoke launch once `electron` and platform `libflutter_engine`
+  binaries are provisioned in CI/local env.
+- Android Kotlin `FlutterEngineGroup` host reusing `native/skyline-ffi` +
+  `sdks/flutter/skyline_flutter`.
+- Automated three-way screenshot parity CI (Desktop DevTools vs iOS Simulator vs WeChat
+  3.17.5 oracle) and x64/arm64 matching Rust dylib run in `ffi_contract_test.dart`.
+
+## Alternatives considered
+
+### Fork Flutter Engine (WeChat's exact path)
+
+Forking Flutter Engine to add `skyline_ext` C++ canvas/paragraph/image hooks gives the
+last few percent of memory and latency optimization, but creates a permanent engine
+build, patch-rebase, and multi-platform binary distribution burden disproportionate to
+Tiny's team size. Standard `dart:ffi` + persistent `RenderObject`s + upstream
+`flutter_embedder.h` captures the same architectural properties without a fork.
+
+### Keep whole-page DisplayList JSON + `CustomPaint`
+
+Simpler initially, but structurally unable to support lazy Sliver builders, unified
+Skia/Impeller text measurement during CSS layout, layer-backed 120fps Worklet
+animations, or multi-page shared-element transitions. Rejected.
+
+### Use Flutter Web for desktop DevTools Skyline
+
+Faster to prototype, but introduces a divergent web runtime (WASM/CanvasKit, no native
+`dart:ffi` to Rust `skyline-core`, different font/IME/lifecycle semantics). Using
+upstream `flutter_embedder.h` in an Electron `utilityProcess` executes the exact same
+Rust + Dart AOT stack as mobile hosts.
+
+## Consequences
+
+- `native/Cargo.toml` hosts `skyline-ffi` (pure C ABI) and `desktop-skyline-embedder`
+  (also registered as pnpm workspace package `@tiny/desktop-skyline-embedder`);
+  `apps/devtool-desktop` is registered as `@tiny/devtool-desktop`.
+- Cross-package relative path hardcoding is banned (`AGENTS.md`); consumers resolve
+  native bindings strictly through workspace package exports (`@tiny/desktop-skyline-embedder`)
+  or explicit environment variables.
+- Verified end-to-end across all stacks as of commit `f10e2c2e`:
+  - Rust workspace (6 crates): `cargo test --workspace` — **64 passed, 0 failed**.
+  - Flutter (`sdks/flutter/skyline_flutter`): `flutter test` — **11 passed, 0 failed**;
+    `flutter analyze` — **No issues found**.
+  - Full JS/TS monorepo & browser gate (`pnpm accept:glass-easel`): 16 package builds,
+    purity/layer/fixture checks, **169 Vitest files / 875 tests passed**, all 6 Chromium
+    stages green.
+  - iOS 27.0 Simulator (`TinySkyline13mini` & `iPhone 18 Pro`): `TinyKitTests` **8/8
+    passed** (including live tap → `setData` → accordion expand → same-engine multi-page
+    navigation → `back()`), plus `TinyHost.app` smoke & visual screenshot verification on
+    `skyline-demo` and `skyline-wechat-demo` with all local `tinyapp://` images rendered.

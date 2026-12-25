@@ -31,6 +31,7 @@ export type FrameworkHost = {
   context: LogicFrameworkContext | undefined
   pageIdOf(component: unknown): string | undefined
   pageTree(pageId: string): FrameworkPageTree | undefined
+  rendererOf?(component: unknown): 'webview' | 'skyline'
 }
 
 /**
@@ -77,6 +78,7 @@ export class GlassFrameworkProperties {
       // component's `getOpenerEventChannel()` returns `undefined`.
       framework.pageRoot ? this.pageEventChannelFor(component) : undefined
     ))
+    define('renderer', () => this.host.rendererOf?.(component) ?? 'webview')
     if (!framework.pageRoot) return
     define('route', () => framework.path)
     define('__route__', () => framework.path)

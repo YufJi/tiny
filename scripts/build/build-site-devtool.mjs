@@ -131,14 +131,14 @@ function findRequiredApp(apps, id) {
 
 // The fixtures are compiled with the built CLI, and the devtool resolves the
 // runtime/host packages from their source trees, which contain generated
-// artifacts (`hosts/web-components/src/generated`). Build everything on a
+// artifacts (`components/web/src/generated`). Build everything on a
 // fresh checkout so `pnpm site:build` is self-contained.
 const requiredBuilds = [
   'tools/cli/dist/index.js',
   'packages/runtime/dist/index.js',
   'packages/api/dist/index.js',
   'hosts/web/dist/index.js',
-  'hosts/web-components/dist/index.js',
+  'components/web/dist/index.js',
 ]
 if (requiredBuilds.some((relativePath) => !fs.existsSync(path.join(rootDir, relativePath)))) {
   console.log('[site:devtool] workspace packages are not built; running pnpm build:glass-easel')

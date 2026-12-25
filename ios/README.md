@@ -3,9 +3,25 @@
 一个可运行的 iOS 小程序宿主：**SwiftUI 原生壳 + 一个 WKWebView 渲染层 + JavaScriptCore 逻辑层**。
 可复用部分抽取为 `ios/TinyKit` Swift Package，`ios/TinyHost` 是消费它的示例 App。
 TinyKit 复用 `@tiny/runtime`、`@tiny/bridge`、`@tiny/host-web` 的 render entry；
-`@tiny/host-web-components` 只提供内置组件定义和样式，不复制小程序运行时语义。
+`@tiny/components-web` 只提供内置组件定义和样式，不复制小程序运行时语义。
 
 当前验证环境：Xcode 27 / iOS 27 Simulator（iPhone 18 Pro）。最低部署版本 iOS 16。
+
+## Skyline 渲染（跨端 Flutter 层 + iOS 宿主）
+
+Dart/Flutter 渲染层在共享的 [`sdks/flutter/skyline_flutter`](../sdks/flutter/skyline_flutter/README.md)，iOS 只是第一个宿主（`SkylineRenderSurface` 用 FlutterEngine 启动 `skylineLiveMain` 并实现 `tiny.skyline.live` 协议）。Android 接同一模块 + 同一协议。
+
+iOS Skyline 页面（`skyline-demo`、`skyline-wechat-demo` 等走 `renderer: "skyline"` 的小程序页面）在
+`SkylineRenderSurface` 内嵌一个 `FlutterEngine` + `FlutterViewController`（Dart entrypoint
+`skylineLiveMain`，MethodChannel `tiny.skyline.live`），每帧把 Rust skyline-core 的 DisplayList JSON
+推给 Flutter CustomPainter（Impeller）绘制。UIKit 的 `SkylineCanvasView` 只是一层透明触摸/手势覆盖层
+（不绘制）；CoreGraphics 自绘路径已删除。启动时 HostDebug 会打印
+`skyline flutter renderer installed page=…` / `skyline flutter ready page=…`。
+
+- `sdks/flutter/skyline_flutter/lib/skyline_display_list_painter.dart`：Dart 版 DisplayList 绘制器（drawRect/border/radius/gradient/boxShadow/clip/transform/opacity/drawText/drawRichText/drawImage/drawInput/drawNativeSlot）；
+- **scroll-view → Flutter Sliver（层级化）**：Rust `SkylinePage::flutter_sliver_scene_json()` 输出 `{ displayList(去掉所有 scroll-view 子树), scrollViews: [ScrollViewScene] }`；`ScrollViewScene = {id,rect,scrollLeft,scrollTop,scrollX,scrollY,contentWidth,contentHeight,children:[{id,x,y,width,height,commands,scrollViews:[ScrollViewScene]}]}`（子项 `commands` 不含嵌套 scroll-view，嵌套 scroll-view 挂在子项 `scrollViews` 里，由 Dart 在子项 Stack 内按相对坐标递归渲染）。Dart 用 `CustomScrollView(scrollDirection: vertical|horizontal)` + `SliverList` 绘制子项，子项 painter 固定 `scale: 1.0`（item 盒不是页宽，不能按宽度缩放），extent 含 CSS gap + leading padding。滚动偏移经 `scrollTo` (`left` 或 `top`) 回写 `scrollNodeTo` 触发 bindscroll；子项 `Listener` 把 pointerDown/Move/Up/Cancel 经 `pointer*` 通道转发给原生 `handleTouchBegan/Moved(fromFlutter:true)/Ended/Cancelled`（fromFlutter 时不重复滚动），Skyline 的手势仲裁（swiper 横滑、slider 拖动、tap 等）照常工作，滚动仍由 Flutter Scrollable 负责（UIKit `hitTest` 对（含嵌套的）scroll-view 矩形返回 nil，把触摸交给 Flutter；`tapAt` 通道保留给验证钩子）。验证钩子：`-TINY_SKYLINE_FLUTTER_SCROLL_TEST`（滚到 30，页面 sv=30）、`-TINY_SKYLINE_FLUTTER_SCROLL_X_TEST`（嵌套横向 scroll-view 滚 scrollLeft 80）、`-TINY_SKYLINE_FLUTTER_TAP_TEST`（点 sv-item-4，hit4=1）、`-TINY_SKYLINE_FLUTTER_GESTURE_TEST`（Dart 经 GestureBinding 合成 pointer drag，走真实 Scrollable 手势路径）。
+- 构建依赖 Flutter SDK 3.50.x（`flutter` 在 PATH 或设置 `FLUTTER_BIN`）。`pnpm ios:assets` 会通过 `ios/scripts/build-flutter-framework.mjs` 同时构建 Debug 与 Release 两套 xcframework 到 gitignored 的 `ios/Vendor/Flutter/{Debug,Release}`：模拟器用 Debug（JIT，含 kernel_blob.bin），真机用 Release AOT（debug FlutterEngine 在真机上从主屏/devicectl 启动会直接 signal 6）。`ios/scripts/sim.mjs` / `device.mjs` 在 xcodebuild 前把 `ios/Vendor/Flutter/Active` 符号链接切到对应 variant，Xcode 工程链接 `Vendor/Flutter/Active/{Flutter,App}.xcframework`。
+- 现状：DisplayList 光栅化已走 Flutter Canvas/Impeller；`<scroll-view>` 已映射到 Flutter Sliver（`<list-view>` 尚未），下一步：统一文本测量（SkParagraph）与补齐 `<list-view>`/hover 等。
 
 ## 目录
 

@@ -36,6 +36,80 @@ const APP_DEFS = discoverTestApps().map((app) => {
     title: app.title || label,
   }
 })
+const skylineDemoDir = path.join(rootDir, 'tests/skyline/view-demo')
+if (fs.existsSync(path.join(skylineDemoDir, 'app.json'))) {
+  APP_DEFS.unshift({
+    id: 'skyline-demo',
+    source: skylineDemoDir,
+    label: 'Skyline Demo',
+    title: 'Skyline Demo',
+  })
+}
+
+// Skyline WeChat component-alignment demo: compile a Skyline copy of the
+// official wechat-demo (the 10 pages used by the oracle parity checks) without
+// touching the WebView fixture in `tests/apps/wechat-demo`.
+const SKYLINE_WECHAT_PAGES = [
+  'page/component/index',
+  'packageComponent/pages/view/view/view',
+  'packageComponent/pages/view/scroll-view/scroll-view',
+  'packageComponent/pages/view/swiper/swiper',
+  'packageComponent/pages/content/icon/icon',
+  'packageComponent/pages/content/progress/progress',
+  'packageComponent/pages/form/button/button',
+  'packageComponent/pages/form/form/form',
+  'packageComponent/pages/form/input/input',
+  'packageComponent/pages/media/image/image',
+]
+const skylineWechatSource = path.join(rootDir, 'tests/apps/wechat-demo')
+const skylineWechatSourceDir = path.join(buildDir, 'skyline-wechat-demo-src')
+if (fs.existsSync(path.join(skylineWechatSource, 'app.json'))) {
+  APP_DEFS.splice(1, 0, {
+    id: 'skyline-wechat-demo',
+    source: skylineWechatSourceDir,
+    label: 'Skyline WeChat Demo',
+    title: '微信官方组件 · Skyline 对齐',
+  })
+}
+
+async function prepareSkylineWechatDemo() {
+  await fsp.rm(skylineWechatSourceDir, { recursive: true, force: true })
+  await fsp.cp(skylineWechatSource, skylineWechatSourceDir, { recursive: true })
+  const appJsonPath = path.join(skylineWechatSourceDir, 'app.json')
+  const appJson = JSON.parse(await fsp.readFile(appJsonPath, 'utf8'))
+  appJson.pages = SKYLINE_WECHAT_PAGES
+  delete appJson.subpackages
+  delete appJson.tabBar
+  delete appJson.appBar
+  delete appJson.frameset
+  delete appJson.workers
+  delete appJson.preloadRule
+  delete appJson.themeLocation
+  delete appJson.glassEaselWebview
+  appJson.renderer = 'skyline'
+  appJson.componentFramework = 'glass-easel'
+  appJson.lazyCodeLoading = 'requiredComponents'
+  appJson.window = { ...(appJson.window ?? {}), navigationStyle: 'custom' }
+  appJson.rendererOptions = {
+    ...(appJson.rendererOptions ?? {}),
+    skyline: {
+      defaultDisplayBlock: true,
+      defaultContentBox: false,
+      tagNameStyleIsolation: 'isolated',
+      disableABTest: true,
+    },
+  }
+  await fsp.writeFile(appJsonPath, JSON.stringify(appJson, null, 2))
+  for (const page of SKYLINE_WECHAT_PAGES) {
+    const pageJsonPath = path.join(skylineWechatSourceDir, `${page}.json`)
+    if (!fs.existsSync(pageJsonPath)) continue
+    const pageJson = JSON.parse(await fsp.readFile(pageJsonPath, 'utf8'))
+    pageJson.navigationStyle = 'custom'
+    pageJson.componentFramework = 'glass-easel'
+    delete pageJson.renderer
+    await fsp.writeFile(pageJsonPath, JSON.stringify(pageJson, null, 2))
+  }
+}
 
 const requiredBuilds = [
   'packages/manifest/dist/index.js',
@@ -43,7 +117,7 @@ const requiredBuilds = [
   'packages/api/dist/index.js',
   'packages/bridge/dist/index.js',
   'hosts/web/dist/index.js',
-  'hosts/web-components/dist/index.js',
+  'components/web/dist/index.js',
   'tools/cli/dist/index.js',
 ]
 
@@ -100,7 +174,7 @@ async function buildPackages() {
 async function readStyles(manifest, compiledDir) {
   const styles = {}
   for (const style of manifest.styles ?? []) {
-    for (const stylePath of [style.outputPath, style.lowPriorityPath]) {
+    for (const stylePath of [style.outputPath, style.lowPriorityPath, style.rawOutputPath]) {
       if (!stylePath || styles[stylePath] !== undefined) continue
       const file = path.join(compiledDir, stylePath)
       if (fs.existsSync(file)) styles[stylePath] = await fsp.readFile(file, 'utf8')
@@ -203,6 +277,18 @@ async function buildApp(appDef) {
   }
 }
 
+async function ensureFlutterFrameworks() {
+  const markers = ['Debug', 'Release'].map((mode) => path.join(iosDir, `Vendor/Flutter/${mode}/Flutter.xcframework`))
+  const mainDart = path.join(rootDir, 'sdks/flutter/skyline_flutter/lib/main.dart')
+  const pubspec = path.join(rootDir, 'sdks/flutter/skyline_flutter/pubspec.yaml')
+  const stale = markers.some((marker) => !fs.existsSync(marker) || [mainDart, pubspec].some((file) => (
+    fs.existsSync(file) && fs.statSync(file).mtimeMs > fs.statSync(marker).mtimeMs
+  )))
+  if (!stale) return
+  console.log('Building Flutter xcframeworks for the iOS Skyline renderer...')
+  run('node', [path.join(iosDir, 'scripts/build-flutter-framework.mjs')])
+}
+
 console.log('Assembling iOS host artifacts...')
 if (!skipPackages) {
   await buildPackages()
@@ -210,6 +296,8 @@ if (!skipPackages) {
 } else {
   console.log('  reusing package dist outputs')
 }
+
+await ensureFlutterFrameworks()
 
 await fsp.rm(generatedDir, { recursive: true, force: true })
 await fsp.mkdir(appsDir, { recursive: true })
@@ -223,6 +311,11 @@ await fsp.copyFile(
   path.join(runtimeResourcesDir, 'service-engine.js'),
 )
 console.log('  web dist + service engine copied to TinyKit resources')
+
+if (apps.some((app) => app.id === 'skyline-wechat-demo')) {
+  console.log('Preparing Skyline WeChat demo sources...')
+  await prepareSkylineWechatDemo()
+}
 
 const registry = []
 for (const appDef of apps) {

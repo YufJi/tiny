@@ -169,7 +169,7 @@ Run two trees with a host-neutral protocol between them.
 
 - One render root per page.
 - A host renderer owns a real component tree:
-  - built-in tags become real host components (web: `@tiny/host-web-components`;
+  - built-in tags become real host components (web: `@tiny/components-web`;
     native: native views);
   - custom components become render mirrors or host containers;
   - parent/child, slots, shadow roots, external classes, style scopes and
@@ -206,7 +206,7 @@ the render tree and mapped back to the service node id.
 ### 4. Multi-host
 
 The protocol contains no DOM types. The web host implements the render tree
-with glass-easel and `hosts/web-components`; a native host implements the same
+with glass-easel and `components/web`; a native host implements the same
 render-tree contract with native views. Built-in implementations are always
 host-owned.
 

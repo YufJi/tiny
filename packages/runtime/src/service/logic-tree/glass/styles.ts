@@ -17,6 +17,7 @@ import {
   type RuntimeDiagnostic,
 } from '../../../shared/diagnostics'
 import type { StyleLoader } from '../../../shared/template'
+import type { SkylineStyleSheetPayload } from '../../../tree-protocol/protocol'
 import type { LogicStyleSheetRole } from '../backend'
 
 export type StyleRegistrationOptions = {
@@ -371,5 +372,70 @@ export class GlassStyleRegistry {
       role: 'page-scope',
       ownerPath: pagePath,
     })
+  }
+
+  /**
+   * Collect raw (unrewritten) WXSS stylesheets with their exact `glass-easel`
+   * integer `scopeId` for a Skyline page (`float-pigment-css`).
+   *
+   * Cascade order: `app.wxss` (scope 0) -> page WXSS -> reachable component WXSS.
+   */
+  skylineStylesForPage(
+    manifest: Manifest,
+    pagePath: string,
+    loadStyle: StyleLoader,
+    componentSchemas: MiniProgramComponentSchema[],
+    defaultSheets: SkylineStyleSheetPayload[] = [],
+  ): SkylineStyleSheetPayload[] {
+    const page = manifest.pages.find((entry) => entry.path === pagePath)
+    if (!page) return []
+    const result: SkylineStyleSheetPayload[] = [...defaultSheets]
+    const seen = new Set<string>()
+
+    const pushSheet = (style: StyleArtifact | undefined, scopeId: number): void => {
+      if (!style) return
+      const sourceKey = style.rawOutputPath ?? style.outputPath
+      const dedupeKey = `${scopeId}:${sourceKey}`
+      if (seen.has(dedupeKey)) return
+      const css = this.loadStyleText(sourceKey, loadStyle)
+      if (!css || css.trim().length === 0) return
+      seen.add(dedupeKey)
+      result.push({ path: style.path, content: css, scopeId })
+    }
+
+    // 1. Global app.wxss (scopeId 0) unless independent subpackage.
+    const isIndependent = Boolean(
+      page.subpackage
+      && (manifest.subPackages ?? []).some(
+        (pkg) => pkg.root === page.subpackage && pkg.independent === true,
+      ),
+    )
+    if (!isIndependent && manifest.app?.style) {
+      pushSheet(manifest.app.style, 0)
+    }
+
+    // 2. Page stylesheet with its registered integer style scope.
+    const pageScope = this.ensurePageScope(page)
+    if (page.style) {
+      pushSheet(page.style, pageScope)
+    }
+
+    // 3. Used component stylesheets with their registered integer style scopes.
+    const using = new Map(componentSchemas.map((schema) => [schema.path, schema.using]))
+    const componentsByPath = new Map(manifest.components.map((comp) => [comp.path, comp]))
+    const used = this.host.collectUsedComponentPaths(page.path, page.configuration, using)
+    for (const componentPath of used) {
+      const comp = componentsByPath.get(componentPath)
+      if (!comp?.style) continue
+      const compScope = this.scopeForStyle(componentPath)
+        ?? (comp.style.scope ? this.registerScope(comp.style.scope) : 0)
+      pushSheet(comp.style, compScope)
+      const schema = componentSchemas.find((item) => item.path === componentPath)
+      if (schema?.options?.styleIsolation === 'shared') {
+        // `shared` components also contribute their rules to the owning page scope.
+        pushSheet(comp.style, pageScope)
+      }
+    }
+    return result
   }
 }

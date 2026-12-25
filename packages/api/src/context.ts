@@ -162,4 +162,28 @@ export type ApiContext = {
    * Returns a function that drops the binding again.
    */
   setNextPageEventChannel?: (channel: unknown) => () => void
+  /**
+   * Native UI-thread Worklet host backed by Rust `native/skyline-ffi` (iOS JSCore /
+   * Desktop Electron utilityProcess). When provided, `wx.worklet.*` and
+   * `applyAnimatedStyle` execute directly on the Flutter UI thread at VSync.
+   */
+  nativeWorklet?: NativeWorkletHost
+}
+
+/** Pure native UI-thread Worklet host contract (ADR-0036 Phase 3). */
+export type NativeWorkletHost = {
+  createShared(initialValue: unknown): number
+  getShared(sharedId: number): unknown
+  setShared(sharedId: number, value: unknown): void
+  startAnimation(sharedId: number, spec: Record<string, unknown>): void
+  cancelAnimation(sharedId: number): void
+  registerStyleMapper(params: {
+    pageId: string
+    nodeId: string
+    deps: number[]
+    workletHash: number
+    asString: string
+    closureJson: string
+  }): number
+  unregisterStyleMapper(mapperId: number): void
 }

@@ -39,7 +39,7 @@ import {
   getPublicBuiltinBehaviors,
   type BuiltinComponentTag,
   type BuiltinHostEventSource,
-} from '@tiny/host-web-components'
+} from '@tiny/components-web'
 import { animationToStyle, type AnimationAction } from '@tiny/api'
 import { attachEventCompositor } from './event-compositor'
 

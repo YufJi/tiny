@@ -23,6 +23,36 @@ import {
   type RuntimeDiagnostic,
 } from '../../../shared/diagnostics'
 import { resolveComponentReference } from '../../../shared/path'
+import type { SkylineStyleSheetPayload } from '../../../tree-protocol/protocol'
+import type { AttributeTransformHook } from '../composed-backend'
+
+/**
+ * Host/glue-supplied built-in component & UA stylesheet provider for a renderer.
+ *
+ * Keeps `@tiny/runtime` free of concrete UI component implementations: hosts
+ * compose and pass their renderer-specific built-in components into
+ * `bootServiceThread({ builtinComponents })`.
+ */
+export type BuiltinComponentProvider = {
+  /** Bind built-in component definitions into `using` for a page or component. */
+  attach(
+    componentSpace: glassEasel.ComponentSpace,
+    using: Record<string, string | glassEasel.GeneralComponentDefinition>,
+    context: { renderer: 'webview' | 'skyline' },
+  ): void
+  /** Optional default UA stylesheets prepended ahead of user `app.wxss`. */
+  defaultStyles?(context: { renderer: 'webview' | 'skyline' }): SkylineStyleSheetPayload[]
+  /** Optional attribute transform hook for composed backend nodes (e.g. resolving asset paths). */
+  transformAttribute?: AttributeTransformHook
+  /** Optional renderer-specific event post-hook on composed backend elements. */
+  onViewEvent?(context: {
+    name: string
+    tagName: string
+    attributes: Map<string, unknown>
+    element: glassEasel.Element
+    detail: unknown
+  }): void
+}
 import type { TemplateRegistry } from '../../../shared/template'
 import type { GlassStyleRegistry } from './styles'
 
@@ -103,6 +133,7 @@ export type GlassDefinitionHost = {
   manifest: Manifest
   styles: GlassStyleRegistry
   componentSchemas: Map<string, MiniProgramComponentSchema>
+  builtinComponents?: BuiltinComponentProvider
   pageComponentOptions: Map<string, PageComponentOptions>
   isComponentPage?: (path: string) => boolean
   logicPageOptions?: ReadonlyMap<string, {
@@ -129,6 +160,19 @@ export type GlassDefinitionHost = {
       selector: string,
       options?: unknown,
       callback?: unknown,
+    ) => boolean
+    applyAnimatedStyle?: (
+      component: glassEasel.GeneralComponent,
+      selector: string,
+      updater: () => unknown,
+      options?: Record<string, unknown>,
+      callback?: () => void,
+    ) => boolean
+    clearAnimatedStyle?: (
+      component: glassEasel.GeneralComponent,
+      selector: string,
+      properties?: string[],
+      callback?: () => void,
     ) => boolean
   }
   componentIdFor(
@@ -194,7 +238,7 @@ export class GlassDefinitionRegistry {
       is: `${TINY_ENGINE_NAMING.behaviorPrefix}form-field-group`,
     })
     // Marker only: label activation is dispatched render-side (`labelTap` ->
-    // `handleLabelTap` in `hosts/web-components/src/behaviors/labelTarget.ts`).
+    // `handleLabelTap` in `components/web/src/behaviors/labelTarget.ts`).
     this.labelTargetBehavior = host.componentSpace.defineBehavior({
       is: `${TINY_ENGINE_NAMING.behaviorPrefix}label-target`,
     })
@@ -242,8 +286,23 @@ export class GlassDefinitionRegistry {
       this.host.isComponentPage,
     )
     const childStyleScope = pageIsolation === 'isolated' ? undefined : pageScope
-    const using = this.resolveComponentUsing(page.path, page.configuration, childStyleScope)
     const effective = (page.configuration?.effective ?? {}) as Record<string, unknown>
+    const appConfig = this.host.manifest.app?.configuration?.effective as
+      | Record<string, unknown>
+      | undefined
+    const isSkyline = effective.renderer === 'skyline'
+      || (effective.renderer !== 'webview' && appConfig?.renderer === 'skyline')
+    const using = this.resolveComponentUsing(
+      page.path,
+      page.configuration,
+      childStyleScope,
+      isSkyline,
+    )
+    if (isSkyline) {
+      this.host.builtinComponents?.attach(this.host.componentSpace, using, { renderer: 'skyline' })
+    } else {
+      this.host.builtinComponents?.attach(this.host.componentSpace, using, { renderer: 'webview' })
+    }
     const pagePlaceholders = readComponentPlaceholders(effective)
     for (const tag of Object.values(pagePlaceholders)) {
       if (!using[tag]) using[tag] = tag
@@ -307,14 +366,15 @@ export class GlassDefinitionRegistry {
   registerComponentDefinition(
     schema: MiniProgramComponentSchema,
     pageScope?: number,
+    isSkyline = false,
   ): glassEasel.GeneralComponentDefinition {
     const styleScopeId = this.host.styles.scopeForStyle(schema.path)
-    const cacheKey = `${schema.path}@${pageScope ?? 'base'}@${styleScopeId ?? 'none'}`
+    const cacheKey = `${schema.path}@${pageScope ?? 'base'}@${styleScopeId ?? 'none'}@${isSkyline ? 'sky' : 'web'}`
     const existing = this.componentDefinitions.get(cacheKey)
     if (existing) return existing
 
     this.registeringComponents.add(schema.path)
-    const using = Object.fromEntries(
+    const using: Record<string, string | glassEasel.GeneralComponentDefinition> = Object.fromEntries(
       Object.entries(schema.using).map(([tag, reference]) => {
         const path = resolveComponentReference(schema.path, reference)
         const dependency = this.host.componentSchemas.get(path)
@@ -325,9 +385,14 @@ export class GlassDefinitionRegistry {
         // Taro emits mutually recursive component metadata; break the cycle by
         // referencing the path while the definition is still being built.
         if (this.registeringComponents.has(path)) return [tag, path]
-        return [tag, this.registerComponentDefinition(dependency, pageScope)]
+        return [tag, this.registerComponentDefinition(dependency, pageScope, isSkyline)]
       }),
     )
+    if (isSkyline) {
+      this.host.builtinComponents?.attach(this.host.componentSpace, using, { renderer: 'skyline' })
+    } else {
+      this.host.builtinComponents?.attach(this.host.componentSpace, using, { renderer: 'webview' })
+    }
     // Glass-easel owns the async-component lifecycle: a placeholder definition
     // is rendered until `defineComponent(path)` happens, then the placeholder
     // is replaced automatically. Built-in placeholder tags become native nodes.
@@ -441,9 +506,39 @@ export class GlassDefinitionRegistry {
       }
       methods.groupSetData = groupSetDataMethod
       if (!('applyAnimatedStyle' in methods)) {
-        // Worklet stub: WeChat installs this on every component when the
-        // worklet runtime is present; Tiny keeps the call shape a no-op.
-        methods.applyAnimatedStyle = () => undefined
+        methods.applyAnimatedStyle = function (
+          this: glassEasel.GeneralComponent,
+          selector: unknown,
+          updater: unknown,
+          options?: unknown,
+          callback?: unknown,
+        ) {
+          return adapter.host.logicAnimationFactory?.applyAnimatedStyle?.(
+            this,
+            String(selector ?? ''),
+            updater as () => unknown,
+            options && typeof options === 'object' ? options as Record<string, unknown> : undefined,
+            typeof callback === 'function' ? callback as () => void : undefined,
+          )
+        }
+      }
+      if (!('clearAnimatedStyle' in methods)) {
+        methods.clearAnimatedStyle = function (
+          this: glassEasel.GeneralComponent,
+          selector: unknown,
+          properties?: unknown,
+          callback?: unknown,
+        ) {
+          const propList = Array.isArray(properties)
+            ? properties.filter((item): item is string => typeof item === 'string')
+            : (typeof properties === 'string' ? [properties] : undefined)
+          return adapter.host.logicAnimationFactory?.clearAnimatedStyle?.(
+            this,
+            String(selector ?? ''),
+            propList,
+            typeof callback === 'function' ? callback as () => void : undefined,
+          )
+        }
       }
       if (this.host.logicIntersectionFactory) {
         methods.createIntersectionObserver = function (
@@ -722,6 +817,7 @@ export class GlassDefinitionRegistry {
     path: string,
     config?: Record<string, any>,
     pageScope?: number,
+    isSkyline = false,
   ): Record<string, glassEasel.GeneralComponentDefinition | string> {
     const effective = config?.effective ?? {}
     const usingComponents = effective.usingComponents
@@ -743,7 +839,7 @@ export class GlassDefinitionRegistry {
           ))
         }
         return [tag, definition
-          ? this.registerComponentDefinition(definition, pageScope)
+          ? this.registerComponentDefinition(definition, pageScope, isSkyline)
           : `/${componentPath}`]
       }),
     )

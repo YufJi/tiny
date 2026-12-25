@@ -1,0 +1,19 @@
+{
+  "renderer": "skyline",
+  "componentFramework": "glass-easel",
+  "rendererOptions": {
+    "skyline": {
+      "defaultDisplayBlock": false,
+      "defaultContentBox": false,
+      "tagNameStyleIsolation": "isolated",
+      "keyframeStyleIsolation": "isolated"
+    }
+  },
+  "pages": [
+    "pages/index/index",
+    "pages/webview/webview"
+  ],
+  "window": {
+    "navigationBarTitleText": "Tiny Skyline View Demo"
+  }
+}

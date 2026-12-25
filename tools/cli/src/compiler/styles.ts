@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { ThemeTable, StyleArtifact } from '../types'
 import {
@@ -11,6 +12,7 @@ import { StyleSheetTransformer } from '@tiny/stylesheet-compiler'
 import { diagnostic, relativeFromTarget, sanitizeScope, writeFileWithSourceMap } from '../utils'
 import { withoutConfiguredExtension } from './extensions'
 import { outputPath, relativePath, type CompilerContext } from './context'
+import { compileSkylineCssBincode } from '@tiny/desktop-skyline-embedder'
 import type { Project } from './project'
 
 /**
@@ -35,6 +37,7 @@ export async function compileStyles(
       .filter((value): value is string => Boolean(value)),
   )
   const appStylePath = project.entries.find((entry) => entry.path === 'app')?.stylePath
+  const projectUsesSkyline = hasSkylineRenderer(project)
 
   for (const stylePath of stylePaths) {
     const sourcePath = relativePath(context, stylePath)
@@ -86,6 +89,22 @@ export async function compileStyles(
         lowPriorityCss,
         lowPriorityMap,
       )
+      let rawOutputRelativePath: string | undefined
+      let bincodeOutputRelativePath: string | undefined
+      if (projectUsesSkyline) {
+        rawOutputRelativePath = `styles/${sourcePath}.skyline.wxss`
+        const rawCss = isAppStyle
+          ? `${themeVariablesCss(project.appConfig.theme)}${source}`
+          : source
+        await writeFileWithSourceMap(outputPath(context, rawOutputRelativePath), rawCss)
+        const bincode = compileSkylineCssBincode(sourcePath, rawCss, isAppStyle)
+        if (bincode) {
+          bincodeOutputRelativePath = `styles/${sourcePath}.fpcssb`
+          const bincodeAbs = outputPath(context, bincodeOutputRelativePath)
+          await mkdir(path.dirname(bincodeAbs), { recursive: true })
+          await writeFile(bincodeAbs, bincode)
+        }
+      }
       const warnings = transformer.extractWarnings()
       for (const warning of warnings) {
         context.diagnostics.push(diagnostic(
@@ -101,6 +120,8 @@ export async function compileStyles(
         path: sourcePath,
         sourcePath,
         outputPath: outputRelativePath,
+        ...(rawOutputRelativePath ? { rawOutputPath: rawOutputRelativePath } : {}),
+        ...(bincodeOutputRelativePath ? { bincodeOutputPath: bincodeOutputRelativePath } : {}),
         sourceMapPath: outputMapRelativePath,
         lowPriorityPath: lowPriorityRelativePath,
         lowPrioritySourceMapPath: lowPriorityMapRelativePath,
@@ -157,10 +178,30 @@ export async function compileStyles(
       path: themeArtifactPath,
       sourcePath: themeArtifactPath,
       outputPath: themeOutputPath,
+      ...(projectUsesSkyline ? { rawOutputPath: themeOutputPath } : {}),
     }
     context.styles.set(themeArtifactPath, artifact)
     context.themeStyle = artifact
   }
+}
+
+function hasSkylineRenderer(project: Project): boolean {
+  const appRenderer = project.appConfig.value.renderer
+  if (typeof appRenderer === 'string' && appRenderer.trim().toLowerCase() === 'skyline') {
+    return true
+  }
+  for (const entry of project.entries) {
+    if (!entry.configPath || entry.path === 'app') continue
+    try {
+      const parsed = JSON.parse(readFileSync(entry.configPath, 'utf8')) as Record<string, unknown>
+      if (typeof parsed.renderer === 'string' && parsed.renderer.trim().toLowerCase() === 'skyline') {
+        return true
+      }
+    } catch {
+      // Invalid page JSON is reported by the manifest builder.
+    }
+  }
+  return false
 }
 
 /**

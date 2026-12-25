@@ -3,6 +3,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { activateFlutterFrameworks } from './flutter-framework-mode.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const iosDir = path.resolve(scriptDir, '..')
@@ -91,6 +92,7 @@ async function main() {
   console.log(`Apps: ${apps.join(', ')}`)
 
   if (!skipBuild) {
+    activateFlutterFrameworks(iosDir, 'Debug')
     console.log('Building TinyHost.app...')
     const archArgs = process.arch === 'arm64'
       ? ['ARCHS=arm64', 'ONLY_ACTIVE_ARCH=YES']

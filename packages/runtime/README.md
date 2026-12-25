@@ -55,7 +55,7 @@ import * as glassEasel from '@tiny/runtime/glass-easel'
 ```
 
 The subpath re-exports the same module instance the runtime uses. `hosts/web` and
-`hosts/web-components` declare glass-easel as a peer dependency and their Vite
+`components/web` declare glass-easel as a peer dependency and their Vite
 builds enable `dedupe: ['glass-easel']`, so one host thread does not bundle two
 copies. The service and render threads still have independent glass-easel module
 instances because they run in separate JS realms; never pass glass-easel objects
@@ -79,7 +79,7 @@ page registry/instances, component definitions) are intentionally not
 re-exported. Hosts run the runtime through the thread entries above.
 
 The built-in component factory and its host context belong to
-`@tiny/host-web-components`, not to this package. A host that supplies its own
+`@tiny/components-web`, not to this package. A host that supplies its own
 render views does not need a runtime-level built-in component contract.
 
 ## Testing
@@ -141,7 +141,7 @@ const connection = connectHostBridge({
 bootTreeThread({ connection, renderer: entry.createRenderer() })
 ```
 
-`@tiny/host-web-components` (`hosts/web-components`) provides the built-in
+`@tiny/components-web` (`components/web`) provides the built-in
 definitions (`tiny-*` host nodes, behaviors, templates, and CSS) consumed by
 the web render tree in `@tiny/host-web`. Built-in CSS stays host-owned. A native host implements
 the same `TreeRenderer` contract with native views and can ignore the web

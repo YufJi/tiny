@@ -151,7 +151,7 @@ service 是用户页面/组件 WXML 与业务状态的唯一权威树，render �
 - 消费 `tree.flow` / `tree.patch` 的 `nodeOps`、组件壳定义与 `wxsModules`，不加载也不求值用户模板，不执行 app methods / observers / relations
 - 在 render 侧独立 `wxsRuntime` 上直接执行 WXS 事件 handler 与 `change:prop`；普通事件带共享节点 id / `targetId`、name、宿主归一化的 detail 和几何回传
 - 元素树导出、canvas 测量、DOM 查询和 IntersectionObserver
-- DOM 渲染树由 `@tiny/host-web` 提供，内置组件和基础 CSS 由 `@tiny/host-web-components` 提供
+- DOM 渲染树由 `@tiny/host-web` 提供，内置组件和基础 CSS 由 `@tiny/components-web` 提供
 :::
 ::::
 
@@ -202,7 +202,7 @@ Vant 的 dashboard、button、calendar、cascader 等页面和 WeUI 的表单/�
 :::
 
 :::card{title="可替换宿主"}
-内核边界检查；host-web 注入 service 连接、每页 render root、DOM 渲染树、OffscreenCanvas 和资源 URL；host-web-components 提供内置组件定义和默认样式；宿主 API handler 默认由 `@tiny/web-sdk` 提供，devtool 只保留导航/页面类覆盖。
+内核边界检查；host-web 注入 service 连接、每页 render root、DOM 渲染树、OffscreenCanvas 和资源 URL；components-web 提供内置组件定义和默认样式；宿主 API handler 默认由 `@tiny/web-sdk` 提供，devtool 只保留导航/页面类覆盖。
 :::
 
 :::card{title="Canvas handoff"}

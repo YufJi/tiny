@@ -303,7 +303,14 @@ export class ServicePageStack implements PageNavigatorHost {
           clear: (selector, clearOptions, callback) => (
             render.pageClearAnimate(pageId, selector, clearOptions, callback)
           ),
+          applyAnimatedStyle: (selector, updater, animOptions, callback) => (
+            render.pageApplyAnimatedStyle?.(pageId, selector, updater, animOptions, callback) ?? false
+          ),
+          clearAnimatedStyle: (selector, properties, callback) => (
+            render.pageClearAnimatedStyle?.(pageId, selector, properties, callback) ?? false
+          ),
         },
+        renderer: () => render.pageRenderer?.(pageId) ?? 'webview',
       },
       runtime: {
         ...(this.options.createRouter ? { router: this.options.createRouter(path) } : {}),

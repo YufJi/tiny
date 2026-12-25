@@ -7,7 +7,7 @@ import type { BuiltinBehaviorSpec } from './types'
  *
  * Marker only: WeChat's service-side behavior is an empty `Behavior`. The
  * `wx-label-target` implementation lives in the host package
- * (`hosts/web-components/src/behaviors/labelTarget.ts`), which listens for the
+ * (`components/web/src/behaviors/labelTarget.ts`), which listens for the
  * composed `labelTap` event and calls `handleLabelTap`; user components may
  * override that method render-side.
  */
