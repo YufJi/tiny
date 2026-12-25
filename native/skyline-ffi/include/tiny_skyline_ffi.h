@@ -103,6 +103,7 @@ int32_t tiny_skyline_window_destroy(uint32_t window_id);
 uint32_t tiny_skyline_latest_window_id(void);
 int32_t tiny_skyline_register_dart_table(uint32_t window_id,
                                          const SkylineDartFfiTable* table);
+int32_t tiny_skyline_unregister_dart_table(uint32_t window_id);
 int32_t tiny_skyline_register_host_event_callback(uint32_t window_id,
                                                   SkylineHostEventCallback callback,
                                                   void* user_data);
@@ -125,6 +126,9 @@ int32_t tiny_skyline_page_set_viewport(uint32_t window_id,
                                        float width,
                                        float height,
                                        float dpr);
+int32_t tiny_skyline_page_set_scroll_top(uint32_t window_id,
+                                         uint32_t page_id,
+                                         float scroll_top);
 int32_t tiny_skyline_page_set_feature_flags_json(uint32_t window_id,
                                                  uint32_t page_id,
                                                  const uint8_t* json_ptr,

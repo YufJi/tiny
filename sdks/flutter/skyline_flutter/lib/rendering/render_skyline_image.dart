@@ -16,9 +16,10 @@ typedef ImageErrorCallback = void Function(String src, String error);
 /// Decodes local files, `data:` base64 images, and `http(s)://` URLs directly inside
 /// the Flutter isolate without needing a MethodChannel round-trip.
 class SkylineImageCache {
-  SkylineImageCache({this.appRootPath});
+  SkylineImageCache({this.appRootPath, this.appId});
 
   String? appRootPath;
+  String? appId;
   final Map<String, ui.Image> _decoded = <String, ui.Image>{};
   final Map<String, List<ImageLoadedCallback>> _pending = <String, List<ImageLoadedCallback>>{};
   final Set<String> _failed = <String>{};
@@ -97,16 +98,34 @@ class SkylineImageCache {
         client.close();
       }
     }
-    final cleaned = src.startsWith('file://') ? Uri.parse(src).toFilePath() : src;
+    String cleaned = src;
+    if (cleaned.startsWith('tinyapp://app/')) {
+      cleaned = cleaned.substring('tinyapp://app/'.length);
+    } else if (cleaned.startsWith('tinyapp://')) {
+      cleaned = cleaned.substring('tinyapp://'.length);
+    } else if (cleaned.startsWith('file://')) {
+      cleaned = Uri.parse(cleaned).toFilePath();
+    }
+    final int queryIdx = cleaned.indexOf('?');
+    if (queryIdx >= 0) {
+      cleaned = cleaned.substring(0, queryIdx);
+    }
     final File direct = File(cleaned);
     if (direct.existsSync()) {
       return direct.readAsBytes();
     }
     if (appRootPath != null && appRootPath!.isNotEmpty) {
       final rel = cleaned.startsWith('/') ? cleaned.substring(1) : cleaned;
-      final candidate = File('$appRootPath/$rel');
-      if (candidate.existsSync()) {
-        return candidate.readAsBytes();
+      final candidates = <String>[
+        '$appRootPath/$rel',
+        if (appId != null && appId!.isNotEmpty) '$appRootPath/apps/$appId/assets/$rel',
+        if (appId != null && appId!.isNotEmpty) '$appRootPath/apps/$appId/$rel',
+      ];
+      for (final path in candidates) {
+        final candidate = File(path);
+        if (candidate.existsSync()) {
+          return candidate.readAsBytes();
+        }
       }
     }
     return null;

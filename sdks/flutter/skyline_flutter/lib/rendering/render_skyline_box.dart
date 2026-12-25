@@ -190,13 +190,12 @@ class RenderSkylineBox extends RenderBox
   /// Measure content bounds for `<scroll-view>` nodes so Flutter scroll physics
   /// know the exact scrollable extent.
   Size computeScrollContentSize() {
-    double maxRight = size.width;
-    double maxBottom = size.height;
+    double maxRight = computedSize.width;
+    double maxBottom = computedSize.height;
     var child = firstChild;
     while (child != null) {
-      final pd = child.parentData! as SkylineBoxParentData;
-      maxRight = math.max(maxRight, pd.offset.dx + child.size.width);
-      maxBottom = math.max(maxBottom, pd.offset.dy + child.size.height);
+      maxRight = math.max(maxRight, child.computedOffset.dx + child.computedSize.width);
+      maxBottom = math.max(maxBottom, child.computedOffset.dy + child.computedSize.height);
       child = childAfter(child);
     }
     return Size(maxRight, maxBottom);
@@ -700,9 +699,27 @@ class RenderSkylineRootBox extends RenderBox
 
   int? _rootNodeId;
   bool _disposed = false;
+  double _pageScrollTop = 0.0;
+  final LayerHandle<ClipRectLayer> _pageClipLayer = LayerHandle<ClipRectLayer>();
 
   int? get rootNodeId => _rootNodeId;
   bool get isDisposed => _disposed;
+  double get pageScrollTop => _pageScrollTop;
+  double get maxPageScrollTop {
+    final c = child;
+    if (c == null || !hasSize) return 0.0;
+    final contentH = math.max(c.computedSize.height, c.computeScrollContentSize().height);
+    return math.max(0.0, contentH - size.height);
+  }
+
+  void setPageScrollTop(double next) {
+    if (_disposed) return;
+    final clamped = next.clamp(0.0, maxPageScrollTop);
+    if ((clamped - _pageScrollTop).abs() > 0.01) {
+      _pageScrollTop = clamped;
+      markNeedsPaint();
+    }
+  }
 
   void setRoot(int? nodeId, RenderSkylineBox? rootBox) {
     if (_disposed) return;
@@ -716,6 +733,7 @@ class RenderSkylineRootBox extends RenderBox
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _pageClipLayer.layer = null;
     child = null;
     super.dispose();
   }
@@ -739,14 +757,38 @@ class RenderSkylineRootBox extends RenderBox
       }
     }
 
-    rootChild.layout(BoxConstraints.tight(rootChild.computedSize), parentUsesSize: false);
+    rootChild.layout(BoxConstraints.tight(rootChild.computedSize), parentUsesSize: true);
+    final maxScroll = maxPageScrollTop;
+    if (_pageScrollTop > maxScroll) {
+      _pageScrollTop = maxScroll;
+    }
     onLayoutUpdated?.call();
   }
 
   @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    if (_pageScrollTop > 0.01) {
+      transform.translateByDouble(0.0, -_pageScrollTop, 0.0, 1.0);
+    }
+  }
+
+  @override
   void paint(PaintingContext context, Offset offset) {
-    if (child != null) {
-      context.paintChild(child!, offset);
+    final rootChild = child;
+    if (rootChild == null) return;
+    if (_pageScrollTop > 0.01) {
+      _pageClipLayer.layer = context.pushClipRect(
+        needsCompositing,
+        offset,
+        Offset.zero & size,
+        (PaintingContext ctx, Offset off) {
+          ctx.paintChild(rootChild, off - Offset(0, _pageScrollTop));
+        },
+        oldLayer: _pageClipLayer.layer,
+      );
+    } else {
+      _pageClipLayer.layer = null;
+      context.paintChild(rootChild, offset);
     }
   }
 

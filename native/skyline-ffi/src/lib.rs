@@ -184,6 +184,11 @@ impl SkylineFfiPage {
     }
 }
 
+enum PendingRouteCommand {
+    Push { page_id: u32, config: Vec<u8> },
+    Pop { delta: u32, animated: u8 },
+}
+
 struct SkylineFfiWindow {
     width: f32,
     height: f32,
@@ -193,7 +198,7 @@ struct SkylineFfiWindow {
     worklet: WorkletRuntime,
     pages: HashMap<u32, SkylineFfiPage>,
     page_order: Vec<u32>,
-    pending_route_pushes: Vec<(u32, Vec<u8>)>,
+    pending_route_commands: Vec<PendingRouteCommand>,
     last_frame_timestamp_us: u64,
     events: Vec<DispatchedHostEvent>,
     sliver_requests: Vec<SliverMountRequest>,
@@ -210,7 +215,7 @@ impl SkylineFfiWindow {
             worklet: WorkletRuntime::new(),
             pages: HashMap::new(),
             page_order: Vec::new(),
-            pending_route_pushes: Vec::new(),
+            pending_route_commands: Vec::new(),
             last_frame_timestamp_us: 0,
             events: Vec::new(),
             sliver_requests: Vec::new(),
@@ -277,13 +282,15 @@ pub extern "C" fn tiny_skyline_abi_version() -> u32 {
 /// Linker retention anchor for static-library hosts (iOS `DynamicLibrary.process()`).
 #[no_mangle]
 pub extern "C" fn tiny_skyline_ffi_ensure_linked() -> u32 {
-    let fns: [usize; 14] = [
+    let fns: [usize; 16] = [
         tiny_skyline_abi_version as *const () as usize,
         tiny_skyline_window_create as *const () as usize,
         tiny_skyline_window_destroy as *const () as usize,
         tiny_skyline_latest_window_id as *const () as usize,
         tiny_skyline_register_dart_table as *const () as usize,
+        tiny_skyline_unregister_dart_table as *const () as usize,
         tiny_skyline_page_create as *const () as usize,
+        tiny_skyline_page_set_scroll_top as *const () as usize,
         tiny_skyline_begin_frame as *const () as usize,
         tiny_skyline_calculate_layout as *const () as usize,
         tiny_skyline_dispatch_event as *const () as usize,
@@ -352,6 +359,18 @@ pub unsafe extern "C" fn tiny_skyline_register_dart_table(
         return TINY_SKYLINE_ERR_NOT_FOUND;
     };
     win.dart_table = Some(copied);
+    TINY_SKYLINE_OK
+}
+
+#[no_mangle]
+pub extern "C" fn tiny_skyline_unregister_dart_table(window_id: u32) -> i32 {
+    let Ok(mut reg) = registry().lock() else {
+        return TINY_SKYLINE_ERR_LOCK;
+    };
+    let Some(win) = reg.windows.get_mut(&window_id) else {
+        return TINY_SKYLINE_ERR_NOT_FOUND;
+    };
+    win.dart_table = None;
     TINY_SKYLINE_OK
 }
 
@@ -426,7 +445,9 @@ pub unsafe extern "C" fn tiny_skyline_window_push_page_route(
         return TINY_SKYLINE_ERR_INVALID_ARG;
     };
     let cfg_owned = cfg.to_vec();
-    let push_cb = {
+    // Never call isolate-local Dart callbacks directly from host/main threads;
+    // enqueue the route command and wake Dart via the thread-safe listener `schedule_frame`.
+    {
         let Ok(mut reg) = registry().lock() else {
             return TINY_SKYLINE_ERR_LOCK;
         };
@@ -436,15 +457,12 @@ pub unsafe extern "C" fn tiny_skyline_window_push_page_route(
         if !win.pages.contains_key(&page_id) {
             return TINY_SKYLINE_ERR_NOT_FOUND;
         }
-        let cb = win.dart_table.and_then(|t| t.push_page_route);
-        if cb.is_none() {
-            win.pending_route_pushes.push((page_id, cfg_owned.clone()));
-        }
-        cb
-    };
-    if let Some(cb) = push_cb {
-        cb(window_id, page_id, cfg_owned.as_ptr(), cfg_owned.len());
+        win.pending_route_commands.push(PendingRouteCommand::Push {
+            page_id,
+            config: cfg_owned,
+        });
     }
+    schedule_frame_if_registered(window_id);
     TINY_SKYLINE_OK
 }
 
@@ -454,18 +472,19 @@ pub unsafe extern "C" fn tiny_skyline_window_pop_page_route(
     delta: u32,
     animated: u8,
 ) -> i32 {
-    let pop_cb = {
-        let Ok(reg) = registry().lock() else {
+    {
+        let Ok(mut reg) = registry().lock() else {
             return TINY_SKYLINE_ERR_LOCK;
         };
-        let Some(win) = reg.windows.get(&window_id) else {
+        let Some(win) = reg.windows.get_mut(&window_id) else {
             return TINY_SKYLINE_ERR_NOT_FOUND;
         };
-        win.dart_table.and_then(|t| t.pop_page_route)
-    };
-    if let Some(cb) = pop_cb {
-        cb(window_id, delta.max(1), animated);
+        win.pending_route_commands.push(PendingRouteCommand::Pop {
+            delta: delta.max(1),
+            animated,
+        });
     }
+    schedule_frame_if_registered(window_id);
     TINY_SKYLINE_OK
 }
 
@@ -500,6 +519,25 @@ pub extern "C" fn tiny_skyline_page_set_viewport(
         entry.page.set_viewport(vp);
     }
     schedule_frame_if_registered(window_id);
+    TINY_SKYLINE_OK
+}
+
+#[no_mangle]
+pub extern "C" fn tiny_skyline_page_set_scroll_top(
+    window_id: u32,
+    page_id: u32,
+    scroll_top: f32,
+) -> i32 {
+    let Ok(mut reg) = registry().lock() else {
+        return TINY_SKYLINE_ERR_LOCK;
+    };
+    let Some(win) = reg.windows.get_mut(&window_id) else {
+        return TINY_SKYLINE_ERR_NOT_FOUND;
+    };
+    let Some(entry) = win.pages.get_mut(&page_id) else {
+        return TINY_SKYLINE_ERR_NOT_FOUND;
+    };
+    entry.page.set_scroll_top(scroll_top.max(0.0));
     TINY_SKYLINE_OK
 }
 
@@ -1138,11 +1176,12 @@ pub unsafe extern "C" fn tiny_skyline_page_hover_config_json(
 /// invokes `SkylineDartFfiTable.apply_render_ops` strictly outside the registry lock.
 #[no_mangle]
 pub unsafe extern "C" fn tiny_skyline_begin_frame(window_id: u32, timestamp_us: u64) -> i32 {
-    let (apply_cb, push_cb, schedule_cb, pending_pushes, drained, any_anim_running): (
+    let (apply_cb, push_cb, pop_cb, schedule_cb, route_cmds, drained, any_anim_running): (
         Option<_>,
         Option<_>,
         Option<_>,
-        Vec<(u32, Vec<u8>)>,
+        Option<_>,
+        Vec<PendingRouteCommand>,
         Vec<(u32, Vec<u8>)>,
         bool,
     ) = {
@@ -1155,6 +1194,7 @@ pub unsafe extern "C" fn tiny_skyline_begin_frame(window_id: u32, timestamp_us: 
         win.last_frame_timestamp_us = timestamp_us;
         let apply_cb = win.dart_table.and_then(|t| t.apply_render_ops);
         let push_cb = win.dart_table.and_then(|t| t.push_page_route);
+        let pop_cb = win.dart_table.and_then(|t| t.pop_page_route);
         let schedule_cb = win.dart_table.and_then(|t| t.schedule_frame);
         let mut batches = Vec::new();
         let mut anim_running = false;
@@ -1172,7 +1212,7 @@ pub unsafe extern "C" fn tiny_skyline_begin_frame(window_id: u32, timestamp_us: 
                 .tick(timestamp_us, &win_vp, |_, _| (win.width, win.height));
             return TINY_SKYLINE_OK;
         }
-        let pending_pushes = std::mem::take(&mut win.pending_route_pushes);
+        let route_cmds = std::mem::take(&mut win.pending_route_commands);
         for &page_id in &win.page_order {
             if let Some(entry) = win.pages.get_mut(&page_id) {
                 let committed = entry.page.commit_render_ops();
@@ -1204,12 +1244,21 @@ pub unsafe extern "C" fn tiny_skyline_begin_frame(window_id: u32, timestamp_us: 
             anim_running = true;
         }
         batches.extend(worklet_batches);
-        (apply_cb, push_cb, schedule_cb, pending_pushes, batches, anim_running)
+        (apply_cb, push_cb, pop_cb, schedule_cb, route_cmds, batches, anim_running)
     };
 
-    if let Some(cb) = push_cb {
-        for (pid, cfg) in pending_pushes {
-            cb(window_id, pid, cfg.as_ptr(), cfg.len());
+    for cmd in route_cmds {
+        match cmd {
+            PendingRouteCommand::Push { page_id, config } => {
+                if let Some(cb) = push_cb {
+                    cb(window_id, page_id, config.as_ptr(), config.len());
+                }
+            }
+            PendingRouteCommand::Pop { delta, animated } => {
+                if let Some(cb) = pop_cb {
+                    cb(window_id, delta, animated);
+                }
+            }
         }
     }
     if let Some(cb) = apply_cb {

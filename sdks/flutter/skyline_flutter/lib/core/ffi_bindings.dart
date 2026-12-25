@@ -167,14 +167,16 @@ class SkylineDartCallbacks {
 
 /// Owns the `NativeCallable` trampolines registered with Rust for one `SkylineWindow`.
 class RegisteredDartTable {
-  RegisteredDartTable._(this._callables);
+  RegisteredDartTable._(this._callables, this._onDispose);
 
   final List<ffi.NativeCallable<dynamic>> _callables;
+  final void Function() _onDispose;
   bool _disposed = false;
 
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _onDispose();
     for (final c in _callables) {
       c.close();
     }
@@ -204,6 +206,9 @@ class TinySkylineFfi {
             ffi.Int32 Function(ffi.Uint32, ffi.Pointer<SkylineDartFfiTableStruct>),
             int Function(int, ffi.Pointer<SkylineDartFfiTableStruct>)
           >('tiny_skyline_register_dart_table'),
+      _unregisterDartTable = lib.lookupFunction<ffi.Int32 Function(ffi.Uint32), int Function(int)>(
+        'tiny_skyline_unregister_dart_table',
+      ),
       _pageCreate = lib
           .lookupFunction<
             ffi.Int32 Function(ffi.Uint32, ffi.Uint32, ffi.Float, ffi.Float, ffi.Float),
@@ -218,6 +223,11 @@ class TinySkylineFfi {
             ffi.Int32 Function(ffi.Uint32, ffi.Uint32, ffi.Float, ffi.Float, ffi.Float),
             int Function(int, int, double, double, double)
           >('tiny_skyline_page_set_viewport'),
+      _pageSetScrollTop = lib
+          .lookupFunction<
+            ffi.Int32 Function(ffi.Uint32, ffi.Uint32, ffi.Float),
+            int Function(int, int, double)
+          >('tiny_skyline_page_set_scroll_top'),
       _pageAppendSourceStylesheet = lib
           .lookupFunction<
             ffi.Int32 Function(
@@ -395,9 +405,11 @@ class TinySkylineFfi {
   final int Function(double, double, double) _windowCreate;
   final int Function(int) _windowDestroy;
   final int Function(int, ffi.Pointer<SkylineDartFfiTableStruct>) _registerDartTable;
+  final int Function(int) _unregisterDartTable;
   final int Function(int, int, double, double, double) _pageCreate;
   final int Function(int, int) _pageDestroy;
   final int Function(int, int, double, double, double) _pageSetViewport;
+  final int Function(int, int, double) _pageSetScrollTop;
   final int Function(int, int, ffi.Pointer<ffi.Uint8>, int, ffi.Pointer<ffi.Uint8>, int, int)
       _pageAppendSourceStylesheet;
   final int Function(int, int, ffi.Pointer<ffi.Uint8>, int, ffi.Pointer<ffi.Uint8>, int, int)
@@ -453,6 +465,9 @@ class TinySkylineFfi {
       _pageCreate(windowId, pageId, width, height, dpr);
 
   int destroyPage(int windowId, int pageId) => _pageDestroy(windowId, pageId);
+
+  int setPageScrollTop(int windowId, int pageId, double scrollTop) =>
+      _pageSetScrollTop(windowId, pageId, scrollTop);
 
   int setViewport({
     required int windowId,
@@ -564,7 +579,9 @@ class TinySkylineFfi {
 
       if (callbacks.onScheduleFrame != null) {
         final cb = callbacks.onScheduleFrame!;
-        final nc = ffi.NativeCallable<SkylineScheduleFrameNative>.isolateLocal(cb);
+        // Thread-safe listener callable so host/JS/iOS main threads can safely
+        // request Flutter VSync frames without violating isolate thread affinity!
+        final nc = ffi.NativeCallable<SkylineScheduleFrameNative>.listener(cb);
         callables.add(nc);
         table.scheduleFrame = nc.nativeFunction;
       }
@@ -576,7 +593,9 @@ class TinySkylineFfi {
         }
         throw StateError('tiny_skyline_register_dart_table failed: $rc');
       }
-      return RegisteredDartTable._(callables);
+      return RegisteredDartTable._(callables, () {
+        _unregisterDartTable(windowId);
+      });
     } finally {
       _freeBuffer(rawPtr, tableBytes);
     }

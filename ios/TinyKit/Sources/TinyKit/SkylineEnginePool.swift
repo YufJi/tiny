@@ -23,7 +23,12 @@ final class SkylineEnginePool {
     _ = SkylineWeuiFont.registerIfNeeded()
   }
 
-  func createWindowSession(bounds: CGRect, scale: Float) throws -> SkylineWindowSession {
+  func createWindowSession(
+    bounds: CGRect,
+    scale: Float,
+    appRoot: URL,
+    appId: String
+  ) throws -> SkylineWindowSession {
     let winId = tiny_skyline_window_create(Float(bounds.width), Float(bounds.height), scale)
     guard winId != 0 else {
       throw NSError(
@@ -34,7 +39,13 @@ final class SkylineEnginePool {
     }
     let options = FlutterEngineGroupOptions()
     options.entrypoint = "skylineLiveMain"
-    options.initialRoute = "/window/\(winId)"
+    var comps = URLComponents()
+    comps.path = "/window/\(winId)"
+    comps.queryItems = [
+      URLQueryItem(name: "appRoot", value: appRoot.path),
+      URLQueryItem(name: "appId", value: appId),
+    ]
+    options.initialRoute = comps.string ?? "/window/\(winId)"
     let engine = engineGroup.makeEngine(with: options)
     return SkylineWindowSession(windowId: winId, engine: engine, bounds: bounds)
   }
@@ -100,6 +111,19 @@ private func skylineSessionHostEventTrampoline(
   }
 }
 
+private final class SkylineSessionHostView: UIView {
+  var onBoundsChanged: ((CGSize) -> Void)?
+  private var lastSize: CGSize = .zero
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    if bounds.size.width > 0 && bounds.size.height > 0 && bounds.size != lastSize {
+      lastSize = bounds.size
+      onBoundsChanged?(bounds.size)
+    }
+  }
+}
+
 /// One shared `FlutterEngine` + Rust `windowId` hosting 1..N consecutive Skyline pages.
 @MainActor
 final class SkylineWindowSession {
@@ -120,7 +144,7 @@ final class SkylineWindowSession {
     self.windowId = windowId
     self.engine = engine
     self.viewController = FlutterViewController(engine: engine, nibName: nil, bundle: nil)
-    let container = UIView(frame: bounds)
+    let container = SkylineSessionHostView(frame: bounds)
     container.backgroundColor = .white
     container.clipsToBounds = true
     if let flutterView = viewController.view {
@@ -130,6 +154,13 @@ final class SkylineWindowSession {
     }
     self.hostView = container
     self.textureHost = SkylineTextureHost(registry: engine.textureRegistry)
+    container.onBoundsChanged = { [weak self] size in
+      guard let self, !self.disposed else { return }
+      let dpr = Float(UIScreen.main.scale)
+      for pid in self.pageStackOrder {
+        _ = tiny_skyline_page_set_viewport(self.windowId, pid, Float(size.width), Float(size.height), dpr)
+      }
+    }
     if let registrar = engine.registrar(forPlugin: "TinySkylineMapPlatformView") {
       registrar.register(SkylineMapPlatformViewFactory(), withId: "tiny/skyline-map")
     }

@@ -107,7 +107,12 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
       self.view.isUserInteractionEnabled = false
       self.view.backgroundColor = .clear
     } else {
-      let created = try SkylineEnginePool.shared.createWindowSession(bounds: initBounds, scale: scale)
+      let created = try SkylineEnginePool.shared.createWindowSession(
+        bounds: initBounds,
+        scale: scale,
+        appRoot: appRoot,
+        appId: appId
+      )
       self.session = created
       self.ownsSessionView = true
       self.view = created.hostView

@@ -37,6 +37,7 @@ class SkylinePageController extends ChangeNotifier {
     this.onImageMetrics,
     this.onPointerEvent,
     this.onScrollChanged,
+    this.onPageScrollChanged,
     this.onInputChanged,
     this.onInputFocusChanged,
     this.onSliverMount,
@@ -92,6 +93,7 @@ class SkylinePageController extends ChangeNotifier {
   final void Function(int nodeId, double natW, double natH)? onImageMetrics;
   final SkylinePointerSink? onPointerEvent;
   final SkylineScrollSink? onScrollChanged;
+  final void Function(double scrollTop)? onPageScrollChanged;
   final void Function(int nodeId, String value)? onInputChanged;
   final void Function(int? nodeId)? onInputFocusChanged;
   final void Function(int containerId, int index)? onSliverMount;
@@ -170,6 +172,8 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface>
   late final SkylineScrollFlingController _flingController;
   RenderSkylineBox? _activeScrollBox;
   RenderSkylineBox? _flingTargetBox;
+  bool _activePageScroll = false;
+  bool _flingPageRoot = false;
   RenderSkylineBox? _activeSwiperBox;
   RenderSkylineBox? _activeSheetBox;
 
@@ -180,6 +184,19 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface>
     _flingController = SkylineScrollFlingController(
       vsync: this,
       onStep: (double pos) {
+        if (_flingPageRoot) {
+          final rootBox = widget.controller.rootRenderBox;
+          if (rootBox.isDisposed) {
+            _flingController.stop();
+            return;
+          }
+          final double nextTop = pos.clamp(0.0, rootBox.maxPageScrollTop);
+          if ((nextTop - rootBox.pageScrollTop).abs() > 0.05) {
+            rootBox.setPageScrollTop(nextTop);
+            widget.controller.onPageScrollChanged?.call(nextTop);
+          }
+          return;
+        }
         final sv = _flingTargetBox;
         if (sv == null || sv.isDisposed) {
           _flingController.stop();
@@ -195,7 +212,10 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface>
           widget.controller.onScrollChanged?.call(sv.nodeId, sv.scrollLeft, nextTop);
         }
       },
-      onDone: () => _flingTargetBox = null,
+      onDone: () {
+        _flingTargetBox = null;
+        _flingPageRoot = false;
+      },
     );
   }
 
@@ -222,17 +242,21 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface>
   void _handlePointerDown(PointerDownEvent e) {
     _flingController.stop();
     _flingTargetBox = null;
-    final rootChild = widget.controller.rootRenderBox.child;
-    final hit = rootChild?.hitTestSkylineNode(e.localPosition);
+    _flingPageRoot = false;
+    final rootBox = widget.controller.rootRenderBox;
+    final rootChild = rootBox.child;
+    final Offset contentPos = e.localPosition + Offset(0, rootBox.pageScrollTop);
+    final hit = rootChild?.hitTestSkylineNode(contentPos);
     _arena.begin(
       e.pointer,
       e.localPosition,
       e.timeStamp.inMilliseconds,
       canEdgeSwipeBack: false,
     );
-    _activeScrollBox = rootChild?.findScrollViewAt(e.localPosition);
-    _activeSwiperBox = rootChild?.findSwiperAt(e.localPosition);
-    _activeSheetBox = rootChild?.findDraggableSheetAt(e.localPosition);
+    _activeScrollBox = rootChild?.findScrollViewAt(contentPos);
+    _activeSwiperBox = rootChild?.findSwiperAt(contentPos);
+    _activeSheetBox = rootChild?.findDraggableSheetAt(contentPos);
+    _activePageScroll = _activeScrollBox == null && rootBox.maxPageScrollTop > 1.0;
     widget.controller.onPointerEvent?.call(
       tinySkylineEvtPointerDown,
       hit?.nodeId ?? invalidNodeId,
@@ -268,9 +292,17 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface>
       sh.markNeedsPaint();
     } else if (sv != null && sv.scrollProps != null) {
       _applyScrollDelta(sv, -step.dx, -step.dy);
+    } else if (_activePageScroll && _arena.axisLock == GestureAxisLock.vertical) {
+      final rootBox = widget.controller.rootRenderBox;
+      final double nextTop = (rootBox.pageScrollTop - step.dy).clamp(0.0, rootBox.maxPageScrollTop);
+      if ((nextTop - rootBox.pageScrollTop).abs() > 0.01) {
+        rootBox.setPageScrollTop(nextTop);
+        widget.controller.onPageScrollChanged?.call(nextTop);
+      }
     }
 
-    final hit = widget.controller.rootRenderBox.child?.hitTestSkylineNode(e.localPosition);
+    final rootBox = widget.controller.rootRenderBox;
+    final hit = rootBox.child?.hitTestSkylineNode(e.localPosition + Offset(0, rootBox.pageScrollTop));
     widget.controller.onPointerEvent?.call(
       tinySkylineEvtPointerMove,
       hit?.nodeId ?? invalidNodeId,
@@ -284,10 +316,12 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface>
     final bool wasDragged = _arena.movedBeyondSlop;
     final velocity = _arena.velocityPxPerSec;
     final sv = _activeScrollBox;
+    final bool wasPageScroll = _activePageScroll;
     final sw = _activeSwiperBox;
     final sh = _activeSheetBox;
     _arena.reset();
     _activeScrollBox = null;
+    _activePageScroll = false;
     _activeSwiperBox = null;
     _activeSheetBox = null;
 
@@ -310,6 +344,16 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface>
           bounces: sv.scrollProps!.bounces,
         );
       }
+    } else if (wasPageScroll && wasDragged && velocity.dy.abs() > 60.0) {
+      final rootBox = widget.controller.rootRenderBox;
+      _flingPageRoot = true;
+      _flingController.start(
+        position: rootBox.pageScrollTop,
+        velocity: -velocity.dy,
+        minExtent: 0.0,
+        maxExtent: rootBox.maxPageScrollTop,
+        bounces: true,
+      );
     }
 
     if (sw != null && sw.swiperState != null && sw.swiperState!.dragOffset.abs() > 0.5) {
@@ -328,7 +372,8 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface>
       sh.markNeedsPaint();
     }
 
-    final hit = widget.controller.rootRenderBox.child?.hitTestSkylineNode(e.localPosition);
+    final rootBox = widget.controller.rootRenderBox;
+    final hit = rootBox.child?.hitTestSkylineNode(e.localPosition + Offset(0, rootBox.pageScrollTop));
     final int nodeId = hit?.nodeId ?? invalidNodeId;
     widget.controller.onPointerEvent?.call(
       tinySkylineEvtPointerUp,
@@ -355,6 +400,7 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface>
     if (_arena.activePointerId != e.pointer) return;
     _arena.reset();
     _activeScrollBox = null;
+    _activePageScroll = false;
     _activeSwiperBox = null;
     _activeSheetBox = null;
     widget.controller.onPointerEvent?.call(
@@ -367,9 +413,18 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface>
 
   void _handlePointerSignal(PointerSignalEvent e) {
     if (e is PointerScrollEvent) {
-      final sv = widget.controller.rootRenderBox.child?.findScrollViewAt(e.localPosition);
+      final rootBox = widget.controller.rootRenderBox;
+      final Offset contentPos = e.localPosition + Offset(0, rootBox.pageScrollTop);
+      final sv = rootBox.child?.findScrollViewAt(contentPos);
       if (sv != null && sv.scrollProps != null) {
         _applyScrollDelta(sv, e.scrollDelta.dx, e.scrollDelta.dy);
+      } else if (rootBox.maxPageScrollTop > 1.0) {
+        final double nextTop =
+            (rootBox.pageScrollTop + e.scrollDelta.dy).clamp(0.0, rootBox.maxPageScrollTop);
+        if ((nextTop - rootBox.pageScrollTop).abs() > 0.01) {
+          rootBox.setPageScrollTop(nextTop);
+          widget.controller.onPageScrollChanged?.call(nextTop);
+        }
       }
     }
   }
@@ -521,6 +576,8 @@ class _SkylineEngineAppState extends State<SkylineEngineApp> {
   TinySkylineFfi? _ffi;
   RegisteredDartTable? _registeredTable;
   int _windowId = 0;
+  String? _appRootPath;
+  String? _appId;
   late final SkylinePageStackController _stackController;
   final Map<int, SkylinePageController> _pages = <int, SkylinePageController>{};
   bool _framePending = false;
@@ -544,10 +601,15 @@ class _SkylineEngineAppState extends State<SkylineEngineApp> {
   }
 
   int _resolveWindowId(TinySkylineFfi ffi) {
+    final route = ui.PlatformDispatcher.instance.defaultRouteName;
+    final uri = Uri.tryParse(route);
+    if (uri != null) {
+      _appRootPath = uri.queryParameters['appRoot'];
+      _appId = uri.queryParameters['appId'];
+    }
     if (widget.windowId != null && widget.windowId! > 0) {
       return widget.windowId!;
     }
-    final route = ui.PlatformDispatcher.instance.defaultRouteName;
     final match = RegExp(r'/window/(\d+)').firstMatch(route);
     if (match != null) {
       final parsed = int.tryParse(match.group(1)!);
@@ -624,6 +686,7 @@ class _SkylineEngineAppState extends State<SkylineEngineApp> {
       _framePending = false;
       _runBeginFrame(timestamp.inMicroseconds);
     });
+    SchedulerBinding.instance.scheduleFrame();
   }
 
   void _runBeginFrame(int timestampUs) {
@@ -635,6 +698,7 @@ class _SkylineEngineAppState extends State<SkylineEngineApp> {
   SkylinePageController _ensurePageController(int pageId) {
     return _pages.putIfAbsent(pageId, () {
       return SkylinePageController(
+        imageCache: SkylineImageCache(appRootPath: _appRootPath, appId: _appId),
         calculateLayout: (int rootId, double availW, double availH) {
           final ffi = _ffi;
           if (ffi == null || _windowId <= 0) return const <SkylineLayoutRect>[];
@@ -678,6 +742,9 @@ class _SkylineEngineAppState extends State<SkylineEngineApp> {
             eventKind: kind,
             payload: payload,
           );
+        },
+        onPageScrollChanged: (double scrollTop) {
+          _ffi?.setPageScrollTop(_windowId, pageId, scrollTop);
         },
         onScrollChanged: (int nodeId, double left, double top) {
           final raw = _ffi?.scrollNodeTo(
