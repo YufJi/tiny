@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:skyline_flutter/core/ffi_bindings.dart';
@@ -157,6 +158,64 @@ void main() {
     await tester.pump();
     expect(controller.registry[4]!.scrollLeft, greaterThan(50));
     expect(reported.any((r) => r.id == 4 && r.left > 50), isTrue);
+
+    controller.dispose();
+  });
+
+  testWidgets('MarkLayoutDirty relayouts children when root constraints are unchanged', (
+    WidgetTester tester,
+  ) async {
+    late SkylinePageController controller;
+    var expanded = false;
+    controller = SkylinePageController(
+      calculateLayout: (int rootId, double availW, double availH) => <SkylineLayoutRect>[
+        SkylineLayoutRect(nodeId: 1, left: 0, top: 0, width: availW, height: availH),
+        SkylineLayoutRect(nodeId: 2, left: 0, top: 0, width: availW, height: expanded ? 200 : 48),
+        SkylineLayoutRect(
+          nodeId: 3,
+          left: 10,
+          top: expanded ? 80 : 0,
+          width: availW - 20,
+          height: expanded ? 100 : 0,
+        ),
+      ],
+    );
+    controller.applyOps(const <RenderOp>[
+      CreateNodeOp(nodeId: 1, kind: RenderNodeKind.view),
+      CreateNodeOp(nodeId: 2, kind: RenderNodeKind.view),
+      CreateNodeOp(nodeId: 3, kind: RenderNodeKind.view),
+      AppendChildOp(parent: 1, child: 2),
+      AppendChildOp(parent: 2, child: 3),
+      SetRootOp(nodeId: 1),
+    ]);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SizedBox(
+            width: 375,
+            height: 667,
+            child: SkylinePageSurface(controller: controller),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final rootSize = controller.registry[1]!.size;
+    expect(rootSize.width, 375);
+    expect(controller.registry[2]!.size, const Size(375, 48));
+    expect(controller.registry[3]!.size, const Size(355, 0));
+
+    expanded = true;
+    controller.applyOps(const <RenderOp>[MarkLayoutDirtyOp(nodeId: 1)]);
+    await tester.pump();
+
+    expect(controller.registry[1]!.size, rootSize);
+    expect(controller.registry[2]!.size, const Size(375, 200));
+    expect(controller.registry[3]!.size, const Size(355, 100));
+    expect((controller.registry[3]!.parentData! as BoxParentData).offset, const Offset(10, 80));
 
     controller.dispose();
   });

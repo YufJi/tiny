@@ -749,12 +749,28 @@ class RenderSkylineRootBox extends RenderBox
     if (rootId == null || rootChild == null) return;
 
     final rects = calculateLayout(rootId, availW, availH);
+    final dirtyParents = <RenderSkylineBox>{};
     for (final rect in rects) {
       final node = lookupNode(rect.nodeId);
-      if (node != null) {
-        node.computedOffset = Offset(rect.left, rect.top);
-        node.computedSize = Size(rect.width, rect.height);
+      if (node == null) continue;
+      final nextOffset = Offset(rect.left, rect.top);
+      final nextSize = Size(rect.width, rect.height);
+      if (node.computedOffset != nextOffset || node.computedSize != nextSize) {
+        final parent = node.parent;
+        if (parent is RenderSkylineBox) dirtyParents.add(parent);
       }
+      node.computedOffset = nextOffset;
+      node.computedSize = nextSize;
+    }
+    // Flutter caches a child's layout by its constraints, so a box whose engine
+    // result changed is not laid out again unless its parent is invalidated.
+    // Mutating descendants is only allowed inside a layout callback.
+    if (dirtyParents.isNotEmpty) {
+      invokeLayoutCallback<BoxConstraints>((BoxConstraints _) {
+        for (final parent in dirtyParents) {
+          parent.markNeedsLayout();
+        }
+      });
     }
 
     rootChild.layout(BoxConstraints.tight(rootChild.computedSize), parentUsesSize: true);
