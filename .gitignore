@@ -10,7 +10,6 @@ tests/e2e/**/project.private.config.json
 components/web/src/generated/
 sdks/*/src/generated/
 examples/*/public/miniprogram/
-.agents/
 skills-lock.json
 .scratch/
 .pnpm-store/
