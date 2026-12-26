@@ -142,6 +142,8 @@ export type LogicTreeAdapterOptions = {
   selectBackend?: PageBackendSelector
   /** Optional host/glue-supplied built-in component provider (keeps kernel pure). */
   builtinComponents?: BuiltinComponentProvider
+  /** Optional host hook resolving `.fields({ node: true })` / `.node()` handles. */
+  resolveSelectorNode?: import('./query').SelectorNodeResolver
 }
 
 /**
@@ -184,6 +186,7 @@ export class LogicTreeAdapter {
   private readonly nodeOperationLedger?: NodeOperationLedger
   private readonly onDataChange?: (pageId: string) => void
   private readonly builtinComponents?: BuiltinComponentProvider
+  private readonly resolveSelectorNode?: import('./query').SelectorNodeResolver
   private readonly intersectionObservers = new Map<string, {
     callbacks: Map<string, (entry: Record<string, unknown>) => void>
     selectorByViewId: Map<string, string>
@@ -195,6 +198,7 @@ export class LogicTreeAdapter {
     this.nodeOperationLedger = options.nodeOperationLedger
     this.onDataChange = options.onDataChange
     this.builtinComponents = options.builtinComponents
+    this.resolveSelectorNode = options.resolveSelectorNode
     const recordNodeOp = options.nodeOperations || options.nodeOperationLedger
       ? (operation: NodeOperation) => {
           this.nodeOperationLedger?.record(operation)
@@ -1069,7 +1073,7 @@ export class LogicTreeAdapter {
     const node = findLogicNodeByElement(component)
       ?? firstPageTree?.root
       ?? this.backend.getRootNode()
-    const pageId = this.pageIdFor(node)
+    const pageId = this.pageIdFor(component)
     return createLogicSelectorQuery(
       this.backend,
       node,
@@ -1077,6 +1081,8 @@ export class LogicTreeAdapter {
       this.queryView
         ? (request) => this.queryView!({ ...request, ...(pageId ? { pageId } : {}) })
         : undefined,
+      this.resolveSelectorNode,
+      pageId,
     )
   }
 

@@ -41,20 +41,6 @@ export function createNativeCoverBehavior(space: glassEasel.ComponentSpace) {
         runtime._args = {}
         runtime._childViews = []
         bindHostListeners(this, {
-          tap: (event) => (this as unknown as { stopPropagation: (event: unknown) => void })
-            .stopPropagation(event),
-          longtap: (event) => (this as unknown as { stopPropagation: (event: unknown) => void })
-            .stopPropagation(event),
-          longpress: (event) => (this as unknown as { stopPropagation: (event: unknown) => void })
-            .stopPropagation(event),
-          touchstart: (event) => (this as unknown as { stopPropagation: (event: unknown) => void })
-            .stopPropagation(event),
-          touchmove: (event) => (this as unknown as { stopPropagation: (event: unknown) => void })
-            .stopPropagation(event),
-          touchend: (event) => (this as unknown as { stopPropagation: (event: unknown) => void })
-            .stopPropagation(event),
-          touchcancel: (event) => (this as unknown as { stopPropagation: (event: unknown) => void })
-            .stopPropagation(event),
           animationstart: () => (this as unknown as { animationStart: () => void }).animationStart(),
           animationend: () => (this as unknown as { animationEnd: () => void }).animationEnd(),
         })

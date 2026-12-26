@@ -164,14 +164,18 @@ export function defineMap(ctx: BuiltinContext): BuiltinDefinition {
           const top = height / 2 + point.y - center.y
           if (left < -40 || left > width + 40 || top < -40 || top > height + 40) continue
           const element = document.createElement('div')
-          element.className = 'wx-map-marker'
+          element.className = 'wx-map-marker tiny-builtin-map--wx-map-marker'
           element.style.left = `${left - 8}px`
           element.style.top = `${top - 18}px`
           element.style.width = `${Number(marker.width) || 16}px`
           element.style.height = `${Number(marker.height) || 16}px`
           element.dataset.markerId = String(marker.id ?? '')
+          if ('title' in marker && marker.title) {
+            element.title = String(marker.title)
+          }
           if (marker.iconPath) {
             const image = document.createElement('img')
+            image.className = 'tiny-builtin-map--tiny-builtin-tag-img'
             image.src = ctx.options.resolveAssetUrl?.(String(marker.iconPath), this)
               ?? String(marker.iconPath)
             image.alt = ''
@@ -189,7 +193,7 @@ export function defineMap(ctx: BuiltinContext): BuiltinDefinition {
         layer.replaceChildren(fragment)
         if (this.data.showLocation && !layer.querySelector('.wx-map-location')) {
           const location = document.createElement('div')
-          location.className = 'wx-map-location'
+          location.className = 'wx-map-location tiny-builtin-map--wx-map-location'
           layer.appendChild(location)
         } else if (!this.data.showLocation) {
           layer.querySelector('.wx-map-location')?.remove()

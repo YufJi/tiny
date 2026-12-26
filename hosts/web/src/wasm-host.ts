@@ -704,10 +704,19 @@ export class WasmBrowserHost {
   private async runHostRequest(action: Extract<CoreAction, { type: 'renderHostRequest' }>): Promise<void> {
     try {
       let result: unknown
-      if (!this.options.onHostRequest) {
+      const apiHandler = action.method.startsWith('navigation.')
+        ? this.options.apiHandlers?.[action.method]
+        : undefined
+      if (apiHandler) {
+        result = await apiHandler(
+          (action.payload ?? {}) as Record<string, unknown>,
+          { pageId: action.pageId },
+        )
+      } else if (!this.options.onHostRequest) {
         throw new Error(`unsupported host request: ${action.method}`)
+      } else {
+        result = await this.options.onHostRequest(action.method, action.payload, { pageId: action.pageId })
       }
-      result = await this.options.onHostRequest(action.method, action.payload, { pageId: action.pageId })
       this.finishRenderHostRequest(action.requestId, result)
     } catch (error) {
       this.finishRenderHostRequest(

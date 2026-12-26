@@ -452,6 +452,9 @@ export function applyHostProps(component: AnyComponent, props: Record<string, un
   if (!element?.setAttribute) return
   for (const [name, value] of Object.entries(props ?? {})) {
     if (value === undefined || name === WXS_PROPS_PROP || name === WXS_DYNAMIC_PROP) continue
+    if (name === 'id') {
+      ;(component as unknown as { id?: string }).id = String(value)
+    }
     // Boolean props are presence-only host attributes (`disabled`, `hidden`,
     // `plain`, ...). Writing `"false"` would still match `[disabled]`-style
     // selectors and make the host look/behave disabled, so clear the attribute.
@@ -1423,6 +1426,11 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
         if (serviceEventDepth > 0) return
         const original = (event as unknown as { getOriginalEvent?: () => unknown })
           .getOriginalEvent?.()
+        // A built-in component (e.g. disabled `<button>`) suppresses template
+        // delivery on the host itself via `event.preventDefault()`.
+        if ((event as unknown as { defaultPrevented?: () => boolean }).defaultPrevented?.() === true) {
+          return
+        }
         // A built-in component (canvas) re-dispatches a normalized event and
         // marks the raw one; only forward the normalized copy.
         if (!shouldForwardGlassEvent(binding.name, original)) return
@@ -2316,6 +2324,11 @@ export function createGlassRenderTree(options: GlassRenderTreeOptions = {}): Gla
       }
     }
     if (Object.keys(effectiveProps).length > 0) applyHostProps(component, effectiveProps)
+    if (removedProps?.includes('id')) {
+      ;(component as unknown as { id?: string }).id = ''
+      ;(component.getBackendElement() as unknown as { removeAttribute?: (name: string) => void } | null)
+        ?.removeAttribute?.('id')
+    }
     const external = node.externalClasses ?? externalByNode.get(node.id!)
     externalByNode.set(node.id!, external)
     if (!changedProps || Object.hasOwn(changedProps, 'class') || removedProps?.includes('class')) {

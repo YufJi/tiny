@@ -518,4 +518,50 @@ describe('service-owned node operations render path', () => {
     expect(usa.data.checked).toBe(true)
     expect(fra.data.checked).toBe(false)
   })
+
+  test('label for= resolves target created with setId node-op in split-tree mode', () => {
+    const tree = createGlassRenderTree({
+      backend: new glassEasel.EmptyBackendContext(),
+    })
+    tree.mountServicePage({
+      pageId: 'page-1',
+      rootViewId: 'page-root',
+      pagePath: PAGE_PATH,
+      scope: 'page-service-node',
+      nodeOps: [
+        {
+          op: 'createComponent',
+          id: 'page-root',
+          shadowId: 'page-shadow',
+          tag: 'page',
+          slotMode: 2,
+          writeIdToDOM: true,
+        },
+        { op: 'setComponentPath', id: 'page-root', path: PAGE_PATH },
+        { op: 'createElement', id: 'group', tag: 'radio-group' },
+        { op: 'createElement', id: 'radio-usa', tag: 'radio' },
+        { op: 'setId', id: 'radio-usa', value: 'lbl-r1' },
+        { op: 'setAttribute', id: 'radio-usa', name: 'value', value: 'USA' },
+        { op: 'createElement', id: 'radio-chn', tag: 'radio' },
+        { op: 'setId', id: 'radio-chn', value: 'lbl-r2' },
+        { op: 'setAttribute', id: 'radio-chn', name: 'value', value: 'CHN' },
+        { op: 'setAttribute', id: 'radio-chn', name: 'checked', value: 'true' },
+        { op: 'createElement', id: 'label-usa', tag: 'label' },
+        { op: 'setAttribute', id: 'label-usa', name: 'for', value: 'lbl-r1' },
+        { op: 'appendChild', parent: 'group', child: 'radio-usa' },
+        { op: 'appendChild', parent: 'group', child: 'label-usa' },
+        { op: 'appendChild', parent: 'group', child: 'radio-chn' },
+        { op: 'appendChild', parent: 'page-shadow', child: 'group' },
+      ],
+    })
+    const usa = tree.getNode('radio-usa') as unknown as { data: { checked: boolean } }
+    const chn = tree.getNode('radio-chn') as unknown as { data: { checked: boolean } }
+    const labelUsa = tree.getNode('label-usa') as unknown as { onTap: (evt: unknown) => void }
+    expect(usa.data.checked).toBe(false)
+    expect(chn.data.checked).toBe(true)
+
+    labelUsa.onTap({ target: labelUsa, detail: {} })
+    expect(usa.data.checked).toBe(true)
+    expect(chn.data.checked).toBe(false)
+  })
 })

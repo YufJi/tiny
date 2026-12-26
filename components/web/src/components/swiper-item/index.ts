@@ -39,10 +39,33 @@ export function defineSwiperItem(ctx: BuiltinContext): BuiltinDefinition {
           element.style.height = '100%'
         }
         runtime._originalDisplay = element?.style?.display ?? ''
+        ;(this as unknown as { _notifySwiper?: () => void })._notifySwiper?.()
+      },
+      detached() {
+        const runtime = this as unknown as SwiperItemRuntime
+        runtime._attached = false
+        ;(this as unknown as { _notifySwiper?: () => void })._notifySwiper?.()
       },
     },
     options: ctx.hostOptions('swiper-item', { multipleSlots: true }),
     methods: {
+      _notifySwiper() {
+        let node = (this as unknown as { parentNode?: unknown }).parentNode as {
+          asGeneralComponent?: () => {
+            is?: string
+            _onChildItemMutation?: () => void
+          } | null
+          parentNode?: unknown
+        } | null
+        for (let depth = 0; node && depth < 20; depth += 1) {
+          const parent = node.asGeneralComponent?.()
+          if (parent?.is === builtinDefinitionName('swiper')) {
+            parent._onChildItemMutation?.()
+            return
+          }
+          node = node.parentNode as typeof node
+        }
+      },
       itemIdChanged(value: string, previous: string) {
         let node = (this as unknown as { parentNode?: unknown }).parentNode as {
           asGeneralComponent?: () => {

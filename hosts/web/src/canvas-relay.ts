@@ -17,17 +17,21 @@ export type CanvasHandoffRelayOptions = {
 export function installCanvasHandoffRelay(
   options: CanvasHandoffRelayOptions,
 ): () => void {
-  const targetOrigin = window.location.origin === 'null' ? '*' : window.location.origin
+  const targetOriginFor = (origin?: string): string => {
+    if (origin === 'null' || window.location.origin === 'null') return '*'
+    return window.location.origin
+  }
+  let serviceOrigin: string | undefined
   const serviceWindow = options.serviceIframe.contentWindow
   const sendToService = (payload: Record<string, unknown>, transfer: Transferable[] = []): void => {
     try {
-      serviceWindow?.postMessage(payload, targetOrigin, transfer)
+      serviceWindow?.postMessage(payload, targetOriginFor(serviceOrigin), transfer)
     } catch {
       // The service iframe may already be gone.
     }
   }
   const listener = (event: MessageEvent) => {
-    if (event.origin !== window.location.origin) return
+    if (event.origin !== 'null' && event.origin !== window.location.origin) return
     const data = event.data as {
       type?: string
       token?: string
@@ -37,6 +41,7 @@ export function installCanvasHandoffRelay(
     } | undefined
     if (!data?.type || !data.token) return
     if (event.source === serviceWindow && data.type === BROWSER_RUNTIME_NAMES.canvasRequest) {
+      serviceOrigin = event.origin
       const deliver = (attempt: number): void => {
         const renderWindow = options.getRenderIframe(data.pageId)?.contentWindow
         if (!renderWindow) {
@@ -52,7 +57,7 @@ export function installCanvasHandoffRelay(
           return
         }
         try {
-          renderWindow.postMessage(data, targetOrigin)
+          renderWindow.postMessage(data, '*')
         } catch {
           sendToService({
             type: BROWSER_RUNTIME_NAMES.canvasError,

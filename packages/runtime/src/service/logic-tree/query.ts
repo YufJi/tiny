@@ -118,10 +118,22 @@ export function snapshotLogicNode(
 type Selection = {
   selector: string
   all: boolean
+  wantsNode?: boolean
   rectCallback?: (value: unknown) => void
   fieldsCallback?: (value: unknown) => void
   nodeCallback?: (value: unknown) => void
 }
+
+/** Host-provided node handle resolution for `.fields({ node: true })` / `.node()`. */
+export type SelectorNodeRequest = {
+  selector: string
+  pageId?: string
+  id?: string
+  width: number
+  height: number
+}
+
+export type SelectorNodeResolver = (request: SelectorNodeRequest) => Promise<unknown>
 
 /** Render-side selector query, scoped to the component that owns the nodes. */
 export type QueryViewRequest = {
@@ -146,6 +158,8 @@ export function createLogicSelectorQuery(
   root: LogicBackendElement,
   measure?: (viewIds: string[]) => Promise<Record<string, ViewRect>>,
   queryView?: (request: QueryViewRequest) => Promise<QueryViewResult>,
+  resolveNode?: SelectorNodeResolver,
+  pageId?: string,
 ): Record<string, unknown> {
   const selections: Selection[] = []
   let execCallback: ((results: unknown[]) => void) | undefined
@@ -175,10 +189,25 @@ export function createLogicSelectorQuery(
           const fallback = scoped[index]
           return fallback ? { ...node, ...fallback } : node
         })
-        const value = selection.all ? withRects : (withRects[0] ?? null)
+        let resolvedHandle: unknown = null
+        if (selection.wantsNode && resolveNode) {
+          const first = withRects[0]
+          resolvedHandle = await resolveNode({
+            selector: selection.selector,
+            ...(pageId ? { pageId } : {}),
+            ...(first?.id ? { id: first.id } : {}),
+            width: Number(first?.width ?? 0) || 0,
+            height: Number(first?.height ?? 0) || 0,
+          }).catch(() => null)
+        }
+        const value = selection.all
+          ? withRects
+          : (selection.wantsNode
+              ? (withRects[0] ? { ...withRects[0], node: resolvedHandle } : (resolvedHandle ? { node: resolvedHandle } : null))
+              : (withRects[0] ?? null))
         selection.rectCallback?.(value)
         selection.fieldsCallback?.(value)
-        selection.nodeCallback?.(null)
+        selection.nodeCallback?.(resolvedHandle)
         results.push(value)
       }
       execCallback?.(results)
@@ -193,11 +222,13 @@ export function createLogicSelectorQuery(
         selection.rectCallback = callback
         return api
       },
-      fields: (_options: Record<string, unknown>, callback?: (value: unknown) => void) => {
+      fields: (options: Record<string, unknown>, callback?: (value: unknown) => void) => {
+        if (options?.node === true) selection.wantsNode = true
         selection.fieldsCallback = callback
         return api
       },
       node: (callback?: (value: unknown) => void) => {
+        selection.wantsNode = true
         selection.nodeCallback = callback
         return api
       },

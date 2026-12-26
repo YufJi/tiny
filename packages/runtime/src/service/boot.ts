@@ -90,6 +90,8 @@ export type ServiceThreadOptions = {
    * directly into Rust `skyline-core` (ADR-0036 Phase 3 / P1-4).
    */
   skylineBackend?: SkylineNativeBackend
+  /** Optional host hook resolving `.fields({ node: true })` / `.node()` handles. */
+  resolveSelectorNode?: import('./logic-tree/query').SelectorNodeResolver
 }
 
 export type ServiceThreadRuntime = {
@@ -204,6 +206,7 @@ export function bootServiceThread(options: ServiceThreadOptions): ServiceThreadR
     ...(options.selectBackend ? { selectBackend: options.selectBackend } : {}),
     ...(options.builtinComponents ? { builtinComponents: options.builtinComponents } : {}),
     ...(options.skylineBackend ? { skylineBackend: options.skylineBackend } : {}),
+    ...(options.resolveSelectorNode ? { resolveSelectorNode: options.resolveSelectorNode } : {}),
     onError: (message) => registry.reportError(message),
   })
   const pages = new ServicePageStack({

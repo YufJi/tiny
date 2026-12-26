@@ -149,7 +149,7 @@ export function defineGridView(ctx: BuiltinContext): BuiltinDefinition {
         if (!root) return
         if ((type ?? this.data.type) === 'masonry') {
           root.style.display = 'block'
-          ;(this as unknown as { updateMasonry: (keep?: boolean) => void }).updateMasonry()
+          ;(this as unknown as { updateMasonry: (keep?: boolean) => void }).updateMasonry(false)
           return
         }
         const runtime = this as unknown as GridRuntime
@@ -230,7 +230,7 @@ export function defineGridView(ctx: BuiltinContext): BuiltinDefinition {
         child.style.transform = `translate(${shortest * childWidth + gapX * shortest}px, ${top}px)`
         columnHeights[shortest] = top + child.offsetHeight + gapY
       },
-      updateMasonry(keepColumns = true) {
+      updateMasonry(keepColumns = false) {
         const runtime = this as unknown as GridRuntime
         const root = rootOf(this)
         if (!root) return
@@ -280,7 +280,12 @@ export function defineGridView(ctx: BuiltinContext): BuiltinDefinition {
       },
       gridTemplateColumnsChanged() {
         const root = rootOf(this)
-        if (!root || this.data.type !== 'aligned') return
+        if (!root) return
+        if (this.data.type === 'masonry') {
+          ;(this as unknown as { updateMasonry: (keep?: boolean) => void }).updateMasonry(false)
+          return
+        }
+        if (this.data.type !== 'aligned') return
         const runtime = this as unknown as GridRuntime
         const maxExtent = runtime.normalizeSize?.(this.data.maxCrossAxisExtent) ?? 0
         if (maxExtent > 0) {

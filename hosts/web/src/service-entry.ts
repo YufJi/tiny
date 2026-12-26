@@ -138,6 +138,18 @@ export function bootServiceEntry(options: ServiceEntryOptions): void {
         ? { hostCapabilities: new Set(options.apiCapabilities) }
         : {}),
       onPageRelease: (pageId) => canvas.releaseCanvasNode?.({ pageId }),
+      resolveSelectorNode: async ({ selector, pageId, id, width, height }) => (
+        (await canvas.acquireCanvasNode?.({
+          selector,
+          pageId: pageId ?? runtime?.activePage?.pageId,
+          canvasId: id ?? '',
+          width,
+          height,
+          resolveAssetUrl: (src) => (
+            options.resolveAssetUrl(src, { sourcePath: runtime?.activePage?.path ?? '' }) ?? undefined
+          ),
+        })) ?? null
+      ),
     })
   }, { sendSync })
 }

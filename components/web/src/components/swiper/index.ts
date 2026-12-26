@@ -266,12 +266,16 @@ export function defineSwiper(ctx: BuiltinContext): BuiltinDefinition {
         ;(this as unknown as { _resetLayout: () => void })._resetLayout()
         if (this.data.autoplay) (this as unknown as { _scheduleAutoplay: () => void })._scheduleAutoplay()
         const host = runtime._host
-        if (typeof MutationObserver !== 'undefined' && host) {
+        const slideFrame = this._div('slideFrame')
+        if (typeof MutationObserver !== 'undefined' && (slideFrame ?? host)) {
           runtime._mutationObserver = new MutationObserver(() => {
             ;(this as unknown as { _itemListChanged: () => void })._itemListChanged()
             ;(this as unknown as { _resetLayout: () => void })._resetLayout()
           })
-          runtime._mutationObserver.observe(host as unknown as Node, { childList: true, subtree: false })
+          runtime._mutationObserver.observe((slideFrame ?? host) as unknown as Node, {
+            childList: true,
+            subtree: !slideFrame,
+          })
         }
         const windowRef = host?.ownerDocument?.defaultView ?? (typeof window !== 'undefined' ? window : undefined)
         if (windowRef?.addEventListener) {
@@ -292,9 +296,25 @@ export function defineSwiper(ctx: BuiltinContext): BuiltinDefinition {
         runtime._itemListDirty = false
         const host = runtime._host ?? runtime.getBackendElement?.() ?? null
         const queried = host?.querySelectorAll?.('tiny-swiper-item')
-        const list: SwiperItemBackend[] = queried && queried.length > 0
-          ? Array.from(queried)
-          : ((this as unknown as { childNodes?: SwiperItemBackend[] }).childNodes ?? [])
+        let list: SwiperItemBackend[] = []
+        if (queried && queried.length > 0) {
+          list = Array.from(queried)
+        } else {
+          const children = (this as unknown as {
+            childNodes?: Array<{
+              getBackendElement?: () => SwiperItemBackend | null
+              asGeneralComponent?: () => { is?: string; getBackendElement?: () => SwiperItemBackend | null } | null
+            }>
+          }).childNodes ?? []
+          for (const child of children) {
+            const comp = child.asGeneralComponent?.()
+            if (comp && comp.is !== builtinDefinitionName('swiper-item')) continue
+            const backend = (comp?.getBackendElement?.() ?? child.getBackendElement?.()) ?? null
+            if (backend && typeof backend.style === 'object') {
+              list.push(backend)
+            }
+          }
+        }
         runtime._items = list
         const map: Record<string, SwiperItemBackend> = {}
         for (const item of list) {
@@ -312,6 +332,18 @@ export function defineSwiper(ctx: BuiltinContext): BuiltinDefinition {
       _itemListChanged() {
         const runtime = this as unknown as SwiperRuntime
         runtime._itemListDirty = true
+      },
+      _onChildItemMutation() {
+        const runtime = this as unknown as SwiperRuntime & { _pendingItemRelayout?: boolean }
+        runtime._itemListDirty = true
+        if (!runtime._attached || runtime._pendingItemRelayout) return
+        runtime._pendingItemRelayout = true
+        Promise.resolve().then(() => {
+          runtime._pendingItemRelayout = false
+          if (runtime._attached) {
+            ;(this as unknown as { _resetLayout: () => void })._resetLayout()
+          }
+        })
       },
       _itemIdUpdated(_item: unknown, next: string, previous: string) {
         if (next === previous) return

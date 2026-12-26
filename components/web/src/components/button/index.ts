@@ -68,12 +68,20 @@ export function defineButton(ctx: BuiltinContext): BuiltinDefinition {
         bindHostListeners(this, {
           tap: (event) => {
             if (this.data.disabled) {
+              event.preventDefault()
               event.stopPropagation()
               return
             }
             ;(this as unknown as { handleTap: (event: unknown) => void }).handleTap(event)
           },
-          longpress: (event) => this.handleButtonLongPress(event),
+          longpress: (event) => {
+            if (this.data.disabled) {
+              event.preventDefault()
+              event.stopPropagation()
+              return
+            }
+            this.handleButtonLongPress(event)
+          },
           canceltap: () => {
             ;(this as unknown as { _longTapFired?: boolean })._longTapFired = true
           },

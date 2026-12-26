@@ -16,6 +16,20 @@ const TEXT_NODE = 3
 const ELEMENT_NODE = 1
 const SELECTABLE_REGION_CLASS = '__wa_selectable_region'
 
+function copyGlassElementRefs(source: Node, target: Node): void {
+  const src = source as Node & { __wxElement?: unknown }
+  const dst = target as Node & { __wxElement?: unknown }
+  if (src.__wxElement !== undefined) {
+    dst.__wxElement = src.__wxElement
+  }
+  const srcChildren = source.childNodes
+  const dstChildren = target.childNodes
+  const count = Math.min(srcChildren.length, dstChildren.length)
+  for (let i = 0; i < count; i += 1) {
+    copyGlassElementRefs(srcChildren[i], dstChildren[i])
+  }
+}
+
 /**
  * Mirrors WeChat's `wx-text`: the slotted content lives in a hidden `#raw`
  * node, and `#main` is rebuilt with decoded text and `<br>` line breaks.
@@ -99,7 +113,9 @@ export function defineText(ctx: BuiltinContext): BuiltinDefinition {
             node.nodeType === ELEMENT_NODE &&
             (node as Element).tagName.toLowerCase() === `${BUILTIN_HOST_TAG_PREFIX}text`
           ) {
-            fragment.appendChild(node.cloneNode(true))
+            const clone = node.cloneNode(true)
+            copyGlassElementRefs(node, clone)
+            fragment.appendChild(clone)
           }
         }
         main.replaceChildren(fragment)

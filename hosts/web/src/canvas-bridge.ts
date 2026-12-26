@@ -14,6 +14,7 @@ function postTargetOrigin(): string {
 }
 
 function isSameOrigin(origin: string): boolean {
+  if (!window.location || window.location.origin === 'null') return true
   return origin === window.location.origin
 }
 
@@ -540,6 +541,14 @@ export function createBrowserCanvasAdapter(options: {
         const existing = nodes.get(key)
         if (existing && (existing.surfaceId ?? '') === (result.surfaceId ?? '')) {
           return existing.node
+        }
+        if (result.surfaceId) {
+          for (const entry of nodes.values()) {
+            if (entry.surfaceId === result.surfaceId) {
+              nodes.set(key, entry)
+              return entry.node
+            }
+          }
         }
         disposeKey(key)
         return null

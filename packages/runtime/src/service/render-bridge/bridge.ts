@@ -81,6 +81,8 @@ export type ServiceRenderBridgeOptions = RenderProjectionOptions & {
   builtinComponents?: BuiltinComponentProvider
   /** Optional zero-JSON native Skyline backend bypassing bridge serialization for nodeOps. */
   skylineBackend?: SkylineNativeBackend
+  /** Optional host hook resolving `.fields({ node: true })` / `.node()` handles. */
+  resolveSelectorNode?: import('../logic-tree/query').SelectorNodeResolver
 }
 
 /**
@@ -181,6 +183,9 @@ export class ServiceRenderBridge implements ServiceRenderPort {
       ...(this.options.selectBackend ? { selectBackend: this.options.selectBackend } : {}),
       ...(this.options.builtinComponents
         ? { builtinComponents: this.options.builtinComponents }
+        : {}),
+      ...(this.options.resolveSelectorNode
+        ? { resolveSelectorNode: this.options.resolveSelectorNode }
         : {}),
       wxsScope: 'thread',
       nodeOperationLedger: this.nodeOperationLedger,

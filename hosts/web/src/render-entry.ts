@@ -20,6 +20,7 @@ export type RenderEntryOptions = GlassRenderEntryOptions & {
 /** Cleanup for the window listeners installed by the previous boot. */
 let disposePageLifecycle: (() => void) | undefined
 let disposeRenderHostEvents: (() => void) | undefined
+let disposeNavigationBarBridge: (() => void) | undefined
 
 /**
  * Boot the render thread of a Web host.
@@ -69,5 +70,32 @@ export function bootRenderEntry(options: RenderEntryOptions = {}): void {
     // gesture would be reported once per boot.
     disposePageLifecycle?.()
     disposePageLifecycle = installPageLifecycleBridge(runtime.connection, () => pageBehavior)
+    disposeNavigationBarBridge?.()
+    if (typeof window !== 'undefined') {
+      let lastTitle: string | undefined
+      let lastLoading: boolean | undefined
+      const onNavigationBar = (event: Event): void => {
+        const detail = (event as CustomEvent<{ title?: string; loading?: boolean }>).detail
+        if (!detail) return
+        if (detail.title && detail.title !== lastTitle) {
+          lastTitle = detail.title
+          void runtime.connection.call('tree', 'hostRequest', {
+            method: 'navigation.title',
+            payload: { title: detail.title },
+          }).catch(() => undefined)
+        }
+        if (typeof detail.loading === 'boolean' && detail.loading !== lastLoading) {
+          lastLoading = detail.loading
+          void runtime.connection.call('tree', 'hostRequest', {
+            method: 'navigation.loading',
+            payload: { loading: detail.loading },
+          }).catch(() => undefined)
+        }
+      }
+      window.addEventListener('tiny:navigation-bar', onNavigationBar)
+      disposeNavigationBarBridge = () => {
+        window.removeEventListener('tiny:navigation-bar', onNavigationBar)
+      }
+    }
   })
 }

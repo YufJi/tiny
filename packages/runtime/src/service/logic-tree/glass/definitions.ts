@@ -499,9 +499,12 @@ export class GlassDefinitionRegistry {
           },
         ]),
       ) as Record<string, (...args: unknown[]) => unknown>
+      const resolveSelf = (self: glassEasel.GeneralComponent): glassEasel.GeneralComponent => (
+        adapter.host.resolveMethodCaller(self) ?? self
+      )
       if (this.host.logicQueryFactory) {
         methods.createSelectorQuery = function (this: glassEasel.GeneralComponent) {
-          return adapter.host.logicQueryFactory?.(this)
+          return adapter.host.logicQueryFactory?.(resolveSelf(this))
         }
       }
       methods.groupSetData = groupSetDataMethod
@@ -514,7 +517,7 @@ export class GlassDefinitionRegistry {
           callback?: unknown,
         ) {
           return adapter.host.logicAnimationFactory?.applyAnimatedStyle?.(
-            this,
+            resolveSelf(this),
             String(selector ?? ''),
             updater as () => unknown,
             options && typeof options === 'object' ? options as Record<string, unknown> : undefined,
@@ -533,7 +536,7 @@ export class GlassDefinitionRegistry {
             ? properties.filter((item): item is string => typeof item === 'string')
             : (typeof properties === 'string' ? [properties] : undefined)
           return adapter.host.logicAnimationFactory?.clearAnimatedStyle?.(
-            this,
+            resolveSelf(this),
             String(selector ?? ''),
             propList,
             typeof callback === 'function' ? callback as () => void : undefined,
@@ -546,7 +549,7 @@ export class GlassDefinitionRegistry {
           ...args: unknown[]
         ) {
           return adapter.host.logicIntersectionFactory?.(
-            this,
+            resolveSelf(this),
             args[0] as Record<string, unknown> | undefined,
           )
         }
@@ -557,7 +560,7 @@ export class GlassDefinitionRegistry {
           ...args: unknown[]
         ) {
           return adapter.host.logicAnimationFactory?.animate(
-            this,
+            resolveSelf(this),
             String(args[0] ?? ''),
             args[1],
             args[2],
@@ -569,7 +572,7 @@ export class GlassDefinitionRegistry {
           ...args: unknown[]
         ) {
           return adapter.host.logicAnimationFactory?.clear(
-            this,
+            resolveSelf(this),
             String(args[0] ?? ''),
             args[1],
             args[2],
