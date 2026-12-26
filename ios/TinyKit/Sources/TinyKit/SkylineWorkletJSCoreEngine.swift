@@ -19,14 +19,47 @@ final class SkylineWorkletJSCoreEngine: @unchecked Sendable {
       let bootstrap = """
         globalThis._WORKLET = true;
         globalThis.__tinyWorkletCache = Object.create(null);
+        globalThis.__tinyWrapClosure = function(obj, updates) {
+          if (!obj || typeof obj !== 'object') return obj;
+          if (typeof obj.__tinySharedId === 'number') {
+            var sid = obj.__tinySharedId;
+            var current = obj.value;
+            var proxy = { __tinySharedId: sid };
+            Object.defineProperty(proxy, 'value', {
+              enumerable: true,
+              get: function() { return current; },
+              set: function(next) { current = next; updates[String(sid)] = next; }
+            });
+            return proxy;
+          }
+          if (Array.isArray(obj)) {
+            return obj.map(function(item) { return globalThis.__tinyWrapClosure(item, updates); });
+          }
+          var out = {};
+          var keys = Object.keys(obj);
+          for (var i = 0; i < keys.length; i++) {
+            out[keys[i]] = globalThis.__tinyWrapClosure(obj[keys[i]], updates);
+          }
+          return out;
+        };
         globalThis.__tinyEvalWorklet = function(hash, code, closureJson) {
           var fn = globalThis.__tinyWorkletCache[hash];
           if (!fn) {
-            fn = new Function('jsThis', 'return (' + code + ').call(jsThis);');
+            fn = new Function('jsThis', 'evt', 'return (' + code + ').call(jsThis, evt);');
             globalThis.__tinyWorkletCache[hash] = fn;
           }
-          var closure = closureJson ? JSON.parse(closureJson) : {};
-          var result = fn({ _closure: closure });
+          var parsed = closureJson ? JSON.parse(closureJson) : {};
+          var updates = {};
+          if (parsed && typeof parsed === 'object' && 'event' in parsed && 'closure' in parsed) {
+            var wrapped = globalThis.__tinyWrapClosure(parsed.closure, updates);
+            var evtArg = { detail: parsed.event, ...parsed.event };
+            var res = fn({ _closure: wrapped }, evtArg);
+            if (Object.keys(updates).length > 0) {
+              return JSON.stringify({ sharedUpdates: updates });
+            }
+            return res && typeof res === 'object' ? JSON.stringify(res) : '';
+          }
+          var result = fn({ _closure: globalThis.__tinyWrapClosure(parsed, updates) }, undefined);
           return result && typeof result === 'object' ? JSON.stringify(result) : '';
         };
         """

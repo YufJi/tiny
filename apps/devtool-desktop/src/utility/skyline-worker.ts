@@ -6,14 +6,22 @@ import type { NativeWorkletHost } from '@tiny/api'
 import type { NodeOperation, SkylineNativeBackend } from '@tiny/runtime'
 import {
   SHARED_FRAME_HEADER_BYTES,
+  decodeSharedFrameHeader,
   encodeSharedFrameHeader,
   type DesktopSkylineFrameNotice,
   type DesktopSkylinePointerPayload,
-} from '../shared/protocol'
+} from '../shared/protocol.js'
 import {
   loadDesktopSkylineAddon,
   type TinyDesktopNativeAddon,
 } from '@tiny/desktop-skyline-embedder'
+
+export type SkylineSceneStyleInput = {
+  path: string
+  content?: string
+  bincodeBase64?: string
+  scopeId?: number
+}
 
 export type SkylineWorkerCommand =
   | { type: 'ensurePage'; pageId: string; width: number; height: number; dpr: number }
@@ -24,7 +32,40 @@ export type SkylineWorkerCommand =
   | { type: 'textInput'; jsonPayload: string }
   | { type: 'inspectPoint'; pageId: string; x: number; y: number }
   | { type: 'setHighlight'; pageId: string; nodeId: number; visible: boolean }
+  | { type: 'applyScene'; pageId: string; styles: SkylineSceneStyleInput[]; opsJson: string }
+  | { type: 'drainEvents' }
+  | { type: 'drainSlivers' }
   | { type: 'dispose' }
+
+function wrapWorkletClosure(
+  obj: unknown,
+  updates: Record<string, unknown>,
+): unknown {
+  if (!obj || typeof obj !== 'object') return obj
+  const rec = obj as Record<string, unknown>
+  if (typeof rec.__tinySharedId === 'number') {
+    const sid = rec.__tinySharedId
+    let current = rec.value
+    const proxy: Record<string, unknown> = { __tinySharedId: sid }
+    Object.defineProperty(proxy, 'value', {
+      enumerable: true,
+      get: () => current,
+      set: (next: unknown) => {
+        current = next
+        updates[String(sid)] = next
+      },
+    })
+    return proxy
+  }
+  if (Array.isArray(obj)) {
+    return obj.map((item) => wrapWorkletClosure(item, updates))
+  }
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(rec)) {
+    out[k] = wrapWorkletClosure(v, updates)
+  }
+  return out
+}
 
 /**
  * Isolated Worklet JS evaluator running inside the Electron `utilityProcess`
@@ -42,17 +83,34 @@ export class DesktopWorkletVmEvaluator {
     JSON,
     Date,
   })
-  private readonly compiled = new Map<number, (jsThis: { _closure: Record<string, unknown> }) => unknown>()
+  private readonly compiled = new Map<
+    number,
+    (jsThis: { _closure: Record<string, unknown> }, evt?: unknown) => unknown
+  >()
 
   evaluate(workletHash: number, asString: string, closureJson: string): string | null {
     let fn = this.compiled.get(workletHash)
     if (!fn) {
-      const script = new vm.Script(`(function(jsThis){ return (${asString}).call(jsThis); })`)
-      fn = script.runInContext(this.context) as (jsThis: { _closure: Record<string, unknown> }) => unknown
+      const script = new vm.Script(`(function(jsThis, evt){ return (${asString}).call(jsThis, evt); })`)
+      fn = script.runInContext(this.context) as (
+        jsThis: { _closure: Record<string, unknown> },
+        evt?: unknown,
+      ) => unknown
       this.compiled.set(workletHash, fn)
     }
-    const closure = closureJson ? (JSON.parse(closureJson) as Record<string, unknown>) : {}
-    const res = fn({ _closure: closure })
+    const parsed = closureJson ? (JSON.parse(closureJson) as Record<string, unknown>) : {}
+    const updates: Record<string, unknown> = {}
+    if (parsed && typeof parsed === 'object' && 'event' in parsed && 'closure' in parsed) {
+      const wrapped = wrapWorkletClosure(parsed.closure, updates) as Record<string, unknown>
+      const rawEvt = (parsed.event && typeof parsed.event === 'object' ? parsed.event : {}) as Record<string, unknown>
+      const res = fn({ _closure: wrapped }, { detail: rawEvt, ...rawEvt })
+      if (Object.keys(updates).length > 0) {
+        return JSON.stringify({ sharedUpdates: updates })
+      }
+      return res && typeof res === 'object' ? JSON.stringify(res) : null
+    }
+    const wrapped = wrapWorkletClosure(parsed, updates) as Record<string, unknown>
+    const res = fn({ _closure: wrapped }, undefined)
     return res && typeof res === 'object' ? JSON.stringify(res) : null
   }
 }
@@ -71,6 +129,7 @@ export class DesktopSkylineWorkerHost {
   readonly addon: TinyDesktopNativeAddon | null
   readonly sessionId: number
   readonly windowId: number
+  readonly hasFlutterEngine: boolean
   readonly workletVm = new DesktopWorkletVmEvaluator()
 
   private frameId = 0
@@ -80,6 +139,7 @@ export class DesktopSkylineWorkerHost {
   private dpr = 2
   private nextNumericPageId = 1
   private readonly pageIds = new Map<string, number>()
+  private readonly createdPages = new Set<number>()
 
   constructor(
     private readonly emitNotice: (notice: DesktopSkylineFrameNotice) => void,
@@ -116,15 +176,19 @@ export class DesktopSkylineWorkerHost {
     }
 
     this.addon = options.addon === undefined ? loadDesktopSkylineAddon() : options.addon
+    const engineLibPath = options.engineLibPath ?? process.env.TINY_FLUTTER_ENGINE_LIB ?? ''
+    const flutterAssetsPath = options.flutterAssetsPath ?? process.env.TINY_FLUTTER_ASSETS ?? ''
+    const icuDataPath = options.icuDataPath ?? process.env.TINY_FLUTTER_ICU_DATA ?? ''
+    this.hasFlutterEngine = Boolean(this.addon && engineLibPath && flutterAssetsPath)
     if (this.addon) {
       this.sessionId = this.addon.createSession(
         this.width,
         this.height,
         this.dpr,
         this.shmPath,
-        options.engineLibPath ?? process.env.TINY_FLUTTER_ENGINE_LIB ?? '',
-        options.flutterAssetsPath ?? process.env.TINY_FLUTTER_ASSETS ?? '',
-        options.icuDataPath ?? process.env.TINY_FLUTTER_ICU_DATA ?? '',
+        engineLibPath,
+        flutterAssetsPath,
+        icuDataPath,
       )
       this.windowId = this.sessionId > 0 ? this.addon.windowIdOf(this.sessionId) : 0
     } else {
@@ -142,6 +206,15 @@ export class DesktopSkylineWorkerHost {
     return id
   }
 
+  private ensureRustPage(pageId: string, width = this.width, height = this.height, dpr = this.dpr): number {
+    const pid = this.numericPageId(pageId)
+    if (this.addon && this.windowId > 0 && !this.createdPages.has(pid)) {
+      this.addon.createPage(this.windowId, pid, width, height, dpr)
+      this.createdPages.add(pid)
+    }
+    return pid
+  }
+
   /** Build a zero-Bridge `@tiny/runtime` `SkylineNativeBackend` wired directly to Rust. */
   createNativeBackend(): SkylineNativeBackend | null {
     const addon = this.addon
@@ -149,14 +222,14 @@ export class DesktopSkylineWorkerHost {
     const winId = this.windowId
     return {
       ensurePage: (pageId, width, height, dpr) => {
-        const pid = this.numericPageId(pageId)
-        addon.createPage(winId, pid, width, height, dpr)
+        this.ensureRustPage(pageId, width, height, dpr)
       },
       destroyPage: (pageId) => {
         const pid = this.pageIds.get(pageId)
         if (pid) {
           addon.destroyPage(winId, pid)
           this.pageIds.delete(pageId)
+          this.createdPages.delete(pid)
         }
       },
       clearStyleSheets: (pageId) => {
@@ -176,7 +249,12 @@ export class DesktopSkylineWorkerHost {
         addon.applyOpsJson(winId, pid, JSON.stringify(ops))
       },
       flush: () => {
-        addon.beginFrame(winId, Math.round(performance.now() * 1000))
+        // When a real Flutter Engine is running, `applyOpsJson` already wakes Dart's
+        // UI thread via `NativeCallable.listener` `schedule_frame`; never invoke
+        // `beginFrame` from Node's thread onto a live Dart isolate.
+        if (!this.hasFlutterEngine) {
+          addon.beginFrame(winId, Math.round(performance.now() * 1000))
+        }
       },
     }
   }
@@ -219,6 +297,103 @@ export class DesktopSkylineWorkerHost {
       unregisterStyleMapper: (mapperId) => {
         addon.workletUnregisterMapper(winId, mapperId)
       },
+      registerEventBinding: (params) => {
+        const pid = this.numericPageId(params.pageId)
+        addon.workletRegisterEventBinding(
+          winId,
+          pid,
+          params.nodeId,
+          params.eventName,
+          params.workletHash,
+          params.asString,
+          params.closureJson,
+        )
+      },
+      unregisterEventBinding: (params) => {
+        const pid = this.numericPageId(params.pageId)
+        addon.workletUnregisterEventBinding(winId, pid, params.nodeId, params.eventName)
+      },
+    }
+  }
+
+  setTextureId(pageId: string, nodeStrId: string, textureId: number): boolean {
+    if (!this.addon || this.windowId === 0) return false
+    const pid = this.pageIds.get(pageId)
+    if (!pid) return false
+    return this.addon.setTextureId(this.windowId, pid, nodeStrId, textureId) > 0
+  }
+
+  drainEvents(): unknown[] {
+    if (!this.addon || this.windowId === 0) return []
+    try {
+      const parsed = JSON.parse(this.addon.drainEventsJson(this.windowId))
+      return Array.isArray(parsed) ? parsed : []
+    } catch {
+      return []
+    }
+  }
+
+  drainSliverRequests(): unknown[] {
+    if (!this.addon || this.windowId === 0) return []
+    try {
+      const parsed = JSON.parse(this.addon.drainSliverRequestsJson(this.windowId))
+      return Array.isArray(parsed) ? parsed : []
+    } catch {
+      return []
+    }
+  }
+
+  applyScene(pageId: string, styles: SkylineSceneStyleInput[], opsJson: string): boolean {
+    if (!this.addon || this.windowId === 0) return false
+    const pid = this.ensureRustPage(pageId, this.width, this.height, this.dpr)
+    this.addon.clearStyleSheets(this.windowId, pid)
+    for (const sheet of styles) {
+      const scope = sheet.scopeId ?? 0
+      if (sheet.bincodeBase64) {
+        const bytes = Buffer.from(sheet.bincodeBase64, 'base64')
+        this.addon.appendBincodeStylesheet(this.windowId, pid, sheet.path, bytes, scope)
+      } else if (sheet.content !== undefined) {
+        this.addon.appendSourceStylesheet(this.windowId, pid, sheet.path, sheet.content, scope)
+      }
+    }
+    this.addon.applyOpsJson(this.windowId, pid, opsJson)
+    if (!this.hasFlutterEngine) {
+      this.addon.beginFrame(this.windowId, Math.round(performance.now() * 1000))
+    }
+    return true
+  }
+
+  /** Poll the shared-memory `"TSFM"` header written by Flutter Engine and emit `frameReady` if advanced. */
+  pollSharedFrameNotice(): DesktopSkylineFrameNotice | null {
+    let fd: number
+    try {
+      fd = fs.openSync(this.shmPath, 'r')
+    } catch {
+      return null
+    }
+    try {
+      const buf = new Uint8Array(SHARED_FRAME_HEADER_BYTES)
+      if (fs.readSync(fd, buf, 0, SHARED_FRAME_HEADER_BYTES, 0) < SHARED_FRAME_HEADER_BYTES) {
+        return null
+      }
+      const header = decodeSharedFrameHeader(buf)
+      if (!header || header.frameId === 0 || header.frameId <= this.frameId) {
+        return null
+      }
+      this.frameId = header.frameId
+      this.activeSlot = header.activeSlot
+      const notice: DesktopSkylineFrameNotice = {
+        sessionId: this.sessionId || 1,
+        shmPath: this.shmPath,
+        slotCapacityBytes: this.slotCapacityBytes,
+        frameId: header.frameId,
+        width: header.width,
+        height: header.height,
+      }
+      this.emitNotice(notice)
+      return notice
+    } finally {
+      fs.closeSync(fd)
     }
   }
 
@@ -244,10 +419,7 @@ export class DesktopSkylineWorkerHost {
         this.width = Math.max(1, Math.round(cmd.width))
         this.height = Math.max(1, Math.round(cmd.height))
         this.dpr = cmd.dpr > 0 ? cmd.dpr : 2
-        const pid = this.numericPageId(cmd.pageId)
-        if (this.addon && this.windowId > 0) {
-          this.addon.createPage(this.windowId, pid, this.width, this.height, this.dpr)
-        }
+        this.ensureRustPage(cmd.pageId, this.width, this.height, this.dpr)
         break
       }
       case 'resize':
@@ -281,11 +453,17 @@ export class DesktopSkylineWorkerHost {
       case 'destroyPage': {
         const pid = this.pageIds.get(cmd.pageId)
         this.pageIds.delete(cmd.pageId)
-        if (pid && this.addon && this.windowId > 0) {
-          this.addon.destroyPage(this.windowId, pid)
+        if (pid) {
+          this.createdPages.delete(pid)
+          if (this.addon && this.windowId > 0) {
+            this.addon.destroyPage(this.windowId, pid)
+          }
         }
         break
       }
+      case 'applyScene':
+        this.applyScene(cmd.pageId, cmd.styles, cmd.opsJson)
+        break
       case 'dispose':
         this.dispose()
         break
@@ -352,7 +530,7 @@ export class DesktopSkylineWorkerHost {
 
 const parentPort = (process as unknown as {
   parentPort?: {
-    on(event: 'message', listener: (e: { data: SkylineWorkerCommand }) => void): void
+    on(event: 'message', listener: (e: { data: SkylineWorkerCommand & { rpcId?: number } }) => void): void
     postMessage(msg: unknown): void
   }
 }).parentPort
@@ -361,13 +539,38 @@ if (parentPort) {
   const host = new DesktopSkylineWorkerHost((notice) => {
     parentPort.postMessage({ type: 'frameReady', notice })
   })
+  const pollTimer = setInterval(() => {
+    host.pollSharedFrameNotice()
+  }, 16)
+  pollTimer.unref?.()
+
   parentPort.on('message', (event) => {
-    if (event.data.type === 'inspectPoint') {
-      const hit = host.inspectPoint(event.data.pageId, event.data.x, event.data.y)
-      parentPort.postMessage({ type: 'inspectResult', hit })
+    const cmd = event.data
+    const rpcId = cmd.rpcId
+    if (cmd.type === 'inspectPoint') {
+      const hit = host.inspectPoint(cmd.pageId, cmd.x, cmd.y)
+      parentPort.postMessage({ type: 'rpcReply', rpcId, result: hit })
       return
     }
-    const info = host.handleCommand(event.data)
-    parentPort.postMessage({ type: 'ack', info })
+    if (cmd.type === 'applyScene') {
+      const ok = host.applyScene(cmd.pageId, cmd.styles, cmd.opsJson)
+      parentPort.postMessage({ type: 'rpcReply', rpcId, result: { ok } })
+      return
+    }
+    if (cmd.type === 'drainEvents') {
+      parentPort.postMessage({ type: 'rpcReply', rpcId, result: host.drainEvents() })
+      return
+    }
+    if (cmd.type === 'drainSlivers') {
+      parentPort.postMessage({ type: 'rpcReply', rpcId, result: host.drainSliverRequests() })
+      return
+    }
+    if (cmd.type === 'dispose') {
+      clearInterval(pollTimer)
+    }
+    const info = host.handleCommand(cmd)
+    if (rpcId !== undefined) {
+      parentPort.postMessage({ type: 'rpcReply', rpcId, result: info })
+    }
   })
 }

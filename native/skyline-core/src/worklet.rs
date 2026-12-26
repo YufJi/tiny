@@ -554,6 +554,20 @@ impl WorkletRuntime {
         self.event_bindings.push(binding);
     }
 
+    /// Remove a synchronous UI-thread Worklet event binding.
+    pub fn unregister_event_binding(
+        &mut self,
+        page_id: u32,
+        node_id: NodeId,
+        event_name: &str,
+    ) -> bool {
+        let before = self.event_bindings.len();
+        self.event_bindings.retain(|b| {
+            !(b.page_id == page_id && b.node_id == node_id && b.event_name == event_name)
+        });
+        self.event_bindings.len() != before
+    }
+
     /// Synchronously invoke matching UI-thread Worklet event handlers and apply any
     /// returned `{"sharedUpdates": {"<id>": <value>}}` straight into `SharedValue`s.
     pub fn dispatch_ui_event(
@@ -582,7 +596,11 @@ impl WorkletRuntime {
                 .and_then(|eval| eval(binding.worklet_hash, &binding.as_string, &combined));
             if let Some(raw) = result {
                 if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&raw) {
-                    if let Some(Value::Object(updates)) = map.get("sharedUpdates") {
+                    let updates = map
+                        .get("sharedUpdates")
+                        .or_else(|| map.get("__sharedUpdates"))
+                        .and_then(Value::as_object);
+                    if let Some(updates) = updates {
                         for (k, v) in updates {
                             if let Ok(sid) = k.parse::<SharedValueId>() {
                                 if self.set_shared(sid, v.clone()) {

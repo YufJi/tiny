@@ -297,6 +297,8 @@ pub struct ScrollChangeEvent {
     pub delta_y: f32,
     pub hit_upper: bool,
     pub hit_lower: bool,
+    pub upper_direction: String,
+    pub lower_direction: String,
 }
 
 /// Hit-test output for pointer/touch events on the Skyline surface.
@@ -317,6 +319,9 @@ pub struct HitTestResult {
     /// Ordered Skyline gesture handlers along `path` (innermost first).
     #[serde(default)]
     pub gestures: Vec<GestureTarget>,
+    /// True when the hit chain passes through a disabled form control (e.g. `<button disabled>`).
+    #[serde(default)]
+    pub disabled: bool,
 }
 
 /// Tree inspection snapshot for DevTools & acceptance assertions.

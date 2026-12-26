@@ -44,7 +44,8 @@ describe('@tiny/devtool-desktop (ADR-0036 Phase 4)', () => {
 
       const staging = new Uint8Array(worker.slotCapacityBytes)
       const copied1 = copyLatestFrameFromShmFile(worker.shmPath, worker.slotCapacityBytes, 0, staging)
-      expect(copied1).toEqual({ updated: true, frameId: 1, width: 4, height: 2, bytesWritten: 32 })
+      expect(copied1).toMatchObject({ updated: true, frameId: 1, width: 4, height: 2, bytesWritten: 32 })
+      expect([...(copied1.pixels ?? staging).subarray(0, 4)]).toEqual([7, 193, 96, 255])
       expect([...staging.subarray(0, 4)]).toEqual([7, 193, 96, 255])
 
       // Reading with same frameId skips redundant copy.
@@ -263,6 +264,25 @@ describe('@tiny/devtool-desktop (ADR-0036 Phase 4)', () => {
       worker.addon.beginFrame(worker.windowId, 0)
       worker.addon.beginFrame(worker.windowId, 50_000)
       expect(worklet!.getShared(sv)).toBeCloseTo(100, 1)
+
+      // Phase 2/3 closure: setTextureId, worklet event binding, reactive VM proxy & event drain.
+      expect(worker.setTextureId('page-1', 'card-1', 99)).toBe(true)
+      worklet!.registerEventBinding?.({
+        pageId: 'page-1',
+        nodeId: 'card-1',
+        eventName: 'onscrollupdate',
+        workletHash: 777,
+        asString: 'function(evt) { this._closure.sv.value = evt.detail.scrollTop; }',
+        closureJson: JSON.stringify({ sv: { __tinySharedId: sv } }),
+      })
+      const vmResp = worker.workletVm.evaluate(
+        777,
+        'function(evt) { this._closure.sv.value = evt.detail.scrollTop * 2; }',
+        JSON.stringify({ closure: { sv: { __tinySharedId: sv, value: 0 } }, event: { scrollTop: 42 } }),
+      )
+      expect(JSON.parse(vmResp ?? '{}')).toEqual({ sharedUpdates: { [String(sv)]: 84 } })
+      expect(Array.isArray(worker.drainEvents())).toBe(true)
+      expect(Array.isArray(worker.drainSliverRequests())).toBe(true)
     } finally {
       worker.dispose()
       fs.rmSync(tmpDir, { recursive: true, force: true })

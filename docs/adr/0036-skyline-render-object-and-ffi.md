@@ -218,12 +218,12 @@ loads `.fpcssb` ahead of source WXSS when present.
     `MethodChannel('tiny.skyline.live')`, UniFFI `RustSkylinePage` / `SkylineTextMeasurer`,
     `SkylineCoreTextMeasurer`, and transparent UIKit touch/`UITextField` overlays.
 - **Phase 2 — Slivers, physics, gestures, single-engine multi-page routing & same-layer**:
-  - `list-builder` / `grid-builder` lazy virtualizer, masonry `grid-view`, `sticky-header`,
-    `swiper`, `draggable-sheet`, `BouncingScrollSimulation`/`ClampingScrollSimulation`
+  - `list-builder` / `grid-builder` lazy virtualizer wired end-to-end (Flutter `SkylineSliverVirtualizer` -> Rust `tiny_skyline_mount/unmount_sliver_child` -> iOS `SkylineRenderSurface` `slivermount`/`sliverunmount` & Desktop `drainSliverRequestsJson` -> `@tiny/components-skyline` `bind:itemmount`/`bind:itemunmount`), masonry `grid-view`, `sticky-header`,
+    `swiper`, `draggable-sheet` (live visual `sheetTranslateY` + hit-test sync), `BouncingScrollSimulation`/`ClampingScrollSimulation`
     inertial scrolling (both `<scroll-view>` and page-root scrolling), pull-to-refresh
-    `refresher`, nested scroll handoff, `<snapshot>` PNG export, `TextureLayer`
-    (`SetTextureIdOp`), and `SkylineGestureArbitrator`.
-  - Single-engine `SkylinePageStack` (`CustomRoute`, `DismissiblePage` swipe-back, `Hero`)
+    `refresher` (`refresherrefresh`), nested scroll handoff, `<snapshot>` PNG export (`snapshotready`), `TextureLayer`
+    (`SetTextureIdOp` + `tiny_skyline_page_set_texture_id` + iOS `SkylineRenderSurface.receiveCanvas` -> `CVPixelBuffer` -> `SkylineTextureHost`), and `SkylineGestureArbitrator` (axis lock, multi-pointer pinch `scale`, `double-tap`, `simultaneousHandlers`, dynamic `canEdgeSwipeBack`).
+  - Single-engine `SkylinePageStack` (`CustomRoute`, `DismissiblePage` swipe-back, `Hero` with `_SkylineHeroVisualProxy` flight rendering)
     + iOS `SkylineEnginePool` (`FlutterEngineGroup` + shared `SkylineWindowSession` +
     `SkylineSessionHostView` viewport resize + `SkylineTextureHost` `FlutterTexture` &
     `SkylineMapPlatformViewFactory` `MKMapView`).
@@ -236,31 +236,30 @@ loads `.fpcssb` ahead of source WXSS when present.
     Skyline pages) and iOS JSCore (`ServiceEngine.swift` with pre-mount op queueing).
   - `native/skyline-core/src/worklet.rs` (`ShareableValue`, native VSync
     `Timing`/`Spring`/`Decay`/`Delay`/`Repeat`/`Sequence`, `MapperRegistry`, sync UI
-    `worklet:onscrollupdate`/`worklet:ongesture` dispatch), `NativeWorkletHost` in
-    `@tiny/api`, iOS UI-thread `SkylineWorkletJSCoreEngine`, and desktop `node:vm`
-    Worklet evaluator.
+    `worklet:onscrollupdate`/`worklet:ongesture` dispatch + C ABI `tiny_skyline_worklet_register/unregister_event_binding`), `NativeWorkletHost` in
+    `@tiny/api`, `@tiny/components-skyline` `workletChange` native event registration, iOS UI-thread `SkylineWorkletJSCoreEngine` and desktop `node:vm`
+    Worklet evaluator (both supporting reactive `__tinySharedId` `.value` setter proxies returning `{ sharedUpdates }`).
   - Compile-time `.fpcssb` emission integrated into `@tiny/cli` and `@tiny/manifest`.
 - **Phase 4 — Desktop Electron DevTools & Headless Flutter Embedder**:
   - `@tiny/desktop-skyline-embedder` (`native/desktop-skyline-embedder`): official
     `flutter_embedder.h` dynamic loader (`kSoftware` offscreen -> 24-byte `"TSFM"`
     double-buffered ping-pong shared memory) + zero-dependency Node-API v8 `.node` addon.
   - `@tiny/devtool-desktop` (`apps/devtool-desktop`): Main process + `@tiny/cli`
-    compiler/watcher + `DesktopWebViewManager` (`WebContentsView`) + Preload
-    V8-sandbox-safe `copyLatestFrame` + `DesktopSkylineWorkerHost` (`utilityProcess`) +
+    compiler/watcher + `DesktopWebViewManager` (`WebContentsView`) + `preload.cjs`
+    V8-sandbox-safe `copyLatestFrame` returning `pixels: Uint8Array` across `contextBridge` + isolated Electron `utilityProcess` (`DesktopSkylineWorkerHost`) +
     `SkylineWebGLSurface` (`texImage2D`, pointer/wheel, 1×1 IME shim) + unified hybrid
     `DesktopHybridRuntimePort`.
+  - Real Electron 45.8.2 + official macOS `FlutterEmbedder.framework` (`libflutter_engine`) end-to-end smoke verified (`pnpm desktop:skyline:smoke`, `.cache/desktop-skyline-smoke.png`).
 
 #### Remaining P2 work
 
 - Desktop hardware-accelerated offscreen rendering (`kMetal` / `IOSurface` on macOS,
   `kOpenGL` / ANGLE on Windows/Linux) and `electron-builder` packaging bundling
   upstream `libflutter_engine` + `skyline_flutter` assets.
-- Real Electron window smoke launch once `electron` and platform `libflutter_engine`
-  binaries are provisioned in CI/local env.
 - Android Kotlin `FlutterEngineGroup` host reusing `native/skyline-ffi` +
   `sdks/flutter/skyline_flutter`.
 - Automated three-way screenshot parity CI (Desktop DevTools vs iOS Simulator vs WeChat
-  3.17.5 oracle) and x64/arm64 matching Rust dylib run in `ffi_contract_test.dart`.
+  3.17.5 oracle).
 
 ## Alternatives considered
 
@@ -293,13 +292,12 @@ Rust + Dart AOT stack as mobile hosts.
 - Cross-package relative path hardcoding is banned (`AGENTS.md`); consumers resolve
   native bindings strictly through workspace package exports (`@tiny/desktop-skyline-embedder`)
   or explicit environment variables.
-- Verified end-to-end across all stacks as of commit `f10e2c2e`:
-  - Rust workspace (6 crates): `cargo test --workspace` — **64 passed, 0 failed**.
-  - Flutter (`sdks/flutter/skyline_flutter`): `flutter test` — **11 passed, 0 failed**;
+- Verified end-to-end across all stacks:
+  - Rust workspace (6 crates): `cargo test --workspace` — **65 passed, 0 failed** (including `SetTextureId`, Sliver drain, and UI-thread Worklet `onscrollupdate` -> `SharedValue` -> fast-path `SetTransform`).
+  - Flutter (`sdks/flutter/skyline_flutter`): `TINY_SKYLINE_FFI_LIB=... flutter test` — **15 passed, 0 skipped, 0 failed** (including live arm64 `dart:ffi` `ffi_contract_test.dart`);
     `flutter analyze` — **No issues found**.
-  - Full JS/TS monorepo & browser gate (`pnpm accept:glass-easel`): 16 package builds,
-    purity/layer/fixture checks, **169 Vitest files / 875 tests passed**, all 6 Chromium
-    stages green.
+  - Desktop Electron + `FlutterEmbedder.framework` smoke (`pnpm desktop:skyline:smoke`): real Electron 45.8.2 `BrowserWindow` + `preload.cjs` + isolated `utilityProcess` + `tiny_desktop_skyline_embedder.node` + `FlutterEmbedder.framework` renders 750×1334 Retina RGBA8888 frames into `"TSFM"` shared memory -> `SkylineWebGLSurface`, passes pixel & `inspectPoint` verification, and saves `.cache/desktop-skyline-smoke.png`.
+  - Full JS/TS monorepo unit tests (`pnpm test`) & purity/layer/fixture checks green.
   - iOS 27.0 Simulator (`TinySkyline13mini` & `iPhone 18 Pro`): `TinyKitTests` **8/8
     passed** (including live tap → `setData` → accordion expand → same-engine multi-page
     navigation → `back()`), plus `TinyHost.app` smoke & visual screenshot verification on

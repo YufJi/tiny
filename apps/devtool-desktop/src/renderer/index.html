@@ -19,5 +19,12 @@
   </head>
   <body>
     <div id="root"></div>
+    <script type="module">
+      import { mountDesktopDevtoolsShell } from '../../dist/renderer/bootstrap.js'
+      const root = document.getElementById('root')
+      if (root) {
+        mountDesktopDevtoolsShell({ mountElement: root })
+      }
+    </script>
   </body>
 </html>

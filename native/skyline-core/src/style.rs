@@ -678,6 +678,29 @@ pub fn resolve_color(color: &Color, current_color: [u8; 4], default: [u8; 4]) ->
     }
 }
 
+/// Parse a standalone CSS color string (e.g. `"lightgreen"`, `"#ECBDF0"`, `"rgba(0,0,0,0.5)"`)
+/// using `float-pigment-css`. Returns `None` if empty or invalid.
+pub fn parse_css_color(raw: &str) -> Option<[u8; 4]> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let decl = format!("background-color: {trimmed};");
+    let (metas, _) = parse_inline_style(&decl, StyleParsingDebugMode::None);
+    if metas.is_empty() {
+        return None;
+    }
+    let group = StyleSheetGroup::new();
+    let mq = StyleEngine::media_query_status(&SkylineViewport::default());
+    let rules = group.query_matched_rules::<f32, NodeQueryData>(&[], &mq);
+    let mut props = NodeProperties::new(None);
+    rules.merge_node_properties(&mut props, None, mq.base_font_size, &metas);
+    match props.background_color() {
+        Color::Specified(r, g, b, a) => Some([r, g, b, a]),
+        _ => None,
+    }
+}
+
 fn border_style_str(style: &BorderStyle) -> &'static str {
     match style {
         BorderStyle::None => "none",

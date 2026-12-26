@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -23,10 +24,32 @@ typedef SkylinePointerSink = void Function(
   int eventKind,
   int nodeId,
   Offset pagePosition,
-  int pointerId,
-);
+  int pointerId, {
+  double scale,
+  int pointerCount,
+  bool doubleTap,
+});
 
 typedef SkylineScrollSink = void Function(int nodeId, double scrollLeft, double scrollTop);
+
+typedef SkylineRefresherEventSink = void Function(int nodeId, int eventKind, double dy);
+
+typedef SkylineScrollLifecycleSink = void Function(
+  int nodeId,
+  int eventKind,
+  double scrollLeft,
+  double scrollTop, {
+  double deltaX,
+  double deltaY,
+});
+
+typedef SkylineScrollPropsUpdateHook = void Function(
+  RenderSkylineBox box,
+  SetScrollPropsOp? prev,
+  SetScrollPropsOp next, {
+  required bool programmaticChanged,
+  required bool refresherChanged,
+});
 
 /// Controller owning the persistent [SkylineNodeRegistry] and [RenderSkylineRootBox]
 /// for one active Skyline page.
@@ -45,6 +68,8 @@ class SkylinePageController extends ChangeNotifier {
     this.onSwiperChanged,
     this.onSheetSizeChanged,
     this.onRefresherTriggered,
+    this.onRefresherEvent,
+    this.onScrollLifecycleEvent,
     this.onSnapshotReady,
   }) : imageCache = imageCache ?? SkylineImageCache() {
     virtualizer = SkylineSliverVirtualizer(
@@ -69,6 +94,26 @@ class SkylinePageController extends ChangeNotifier {
           scrollOffset: box?.scrollTop ?? 0.0,
           viewportExtent: vpH,
         );
+      },
+      onScrollPropsUpdated: (
+        RenderSkylineBox box,
+        SetScrollPropsOp? prev,
+        SetScrollPropsOp next, {
+        required bool programmaticChanged,
+        required bool refresherChanged,
+      }) {
+        final hook = onSurfaceScrollPropsUpdated;
+        if (hook != null) {
+          hook(
+            box,
+            prev,
+            next,
+            programmaticChanged: programmaticChanged,
+            refresherChanged: refresherChanged,
+          );
+        } else if (programmaticChanged) {
+          box.setScrollOffset(next.scrollLeft, next.scrollTop);
+        }
       },
       onTakeSnapshot: (int nodeId, int requestId, RenderSkylineBox box) {
         box.captureSnapshotPng().then((Uint8List? png) {
@@ -101,7 +146,10 @@ class SkylinePageController extends ChangeNotifier {
   final void Function(int nodeId, int currentIndex)? onSwiperChanged;
   final void Function(int nodeId, double sizeFraction)? onSheetSizeChanged;
   final void Function(int nodeId)? onRefresherTriggered;
+  final SkylineRefresherEventSink? onRefresherEvent;
+  final SkylineScrollLifecycleSink? onScrollLifecycleEvent;
   final void Function(int nodeId, int requestId, Uint8List pngBytes)? onSnapshotReady;
+  SkylineScrollPropsUpdateHook? onSurfaceScrollPropsUpdated;
 
   int? _focusedInputNodeId;
   bool _overlayRefreshScheduled = false;
@@ -158,22 +206,44 @@ class SkylinePageController extends ChangeNotifier {
 /// Hosts one [SkylinePageController]'s persistent [RenderSkylineRootBox], native
 /// pointer/scroll physics, [SkylineInputOverlay], and [DomHighLighterOverlay].
 class SkylinePageSurface extends StatefulWidget {
-  const SkylinePageSurface({super.key, required this.controller});
+  const SkylinePageSurface({
+    super.key,
+    required this.controller,
+    this.canEdgeSwipeBack = false,
+  });
 
   final SkylinePageController controller;
+  final bool canEdgeSwipeBack;
 
   @override
   State<SkylinePageSurface> createState() => _SkylinePageSurfaceState();
 }
 
 class _SkylinePageSurfaceState extends State<SkylinePageSurface>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   final SkylineGestureArbitrator _arena = SkylineGestureArbitrator();
   late final SkylineScrollFlingController _flingController;
+  late final SkylineScrollFlingController _refresherAnimController;
+  late final Ticker _refresherBlinkTicker;
+
   RenderSkylineBox? _activeScrollBox;
+  RenderSkylineBox? _engagedScrollBox;
+  Axis? _engagedScrollAxis;
+  bool _dragStartedEmitted = false;
+  final Set<int> _scrollActiveNodeIds = <int>{};
+  final Map<int, Timer> _scrollEndTimers = <int, Timer>{};
+  final Map<int, Timer> _scrollbarFadeTimers = <int, Timer>{};
+
   RenderSkylineBox? _flingTargetBox;
-  bool _activePageScroll = false;
+  Axis _flingAxis = Axis.vertical;
   bool _flingPageRoot = false;
+  bool _activePageScroll = false;
+
+  RenderSkylineBox? _refresherAnimBox;
+  bool _refresherAnimEmitPulling = false;
+  VoidCallback? _refresherAnimOnComplete;
+  final Set<RenderSkylineBox> _refreshingBoxes = <RenderSkylineBox>{};
+
   RenderSkylineBox? _activeSwiperBox;
   RenderSkylineBox? _activeSheetBox;
 
@@ -181,42 +251,18 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface>
   void initState() {
     super.initState();
     widget.controller.addListener(_onControllerChanged);
+    widget.controller.onSurfaceScrollPropsUpdated = _handleScrollPropsUpdated;
     _flingController = SkylineScrollFlingController(
       vsync: this,
-      onStep: (double pos) {
-        if (_flingPageRoot) {
-          final rootBox = widget.controller.rootRenderBox;
-          if (rootBox.isDisposed) {
-            _flingController.stop();
-            return;
-          }
-          final double nextTop = pos.clamp(0.0, rootBox.maxPageScrollTop);
-          if ((nextTop - rootBox.pageScrollTop).abs() > 0.05) {
-            rootBox.setPageScrollTop(nextTop);
-            widget.controller.onPageScrollChanged?.call(nextTop);
-          }
-          return;
-        }
-        final sv = _flingTargetBox;
-        if (sv == null || sv.isDisposed) {
-          _flingController.stop();
-          return;
-        }
-        final sp = sv.scrollProps;
-        if (sp == null) return;
-        final double maxY = math.max(0.0, sv.computeScrollContentSize().height - sv.size.height);
-        final double nextTop = pos.clamp(0.0, maxY);
-        if ((nextTop - sv.scrollTop).abs() > 0.05) {
-          sv.setScrollOffset(sv.scrollLeft, nextTop);
-          _updateListBuildersForScrollView(sv, nextTop, sp.cacheExtent);
-          widget.controller.onScrollChanged?.call(sv.nodeId, sv.scrollLeft, nextTop);
-        }
-      },
-      onDone: () {
-        _flingTargetBox = null;
-        _flingPageRoot = false;
-      },
+      onStep: _onFlingStep,
+      onDone: _onFlingDone,
     );
+    _refresherAnimController = SkylineScrollFlingController(
+      vsync: this,
+      onStep: _onRefresherAnimStep,
+      onDone: _onRefresherAnimDone,
+    );
+    _refresherBlinkTicker = createTicker(_onRefresherBlinkTick);
   }
 
   @override
@@ -224,19 +270,378 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_onControllerChanged);
+      if (oldWidget.controller.onSurfaceScrollPropsUpdated == _handleScrollPropsUpdated) {
+        oldWidget.controller.onSurfaceScrollPropsUpdated = null;
+      }
       widget.controller.addListener(_onControllerChanged);
+      widget.controller.onSurfaceScrollPropsUpdated = _handleScrollPropsUpdated;
     }
   }
 
   @override
   void dispose() {
     widget.controller.removeListener(_onControllerChanged);
+    if (widget.controller.onSurfaceScrollPropsUpdated == _handleScrollPropsUpdated) {
+      widget.controller.onSurfaceScrollPropsUpdated = null;
+    }
+    for (final timer in _scrollEndTimers.values) {
+      timer.cancel();
+    }
+    _scrollEndTimers.clear();
+    for (final timer in _scrollbarFadeTimers.values) {
+      timer.cancel();
+    }
+    _scrollbarFadeTimers.clear();
+    _refreshingBoxes.clear();
+    _refresherBlinkTicker.dispose();
+    _refresherAnimController.dispose();
     _flingController.dispose();
     super.dispose();
   }
 
   void _onControllerChanged() {
     if (mounted) setState(() {});
+  }
+
+  void _onFlingStep(double pos) {
+    if (_flingPageRoot) {
+      final rootBox = widget.controller.rootRenderBox;
+      if (rootBox.isDisposed) {
+        _flingController.stop();
+        return;
+      }
+      if ((pos - rootBox.pageScrollTop).abs() > 0.05) {
+        rootBox.setPageScrollTop(pos, clamp: false);
+        widget.controller.onPageScrollChanged?.call(pos.clamp(0.0, rootBox.maxPageScrollTop));
+      }
+      return;
+    }
+    final sv = _flingTargetBox;
+    if (sv == null || sv.isDisposed) {
+      _flingController.stop();
+      return;
+    }
+    final sp = sv.scrollProps;
+    if (sp == null) return;
+    final contentSize = sv.computeScrollContentSize();
+    if (_flingAxis == Axis.horizontal) {
+      final double maxX = math.max(0.0, contentSize.width - sv.size.width);
+      final double nextLeft = sp.bounces ? pos : pos.clamp(0.0, maxX);
+      if ((nextLeft - sv.scrollLeft).abs() > 0.05) {
+        sv.setScrollOffset(nextLeft, sv.scrollTop);
+        _markScrollActivity(sv, nextLeft, sv.scrollTop);
+        widget.controller.onScrollChanged?.call(
+          sv.nodeId,
+          nextLeft.clamp(0.0, maxX),
+          sv.scrollTop.clamp(0.0, math.max(0.0, contentSize.height - sv.size.height)),
+        );
+      }
+    } else {
+      final double maxY = math.max(0.0, contentSize.height - sv.size.height);
+      final double nextTop = sp.bounces ? pos : pos.clamp(0.0, maxY);
+      if ((nextTop - sv.scrollTop).abs() > 0.05) {
+        sv.setScrollOffset(sv.scrollLeft, nextTop);
+        _updateListBuildersForScrollView(sv, nextTop.clamp(0.0, maxY), sp.cacheExtent);
+        _markScrollActivity(sv, sv.scrollLeft, nextTop);
+        widget.controller.onScrollChanged?.call(
+          sv.nodeId,
+          sv.scrollLeft.clamp(0.0, math.max(0.0, contentSize.width - sv.size.width)),
+          nextTop.clamp(0.0, maxY),
+        );
+      }
+    }
+  }
+
+  void _onFlingDone() {
+    if (_flingPageRoot) {
+      final rootBox = widget.controller.rootRenderBox;
+      if (!rootBox.isDisposed) {
+        final clamped = rootBox.pageScrollTop.clamp(0.0, rootBox.maxPageScrollTop);
+        rootBox.setPageScrollTop(clamped, clamp: true);
+        widget.controller.onPageScrollChanged?.call(clamped);
+      }
+    } else {
+      final sv = _flingTargetBox;
+      if (sv != null && !sv.isDisposed) {
+        final contentSize = sv.computeScrollContentSize();
+        final double maxX = math.max(0.0, contentSize.width - sv.size.width);
+        final double maxY = math.max(0.0, contentSize.height - sv.size.height);
+        final double clampedX = sv.scrollLeft.clamp(0.0, maxX);
+        final double clampedY = sv.scrollTop.clamp(0.0, maxY);
+        if ((clampedX - sv.scrollLeft).abs() > 0.01 || (clampedY - sv.scrollTop).abs() > 0.01) {
+          sv.setScrollOffset(clampedX, clampedY);
+          widget.controller.onScrollChanged?.call(sv.nodeId, clampedX, clampedY);
+        }
+        _finishScrollActivity(sv);
+      }
+    }
+    _flingTargetBox = null;
+    _flingPageRoot = false;
+  }
+
+  void _onRefresherAnimStep(double pullDist) {
+    final sv = _refresherAnimBox;
+    if (sv == null || sv.isDisposed) {
+      _refresherAnimController.stop();
+      return;
+    }
+    sv.refresherPullDistance = math.max(0.0, pullDist);
+    sv.markNeedsPaint();
+    if (_refresherAnimEmitPulling) {
+      widget.controller.onRefresherEvent?.call(
+        sv.nodeId,
+        tinySkylineEvtRefresherPulling,
+        sv.refresherPullDistance,
+      );
+    }
+  }
+
+  void _onRefresherAnimDone() {
+    final cb = _refresherAnimOnComplete;
+    _refresherAnimOnComplete = null;
+    _refresherAnimEmitPulling = false;
+    cb?.call();
+  }
+
+  void _onRefresherBlinkTick(Duration elapsed) {
+    _refreshingBoxes.removeWhere(
+      (b) => b.isDisposed || b.refresherState != SkylineRefresherState.refreshing,
+    );
+    if (_refreshingBoxes.isEmpty) {
+      _refresherBlinkTicker.stop();
+      return;
+    }
+    final double phase = (elapsed.inMilliseconds % 900) / 900.0;
+    for (final b in _refreshingBoxes) {
+      b.refresherAnimPhase = phase;
+      b.markNeedsPaint();
+    }
+  }
+
+  void _syncRefresherBlinkTicker() {
+    _refreshingBoxes.removeWhere(
+      (b) => b.isDisposed || b.refresherState != SkylineRefresherState.refreshing,
+    );
+    if (_refreshingBoxes.isNotEmpty) {
+      if (!_refresherBlinkTicker.isActive) {
+        _refresherBlinkTicker.start();
+      }
+    } else if (_refresherBlinkTicker.isActive) {
+      _refresherBlinkTicker.stop();
+    }
+  }
+
+  void _handleScrollPropsUpdated(
+    RenderSkylineBox box,
+    SetScrollPropsOp? prev,
+    SetScrollPropsOp next, {
+    required bool programmaticChanged,
+    required bool refresherChanged,
+  }) {
+    if (box.isDisposed) return;
+    if (programmaticChanged) {
+      if (next.scrollWithAnimation) {
+        final bool moveX = next.scrollX && (next.scrollLeft - box.scrollLeft).abs() > 0.5;
+        final bool moveY = next.scrollY && (next.scrollTop - box.scrollTop).abs() > 0.5;
+        if (moveY || (!moveX && (next.scrollTop - box.scrollTop).abs() > 0.5)) {
+          _flingPageRoot = false;
+          _flingTargetBox = box;
+          _flingAxis = Axis.vertical;
+          _flingController.startEaseTo(
+            from: box.scrollTop,
+            target: next.scrollTop,
+            duration: const Duration(milliseconds: 250),
+          );
+        } else if (moveX) {
+          _flingPageRoot = false;
+          _flingTargetBox = box;
+          _flingAxis = Axis.horizontal;
+          _flingController.startEaseTo(
+            from: box.scrollLeft,
+            target: next.scrollLeft,
+            duration: const Duration(milliseconds: 250),
+          );
+        } else {
+          box.setScrollOffset(next.scrollLeft, next.scrollTop);
+        }
+      } else {
+        box.setScrollOffset(next.scrollLeft, next.scrollTop);
+      }
+    }
+    if (refresherChanged && next.refresherEnabled) {
+      if (next.refresherTriggered) {
+        _programmaticOpenRefresher(box);
+      } else {
+        _closeRefresher(box, emitRestore: true);
+      }
+    }
+  }
+
+  double _effectiveRefresherThreshold(SetScrollPropsOp sp) {
+    // WeChat 3.17.5 & Tiny WebView (`refresher.ts`) fix the default black/white
+    // refresher threshold and resting height to 55px regardless of `refresher-threshold`.
+    if (sp.refresherDefaultStyle != RefresherDefaultStyle.none) {
+      return 55.0;
+    }
+    return sp.refresherThreshold > 0 ? sp.refresherThreshold : 55.0;
+  }
+
+  void _programmaticOpenRefresher(RenderSkylineBox sv) {
+    final sp = sv.scrollProps;
+    if (sp == null || !sp.refresherEnabled) return;
+    if (sv.refresherState == SkylineRefresherState.refreshing ||
+        sv.refresherState == SkylineRefresherState.pulling) {
+      return;
+    }
+    final double threshold = _effectiveRefresherThreshold(sp);
+    sv.refresherState = SkylineRefresherState.pulling;
+    _refresherAnimBox = sv;
+    _refresherAnimEmitPulling = true;
+    _refresherAnimOnComplete = () => _enterRefreshing(sv);
+    _refresherAnimController.startEaseTo(
+      from: sv.refresherPullDistance,
+      target: threshold,
+      duration: const Duration(milliseconds: 300),
+    );
+  }
+
+  void _enterRefreshing(RenderSkylineBox sv) {
+    final sp = sv.scrollProps;
+    if (sv.isDisposed || sp == null) return;
+    final double threshold = _effectiveRefresherThreshold(sp);
+    final double dy = sv.refresherPullDistance;
+    sv.refresherState = SkylineRefresherState.refreshing;
+    _refreshingBoxes.add(sv);
+    _syncRefresherBlinkTicker();
+    widget.controller.onRefresherTriggered?.call(sv.nodeId);
+    widget.controller.onRefresherEvent?.call(sv.nodeId, tinySkylineEvtRefresherRefresh, dy);
+    _refresherAnimBox = sv;
+    _refresherAnimEmitPulling = false;
+    _refresherAnimOnComplete = null;
+    _refresherAnimController.startEaseTo(
+      from: sv.refresherPullDistance,
+      target: threshold,
+      duration: const Duration(milliseconds: 250),
+    );
+  }
+
+  void _closeRefresher(RenderSkylineBox sv, {required bool emitRestore}) {
+    if (sv.isDisposed) return;
+    if (sv.refresherState == SkylineRefresherState.idle ||
+        sv.refresherState == SkylineRefresherState.restoring ||
+        sv.refresherState == SkylineRefresherState.aborting) {
+      return;
+    }
+    final double dy = sv.refresherPullDistance;
+    sv.refresherState = emitRestore
+        ? SkylineRefresherState.restoring
+        : SkylineRefresherState.aborting;
+    _refreshingBoxes.remove(sv);
+    _syncRefresherBlinkTicker();
+    widget.controller.onRefresherEvent?.call(
+      sv.nodeId,
+      emitRestore ? tinySkylineEvtRefresherRestore : tinySkylineEvtRefresherAbort,
+      dy,
+    );
+    _refresherAnimBox = sv;
+    _refresherAnimEmitPulling = false;
+    _refresherAnimOnComplete = () {
+      if (!sv.isDisposed) {
+        sv.refresherPullDistance = 0.0;
+        sv.refresherState = SkylineRefresherState.idle;
+        sv.markNeedsPaint();
+      }
+    };
+    _refresherAnimController.startEaseTo(
+      from: sv.refresherPullDistance,
+      target: 0.0,
+      duration: Duration(milliseconds: emitRestore ? 200 : 250),
+    );
+  }
+
+  void _markScrollActivity(RenderSkylineBox sv, double left, double top) {
+    if (sv.isDisposed) return;
+    if (!_scrollActiveNodeIds.contains(sv.nodeId)) {
+      _scrollActiveNodeIds.add(sv.nodeId);
+      widget.controller.onScrollLifecycleEvent?.call(
+        sv.nodeId,
+        tinySkylineEvtScrollStart,
+        left,
+        top,
+      );
+    }
+    if (sv.scrollProps?.showScrollbar == true && sv.scrollbarOpacity < 1.0) {
+      sv.scrollbarOpacity = 1.0;
+      sv.markNeedsPaint();
+    }
+    _scrollEndTimers[sv.nodeId]?.cancel();
+    _scrollEndTimers[sv.nodeId] = Timer(const Duration(milliseconds: 140), () {
+      _scrollEndTimers.remove(sv.nodeId);
+      if (!sv.isDisposed && _flingTargetBox != sv) {
+        _finishScrollActivity(sv);
+      }
+    });
+    _scrollbarFadeTimers[sv.nodeId]?.cancel();
+    _scrollbarFadeTimers[sv.nodeId] = Timer(const Duration(milliseconds: 650), () {
+      _scrollbarFadeTimers.remove(sv.nodeId);
+      if (!sv.isDisposed && !_scrollActiveNodeIds.contains(sv.nodeId)) {
+        sv.scrollbarOpacity = 0.0;
+        sv.markNeedsPaint();
+      }
+    });
+  }
+
+  void _finishScrollActivity(RenderSkylineBox sv) {
+    _scrollEndTimers.remove(sv.nodeId)?.cancel();
+    if (_scrollActiveNodeIds.remove(sv.nodeId) && !sv.isDisposed) {
+      widget.controller.onScrollLifecycleEvent?.call(
+        sv.nodeId,
+        tinySkylineEvtScrollEnd,
+        sv.scrollLeft,
+        sv.scrollTop,
+      );
+    }
+    if (!sv.isDisposed && sv.scrollbarOpacity > 0.0) {
+      _scrollbarFadeTimers[sv.nodeId]?.cancel();
+      _scrollbarFadeTimers[sv.nodeId] = Timer(const Duration(milliseconds: 450), () {
+        _scrollbarFadeTimers.remove(sv.nodeId);
+        if (!sv.isDisposed && !_scrollActiveNodeIds.contains(sv.nodeId)) {
+          sv.scrollbarOpacity = 0.0;
+          sv.markNeedsPaint();
+        }
+      });
+    }
+  }
+
+  /// Walk up from `start` to find the innermost `<scroll-view>` supporting `axis`.
+  RenderSkylineBox? _findScrollableOnAxis(RenderSkylineBox? start, Axis axis) {
+    RenderObject? node = start;
+    while (node is RenderSkylineBox) {
+      final sp = node.scrollProps;
+      if (node.kind == RenderNodeKind.scrollView &&
+          sp != null &&
+          sp.scrollEnabled &&
+          (axis == Axis.horizontal ? sp.scrollX : sp.scrollY)) {
+        return node;
+      }
+      node = node.parent;
+    }
+    return null;
+  }
+
+  RenderSkylineBox? _findAncestorScrollableOnAxis(RenderSkylineBox sv, Axis axis) {
+    RenderObject? parent = sv.parent;
+    while (parent is RenderSkylineBox) {
+      final sp = parent.scrollProps;
+      if (parent.kind == RenderNodeKind.scrollView &&
+          sp != null &&
+          sp.scrollEnabled &&
+          (axis == Axis.horizontal ? sp.scrollX : sp.scrollY)) {
+        return parent;
+      }
+      parent = parent.parent;
+    }
+    return null;
   }
 
   void _handlePointerDown(PointerDownEvent e) {
@@ -251,27 +656,33 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface>
       e.pointer,
       e.localPosition,
       e.timeStamp.inMilliseconds,
-      canEdgeSwipeBack: false,
+      canEdgeSwipeBack: widget.canEdgeSwipeBack,
     );
     _activeScrollBox = rootChild?.findScrollViewAt(contentPos);
+    _engagedScrollBox = null;
+    _engagedScrollAxis = null;
+    _dragStartedEmitted = false;
     _activeSwiperBox = rootChild?.findSwiperAt(contentPos);
     _activeSheetBox = rootChild?.findDraggableSheetAt(contentPos);
-    _activePageScroll = _activeScrollBox == null && rootBox.maxPageScrollTop > 1.0;
+    _activePageScroll =
+        _findScrollableOnAxis(_activeScrollBox, Axis.vertical) == null &&
+        rootBox.maxPageScrollTop > 1.0;
     widget.controller.onPointerEvent?.call(
       tinySkylineEvtPointerDown,
       hit?.nodeId ?? invalidNodeId,
       e.localPosition,
       e.pointer,
+      scale: _arena.currentScale,
+      pointerCount: _arena.pointerCount,
     );
   }
 
   void _handlePointerMove(PointerMoveEvent e) {
-    if (_arena.activePointerId != e.pointer) return;
+    if (!_arena.activePointers.containsKey(e.pointer)) return;
     final Offset step = _arena.update(e.pointer, e.localPosition, e.timeStamp.inMilliseconds);
 
     final sw = _activeSwiperBox;
     final sh = _activeSheetBox;
-    final sv = _activeScrollBox;
 
     final bool swiperMatchesAxis = sw != null &&
         sw.swiperState != null &&
@@ -290,14 +701,52 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface>
       final nextSize = sh.sheetState!.applyDragDelta(step.dy, vpH);
       widget.controller.onSheetSizeChanged?.call(sh.nodeId, nextSize);
       sh.markNeedsPaint();
-    } else if (sv != null && sv.scrollProps != null) {
-      _applyScrollDelta(sv, -step.dx, -step.dy);
-    } else if (_activePageScroll && _arena.axisLock == GestureAxisLock.vertical) {
-      final rootBox = widget.controller.rootRenderBox;
-      final double nextTop = (rootBox.pageScrollTop - step.dy).clamp(0.0, rootBox.maxPageScrollTop);
-      if ((nextTop - rootBox.pageScrollTop).abs() > 0.01) {
-        rootBox.setPageScrollTop(nextTop);
-        widget.controller.onPageScrollChanged?.call(nextTop);
+    } else if (_arena.axisLock != GestureAxisLock.undecided) {
+      final Axis lockedAxis = _arena.axisLock == GestureAxisLock.horizontal
+          ? Axis.horizontal
+          : Axis.vertical;
+      final double axisDelta = lockedAxis == Axis.horizontal ? -step.dx : -step.dy;
+      final sv = _engagedScrollBox != null && _engagedScrollAxis == lockedAxis
+          ? _engagedScrollBox
+          : _findScrollableOnAxis(_activeScrollBox, lockedAxis);
+
+      if (sv != null && sv.scrollProps != null) {
+        if (!_dragStartedEmitted) {
+          _dragStartedEmitted = true;
+          widget.controller.onScrollLifecycleEvent?.call(
+            sv.nodeId,
+            tinySkylineEvtDragStart,
+            sv.scrollLeft,
+            sv.scrollTop,
+          );
+        }
+        final RenderSkylineBox movedBox = _applyAxisScrollDelta(sv, lockedAxis, axisDelta);
+        _engagedScrollBox = movedBox;
+        _engagedScrollAxis = lockedAxis;
+        widget.controller.onScrollLifecycleEvent?.call(
+          movedBox.nodeId,
+          tinySkylineEvtDragging,
+          movedBox.scrollLeft,
+          movedBox.scrollTop,
+          deltaX: lockedAxis == Axis.horizontal ? step.dx : 0.0,
+          deltaY: lockedAxis == Axis.vertical ? step.dy : 0.0,
+        );
+      } else if (lockedAxis == Axis.vertical && _activePageScroll) {
+        final rootBox = widget.controller.rootRenderBox;
+        final double vpH = rootBox.hasSize ? rootBox.size.height : 667.0;
+        final double nextTop = applyBouncingOverscrollDelta(
+          current: rootBox.pageScrollTop,
+          delta: axisDelta,
+          minExtent: 0.0,
+          maxExtent: rootBox.maxPageScrollTop,
+          viewportExtent: vpH,
+        );
+        if ((nextTop - rootBox.pageScrollTop).abs() > 0.01) {
+          rootBox.setPageScrollTop(nextTop, clamp: false);
+          widget.controller.onPageScrollChanged?.call(
+            nextTop.clamp(0.0, rootBox.maxPageScrollTop),
+          );
+        }
       }
     }
 
@@ -308,52 +757,118 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface>
       hit?.nodeId ?? invalidNodeId,
       e.localPosition,
       e.pointer,
+      scale: _arena.currentScale,
+      pointerCount: _arena.pointerCount,
     );
   }
 
   void _handlePointerUp(PointerUpEvent e) {
-    if (_arena.activePointerId != e.pointer) return;
+    if (!_arena.activePointers.containsKey(e.pointer)) return;
     final bool wasDragged = _arena.movedBeyondSlop;
     final velocity = _arena.velocityPxPerSec;
-    final sv = _activeScrollBox;
-    final bool wasPageScroll = _activePageScroll;
+    final double scale = _arena.currentScale;
+    final int count = _arena.pointerCount;
+    final sv = _engagedScrollBox ?? _activeScrollBox;
+    final axis = _engagedScrollAxis ??
+        (_arena.axisLock == GestureAxisLock.horizontal ? Axis.horizontal : Axis.vertical);
+    final bool dragWasEmitted = _dragStartedEmitted;
+    final bool wasPageScroll = _activePageScroll && _engagedScrollBox == null;
     final sw = _activeSwiperBox;
     final sh = _activeSheetBox;
-    _arena.reset();
-    _activeScrollBox = null;
-    _activePageScroll = false;
-    _activeSwiperBox = null;
-    _activeSheetBox = null;
+    final bool doubleTapped = _arena.endPointer(
+      e.pointer,
+      e.localPosition,
+      e.timeStamp.inMilliseconds,
+    );
+    if (_arena.pointerCount == 0) {
+      _activeScrollBox = null;
+      _engagedScrollBox = null;
+      _engagedScrollAxis = null;
+      _dragStartedEmitted = false;
+      _activePageScroll = false;
+      _activeSwiperBox = null;
+      _activeSheetBox = null;
+    }
 
     if (sv != null && sv.scrollProps != null) {
-      if (sv.refresherPullDistance > 0) {
-        final bool triggered = sv.refresherPullDistance >= 56.0;
-        sv.refresherPullDistance = 0.0;
-        sv.markNeedsPaint();
-        if (triggered) {
-          widget.controller.onRefresherTriggered?.call(sv.nodeId);
-        }
-      } else if (wasDragged && sv.scrollProps!.scrollY && velocity.dy.abs() > 60.0) {
-        final double maxY = math.max(0.0, sv.computeScrollContentSize().height - sv.size.height);
-        _flingTargetBox = sv;
-        _flingController.start(
-          position: sv.scrollTop,
-          velocity: -velocity.dy,
-          minExtent: 0.0,
-          maxExtent: maxY,
-          bounces: sv.scrollProps!.bounces,
+      final sp = sv.scrollProps!;
+      if (dragWasEmitted) {
+        widget.controller.onScrollLifecycleEvent?.call(
+          sv.nodeId,
+          tinySkylineEvtDragEnd,
+          sv.scrollLeft,
+          sv.scrollTop,
         );
       }
-    } else if (wasPageScroll && wasDragged && velocity.dy.abs() > 60.0) {
+      if (sv.refresherState == SkylineRefresherState.reached) {
+        _enterRefreshing(sv);
+      } else if (sv.refresherState == SkylineRefresherState.pulling) {
+        _closeRefresher(sv, emitRestore: false);
+      } else if (sv.refresherState == SkylineRefresherState.refreshing) {
+        // Settle back to threshold height if user over-pulled while already refreshing.
+        final double threshold = _effectiveRefresherThreshold(sp);
+        if ((sv.refresherPullDistance - threshold).abs() > 1.0) {
+          _refresherAnimBox = sv;
+          _refresherAnimEmitPulling = false;
+          _refresherAnimOnComplete = null;
+          _refresherAnimController.startEaseTo(
+            from: sv.refresherPullDistance,
+            target: threshold,
+            duration: const Duration(milliseconds: 250),
+          );
+        }
+      } else if (sp.scrollEnabled) {
+        final contentSize = sv.computeScrollContentSize();
+        final bool isHorizontal = axis == Axis.horizontal && sp.scrollX;
+        final bool isVertical = axis == Axis.vertical && sp.scrollY;
+        if (isHorizontal || isVertical) {
+          final double pos = isHorizontal ? sv.scrollLeft : sv.scrollTop;
+          final double vel = isHorizontal ? -velocity.dx : -velocity.dy;
+          final double vp = isHorizontal ? sv.size.width : sv.size.height;
+          final double maxExtent = isHorizontal
+              ? math.max(0.0, contentSize.width - sv.size.width)
+              : math.max(0.0, contentSize.height - sv.size.height);
+          final bool overscrolled = pos < 0.0 || pos > maxExtent;
+
+          if (sp.pagingEnabled && wasDragged && vp > 1.0) {
+            final double bias = (vel / 900.0).clamp(-0.45, 0.45);
+            final int pageIdx = ((pos / vp) + bias).round();
+            final double target = (pageIdx * vp).clamp(0.0, maxExtent);
+            _flingPageRoot = false;
+            _flingTargetBox = sv;
+            _flingAxis = isHorizontal ? Axis.horizontal : Axis.vertical;
+            _flingController.startSpringTo(from: pos, target: target, velocity: vel);
+          } else if (overscrolled || (wasDragged && vel.abs() > 40.0)) {
+            _flingPageRoot = false;
+            _flingTargetBox = sv;
+            _flingAxis = isHorizontal ? Axis.horizontal : Axis.vertical;
+            _flingController.start(
+              position: pos,
+              velocity: wasDragged ? vel : 0.0,
+              minExtent: 0.0,
+              maxExtent: maxExtent,
+              bounces: sp.bounces,
+              fastDeceleration: sp.fastDeceleration,
+            );
+          }
+        }
+      }
+    } else if (wasPageScroll && wasDragged) {
       final rootBox = widget.controller.rootRenderBox;
-      _flingPageRoot = true;
-      _flingController.start(
-        position: rootBox.pageScrollTop,
-        velocity: -velocity.dy,
-        minExtent: 0.0,
-        maxExtent: rootBox.maxPageScrollTop,
-        bounces: true,
-      );
+      final bool overscrolled =
+          rootBox.pageScrollTop < 0.0 || rootBox.pageScrollTop > rootBox.maxPageScrollTop;
+      if (overscrolled || velocity.dy.abs() > 40.0) {
+        _flingPageRoot = true;
+        _flingTargetBox = null;
+        _flingAxis = Axis.vertical;
+        _flingController.start(
+          position: rootBox.pageScrollTop,
+          velocity: -velocity.dy,
+          minExtent: 0.0,
+          maxExtent: rootBox.maxPageScrollTop,
+          bounces: true,
+        );
+      }
     }
 
     if (sw != null && sw.swiperState != null && sw.swiperState!.dragOffset.abs() > 0.5) {
@@ -380,6 +895,9 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface>
       nodeId,
       e.localPosition,
       e.pointer,
+      scale: scale,
+      pointerCount: count,
+      doubleTap: doubleTapped,
     );
     if (!wasDragged) {
       if (hit != null && hit.kind == RenderNodeKind.input && hit.inputProps?.disabled != true) {
@@ -392,14 +910,33 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface>
         nodeId,
         e.localPosition,
         e.pointer,
+        doubleTap: doubleTapped,
       );
     }
   }
 
   void _handlePointerCancel(PointerCancelEvent e) {
     if (_arena.activePointerId != e.pointer) return;
+    final sv = _engagedScrollBox ?? _activeScrollBox;
+    if (sv != null && !sv.isDisposed) {
+      if (_dragStartedEmitted) {
+        widget.controller.onScrollLifecycleEvent?.call(
+          sv.nodeId,
+          tinySkylineEvtDragEnd,
+          sv.scrollLeft,
+          sv.scrollTop,
+        );
+      }
+      if (sv.refresherState == SkylineRefresherState.pulling ||
+          sv.refresherState == SkylineRefresherState.reached) {
+        _closeRefresher(sv, emitRestore: false);
+      }
+    }
     _arena.reset();
     _activeScrollBox = null;
+    _engagedScrollBox = null;
+    _engagedScrollAxis = null;
+    _dragStartedEmitted = false;
     _activePageScroll = false;
     _activeSwiperBox = null;
     _activeSheetBox = null;
@@ -415,10 +952,15 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface>
     if (e is PointerScrollEvent) {
       final rootBox = widget.controller.rootRenderBox;
       final Offset contentPos = e.localPosition + Offset(0, rootBox.pageScrollTop);
-      final sv = rootBox.child?.findScrollViewAt(contentPos);
+      final hitSv = rootBox.child?.findScrollViewAt(contentPos);
+      final Axis axis = e.scrollDelta.dx.abs() > e.scrollDelta.dy.abs()
+          ? Axis.horizontal
+          : Axis.vertical;
+      final sv = _findScrollableOnAxis(hitSv, axis);
       if (sv != null && sv.scrollProps != null) {
-        _applyScrollDelta(sv, e.scrollDelta.dx, e.scrollDelta.dy);
-      } else if (rootBox.maxPageScrollTop > 1.0) {
+        final double delta = axis == Axis.horizontal ? e.scrollDelta.dx : e.scrollDelta.dy;
+        _applyAxisScrollDelta(sv, axis, delta, allowOverscroll: false);
+      } else if (axis == Axis.vertical && rootBox.maxPageScrollTop > 1.0) {
         final double nextTop =
             (rootBox.pageScrollTop + e.scrollDelta.dy).clamp(0.0, rootBox.maxPageScrollTop);
         if ((nextTop - rootBox.pageScrollTop).abs() > 0.01) {
@@ -429,38 +971,132 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface>
     }
   }
 
-  void _applyScrollDelta(RenderSkylineBox sv, double dx, double dy) {
+  /// Apply a single-axis scroll delta (`> 0` scrolls forward/down/right; `< 0` scrolls back/up/left).
+  /// Returns the [RenderSkylineBox] that actually consumed the drag (for fling/bounce target tracking).
+  RenderSkylineBox _applyAxisScrollDelta(
+    RenderSkylineBox sv,
+    Axis axis,
+    double delta, {
+    bool allowOverscroll = true,
+  }) {
     final sp = sv.scrollProps!;
+    if (!sp.scrollEnabled) return sv;
     final contentSize = sv.computeScrollContentSize();
-    final double maxX = math.max(0.0, contentSize.width - sv.size.width);
-    final double maxY = math.max(0.0, contentSize.height - sv.size.height);
-    if (sp.refresherEnabled && sp.scrollY && sv.scrollTop <= 0.01 && dy < 0) {
-      sv.refresherPullDistance = (sv.refresherPullDistance - dy * 0.55).clamp(0.0, 96.0);
-      sv.markNeedsPaint();
-      return;
-    }
-    final double rawLeft = sp.scrollX ? sv.scrollLeft + dx : sv.scrollLeft;
-    final double rawTop = sp.scrollY ? sv.scrollTop + dy : sv.scrollTop;
-    final double nextLeft = rawLeft.clamp(0.0, maxX);
-    final double nextTop = rawTop.clamp(0.0, maxY);
-    final double unconsumedDy = sp.scrollY ? (rawTop - nextTop) : dy;
-    final double unconsumedDx = sp.scrollX ? (rawLeft - nextLeft) : dx;
+    final bool isHorizontal = axis == Axis.horizontal;
 
-    if ((nextLeft - sv.scrollLeft).abs() > 0.01 || (nextTop - sv.scrollTop).abs() > 0.01) {
-      sv.setScrollOffset(nextLeft, nextTop);
-      _updateListBuildersForScrollView(sv, nextTop, sp.cacheExtent);
-      widget.controller.onScrollChanged?.call(sv.nodeId, nextLeft, nextTop);
-    }
-    if (unconsumedDy.abs() > 0.5 || unconsumedDx.abs() > 0.5) {
-      var ancestor = sv.parent;
-      while (ancestor is RenderSkylineBox) {
-        if (ancestor.kind == RenderNodeKind.scrollView && ancestor.scrollProps != null) {
-          _applyScrollDelta(ancestor, unconsumedDx, unconsumedDy);
-          break;
+    // 1. Pull-to-refresh handling (vertical top boundary only).
+    if (!isHorizontal && sp.refresherEnabled && sp.scrollY) {
+      final double threshold = _effectiveRefresherThreshold(sp);
+      final double vpH = math.max(sv.size.height, 1.0);
+      final bool isPullingOrReached = sv.refresherState == SkylineRefresherState.pulling ||
+          sv.refresherState == SkylineRefresherState.reached;
+
+      // User swiping upward while refreshing dismisses it (matches WeChat & Tiny WebView).
+      if (sv.refresherState == SkylineRefresherState.refreshing && delta > 10.0) {
+        _closeRefresher(sv, emitRestore: true);
+        return sv;
+      }
+
+      if (sv.refresherState != SkylineRefresherState.restoring &&
+          sv.refresherState != SkylineRefresherState.aborting &&
+          ((sv.scrollTop <= 0.01 && delta < 0.0) || isPullingOrReached || sv.refresherState == SkylineRefresherState.refreshing)) {
+        if (_refresherAnimBox == sv && _refresherAnimController.isActive) {
+          _refresherAnimController.stop();
         }
-        ancestor = ancestor.parent;
+        final double fingerDy = -delta; // positive when dragging downward
+        final double offset = sv.refresherPullDistance;
+        final double damping = fingerDy > 0
+            ? 0.52 * math.pow(1.0 - (offset / vpH).clamp(0.0, 1.0), 2)
+            : 1.0;
+        final double maxPull = sp.refresherDefaultStyle != RefresherDefaultStyle.none
+            ? 105.0
+            : math.max(threshold * 1.8, 120.0);
+        final double nextPull = (offset + fingerDy * damping).clamp(0.0, maxPull);
+        sv.refresherPullDistance = nextPull;
+        if (sv.refresherState != SkylineRefresherState.refreshing) {
+          if (nextPull <= 0.01) {
+            sv.refresherState = SkylineRefresherState.idle;
+          } else {
+            sv.refresherState = nextPull >= threshold
+                ? SkylineRefresherState.reached
+                : SkylineRefresherState.pulling;
+          }
+          widget.controller.onRefresherEvent?.call(
+            sv.nodeId,
+            tinySkylineEvtRefresherPulling,
+            nextPull,
+          );
+        }
+        sv.markNeedsPaint();
+        return sv;
       }
     }
+
+    final double current = isHorizontal ? sv.scrollLeft : sv.scrollTop;
+    final double vp = math.max(isHorizontal ? sv.size.width : sv.size.height, 1.0);
+    final double maxExtent = isHorizontal
+        ? math.max(0.0, contentSize.width - sv.size.width)
+        : math.max(0.0, contentSize.height - sv.size.height);
+    final ancestor = _findAncestorScrollableOnAxis(sv, axis);
+
+    // 2. If an ancestor exists on the SAME axis, hand off unconsumed boundary delta to it.
+    if (ancestor != null) {
+      final double clampedNext = (current + delta).clamp(0.0, maxExtent);
+      final double consumed = clampedNext - current;
+      final double unconsumed = delta - consumed;
+      if (consumed.abs() > 0.01) {
+        final double nextLeft = isHorizontal ? clampedNext : sv.scrollLeft;
+        final double nextTop = isHorizontal ? sv.scrollTop : clampedNext;
+        sv.setScrollOffset(nextLeft, nextTop);
+        if (!isHorizontal) {
+          _updateListBuildersForScrollView(sv, nextTop, sp.cacheExtent);
+        }
+        _markScrollActivity(sv, nextLeft, nextTop);
+        widget.controller.onScrollChanged?.call(sv.nodeId, nextLeft, nextTop);
+      }
+      if (unconsumed.abs() > 0.5) {
+        return _applyAxisScrollDelta(ancestor, axis, unconsumed, allowOverscroll: allowOverscroll);
+      }
+      return sv;
+    }
+
+    // 3. Outermost scroll-view on this axis: allow rubber-band bounce when `bounces: true`.
+    // If vertical refresher is enabled and dragging past the top edge, clamp scrollTop at 0
+    // and hand the overflow directly into refresher pull instead of negative scrollTop.
+    if (!isHorizontal && sp.refresherEnabled && current > 0.0 && current + delta < 0.0) {
+      final double overflow = current + delta; // negative
+      sv.setScrollOffset(sv.scrollLeft, 0.0);
+      _updateListBuildersForScrollView(sv, 0.0, sp.cacheExtent);
+      _markScrollActivity(sv, sv.scrollLeft, 0.0);
+      widget.controller.onScrollChanged?.call(sv.nodeId, sv.scrollLeft, 0.0);
+      return _applyAxisScrollDelta(sv, axis, overflow, allowOverscroll: allowOverscroll);
+    }
+
+    final double nextPos = (sp.bounces && allowOverscroll)
+        ? applyBouncingOverscrollDelta(
+            current: current,
+            delta: delta,
+            minExtent: 0.0,
+            maxExtent: maxExtent,
+            viewportExtent: vp,
+          )
+        : (current + delta).clamp(0.0, maxExtent);
+
+    if ((nextPos - current).abs() > 0.01) {
+      final double nextLeft = isHorizontal ? nextPos : sv.scrollLeft;
+      final double nextTop = isHorizontal ? sv.scrollTop : nextPos;
+      sv.setScrollOffset(nextLeft, nextTop);
+      if (!isHorizontal) {
+        _updateListBuildersForScrollView(sv, nextTop.clamp(0.0, maxExtent), sp.cacheExtent);
+      }
+      _markScrollActivity(sv, nextLeft, nextTop);
+      widget.controller.onScrollChanged?.call(
+        sv.nodeId,
+        isHorizontal ? nextLeft.clamp(0.0, maxExtent) : nextLeft,
+        isHorizontal ? nextTop : nextTop.clamp(0.0, maxExtent),
+      );
+    }
+    return sv;
   }
 
   void _updateListBuildersForScrollView(RenderSkylineBox sv, double scrollTop, double cacheExtent) {
@@ -530,13 +1166,42 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface>
                 width: heroRect.width,
                 height: heroRect.height,
                 child: IgnorePointer(
-                  child: Hero(tag: entry.value, child: const SizedBox.expand()),
+                  child: Hero(
+                    tag: entry.value,
+                    flightShuttleBuilder: (
+                      BuildContext flightContext,
+                      Animation<double> animation,
+                      HeroFlightDirection direction,
+                      BuildContext fromHeroContext,
+                      BuildContext toHeroContext,
+                    ) {
+                      final box = widget.controller.registry[entry.key];
+                      if (box == null || box.isDisposed) return const SizedBox.expand();
+                      return CustomPaint(painter: _SkylineHeroVisualProxy(box));
+                    },
+                    child: const SizedBox.expand(),
+                  ),
                 ),
               ),
         ],
       ),
     );
   }
+}
+
+class _SkylineHeroVisualProxy extends CustomPainter {
+  const _SkylineHeroVisualProxy(this.box);
+
+  final RenderSkylineBox box;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    box.paintHeroProxy(canvas, size);
+  }
+
+  @override
+  bool shouldRepaint(covariant _SkylineHeroVisualProxy oldDelegate) =>
+      oldDelegate.box != box;
 }
 
 class _SkylineRootRenderWidget extends LeafRenderObjectWidget {
@@ -729,10 +1394,25 @@ class _SkylineEngineAppState extends State<SkylineEngineApp> {
             payload: payload,
           );
         },
-        onPointerEvent: (int kind, int nodeId, Offset pos, int pointerId) {
+        onPointerEvent: (
+          int kind,
+          int nodeId,
+          Offset pos,
+          int pointerId, {
+          double scale = 1.0,
+          int pointerCount = 1,
+          bool doubleTap = false,
+        }) {
           final payload = Uint8List.fromList(
             utf8.encode(
-              jsonEncode(<String, num>{'x': pos.dx, 'y': pos.dy, 'id': pointerId}),
+              jsonEncode(<String, Object>{
+                'x': pos.dx,
+                'y': pos.dy,
+                'id': pointerId,
+                'scale': scale,
+                'pointers': pointerCount,
+                if (doubleTap) 'doubleTap': true,
+              }),
             ),
           );
           _ffi?.dispatchEvent(
@@ -807,12 +1487,35 @@ class _SkylineEngineAppState extends State<SkylineEngineApp> {
             payload: Uint8List.fromList(utf8.encode(jsonEncode(<String, double>{'size': size}))),
           );
         },
-        onRefresherTriggered: (int nodeId) {
+        onRefresherEvent: (int nodeId, int eventKind, double dy) {
           _ffi?.dispatchEvent(
             windowId: _windowId,
             pageId: pageId,
             nodeId: nodeId,
-            eventKind: tinySkylineEvtRefresherRefresh,
+            eventKind: eventKind,
+            payload: Uint8List.fromList(utf8.encode(jsonEncode(<String, double>{'dy': dy}))),
+          );
+        },
+        onScrollLifecycleEvent: (
+          int nodeId,
+          int eventKind,
+          double scrollLeft,
+          double scrollTop, {
+          double deltaX = 0.0,
+          double deltaY = 0.0,
+        }) {
+          final Map<String, double> body = <String, double>{
+            'scrollLeft': scrollLeft,
+            'scrollTop': scrollTop,
+            if (eventKind == tinySkylineEvtDragging) 'deltaX': deltaX,
+            if (eventKind == tinySkylineEvtDragging) 'deltaY': deltaY,
+          };
+          _ffi?.dispatchEvent(
+            windowId: _windowId,
+            pageId: pageId,
+            nodeId: nodeId,
+            eventKind: eventKind,
+            payload: Uint8List.fromList(utf8.encode(jsonEncode(body))),
           );
         },
         onSnapshotReady: (int nodeId, int requestId, Uint8List pngBytes) {

@@ -20,11 +20,13 @@ use tiny_skyline_ffi::{
     tiny_skyline_page_append_source_stylesheet, tiny_skyline_page_apply_ops_json,
     tiny_skyline_page_clear_style_sheets, tiny_skyline_page_create, tiny_skyline_page_destroy,
     tiny_skyline_page_hit_test_json, tiny_skyline_page_inspect_tree_json,
-    tiny_skyline_page_measure_json, tiny_skyline_worklet_cancel_animation,
-    tiny_skyline_worklet_create_shared, tiny_skyline_worklet_get_shared_json,
+    tiny_skyline_page_measure_json, tiny_skyline_page_set_texture_id,
+    tiny_skyline_window_drain_events_json, tiny_skyline_window_drain_sliver_requests_json,
+    tiny_skyline_worklet_cancel_animation, tiny_skyline_worklet_create_shared,
+    tiny_skyline_worklet_get_shared_json, tiny_skyline_worklet_register_event_binding,
     tiny_skyline_worklet_register_mapper, tiny_skyline_worklet_set_shared_json,
-    tiny_skyline_worklet_start_animation_json, tiny_skyline_worklet_unregister_mapper,
-    TINY_SKYLINE_OK,
+    tiny_skyline_worklet_start_animation_json, tiny_skyline_worklet_unregister_event_binding,
+    tiny_skyline_worklet_unregister_mapper, TINY_SKYLINE_OK,
 };
 
 #[allow(non_camel_case_types)]
@@ -659,6 +661,97 @@ unsafe extern "C" fn js_worklet_unregister_mapper(
     )
 }
 
+unsafe extern "C" fn js_set_texture_id(
+    env: napi_env,
+    info: napi_callback_info,
+) -> napi_value {
+    let (_, argv) = get_args::<4>(env, info);
+    let node_str = arg_string(env, argv[2]);
+    let tex_id = arg_f64(env, argv[3]) as i64;
+    make_i32(
+        env,
+        tiny_skyline_page_set_texture_id(
+            arg_u32(env, argv[0]),
+            arg_u32(env, argv[1]),
+            node_str.as_ptr(),
+            node_str.len(),
+            tex_id,
+        ),
+    )
+}
+
+unsafe extern "C" fn js_worklet_register_event_binding(
+    env: napi_env,
+    info: napi_callback_info,
+) -> napi_value {
+    let (_, argv) = get_args::<7>(env, info);
+    let win_id = arg_u32(env, argv[0]);
+    let page_id = arg_u32(env, argv[1]);
+    let node_str = arg_string(env, argv[2]);
+    let event_name = arg_string(env, argv[3]);
+    let hash = arg_f64(env, argv[4]) as u64;
+    let as_string = arg_string(env, argv[5]);
+    let closure_json = arg_string(env, argv[6]);
+    make_i32(
+        env,
+        tiny_skyline_worklet_register_event_binding(
+            win_id,
+            page_id,
+            node_str.as_ptr(),
+            node_str.len(),
+            event_name.as_ptr(),
+            event_name.len(),
+            hash,
+            as_string.as_ptr(),
+            as_string.len(),
+            closure_json.as_ptr(),
+            closure_json.len(),
+        ),
+    )
+}
+
+unsafe extern "C" fn js_worklet_unregister_event_binding(
+    env: napi_env,
+    info: napi_callback_info,
+) -> napi_value {
+    let (_, argv) = get_args::<4>(env, info);
+    let node_str = arg_string(env, argv[2]);
+    let event_name = arg_string(env, argv[3]);
+    make_i32(
+        env,
+        tiny_skyline_worklet_unregister_event_binding(
+            arg_u32(env, argv[0]),
+            arg_u32(env, argv[1]),
+            node_str.as_ptr(),
+            node_str.len(),
+            event_name.as_ptr(),
+            event_name.len(),
+        ),
+    )
+}
+
+unsafe extern "C" fn js_drain_events_json(
+    env: napi_env,
+    info: napi_callback_info,
+) -> napi_value {
+    let (_, argv) = get_args::<1>(env, info);
+    let win_id = arg_u32(env, argv[0]);
+    make_owned_rust_string(env, |out_ptr, out_len| {
+        tiny_skyline_window_drain_events_json(win_id, out_ptr, out_len)
+    })
+}
+
+unsafe extern "C" fn js_drain_sliver_requests_json(
+    env: napi_env,
+    info: napi_callback_info,
+) -> napi_value {
+    let (_, argv) = get_args::<1>(env, info);
+    let win_id = arg_u32(env, argv[0]);
+    make_owned_rust_string(env, |out_ptr, out_len| {
+        tiny_skyline_window_drain_sliver_requests_json(win_id, out_ptr, out_len)
+    })
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn napi_register_module_v1(
     env: napi_env,
@@ -695,5 +788,10 @@ pub unsafe extern "C" fn napi_register_module_v1(
     export_fn(env, exports, "workletCancelAnimation", js_worklet_cancel_animation);
     export_fn(env, exports, "workletRegisterMapper", js_worklet_register_mapper);
     export_fn(env, exports, "workletUnregisterMapper", js_worklet_unregister_mapper);
+    export_fn(env, exports, "setTextureId", js_set_texture_id);
+    export_fn(env, exports, "workletRegisterEventBinding", js_worklet_register_event_binding);
+    export_fn(env, exports, "workletUnregisterEventBinding", js_worklet_unregister_event_binding);
+    export_fn(env, exports, "drainEventsJson", js_drain_events_json);
+    export_fn(env, exports, "drainSliverRequestsJson", js_drain_sliver_requests_json);
     exports
 }

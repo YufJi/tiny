@@ -67,6 +67,9 @@ export const DESKTOP_IPC = {
   skylineInspectPoint: 'tiny:desktop:skyline:inspectPoint',
   skylineHighlight: 'tiny:desktop:skyline:highlight',
   skylineFrameReady: 'tiny:desktop:skyline:frameReady',
+  skylineApplyScene: 'tiny:desktop:skyline:applyScene',
+  skylineDrainEvents: 'tiny:desktop:skyline:drainEvents',
+  skylineDrainSlivers: 'tiny:desktop:skyline:drainSlivers',
   compilerBuild: 'tiny:desktop:compiler:build',
   compilerEvent: 'tiny:desktop:compiler:event',
 } as const
@@ -114,6 +117,7 @@ export type DesktopCopiedFrame = {
   width: number
   height: number
   bytesWritten: number
+  pixels?: Uint8Array
 }
 
 /** Preload API exposed to the sandboxed Electron Renderer via `contextBridge`. */
@@ -134,6 +138,13 @@ export interface TinyDesktopBridge {
     sendTextInput(jsonPayload: string): void
     inspectPoint(pageId: string, x: number, y: number): Promise<{ nodeId: string; rect?: { left: number; top: number; width: number; height: number } } | null>
     setHighlight(pageId: string, nodeId: number, visible: boolean): void
+    applyScene?(
+      pageId: string,
+      styles: Array<{ path: string; content?: string; bincodeBase64?: string; scopeId?: number }>,
+      opsJson: string,
+    ): Promise<{ ok: boolean }>
+    drainEvents?(): Promise<unknown[]>
+    drainSliverRequests?(): Promise<unknown[]>
     copyLatestFrame(shmPath: string, slotCapacityBytes: number, lastFrameId: number, target: Uint8Array): DesktopCopiedFrame
     onFrameReady(listener: (notice: DesktopSkylineFrameNotice) => void): () => void
   }

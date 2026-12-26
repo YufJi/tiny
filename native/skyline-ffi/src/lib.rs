@@ -15,9 +15,10 @@ use std::sync::{Mutex, OnceLock};
 
 use serde::Serialize;
 use tiny_skyline_core::{
-    compile_stylesheet_bincode, validate_stylesheet_bincode, BincodeStyleSheetInput, NodeId,
-    RenderOpDecoder, SkylineFeatureFlags, SkylineOp, SkylinePage, SkylineViewport, StyleSheetInput,
-    WorkletAnimationSpec, WorkletRuntime, INVALID_NODE_ID,
+    compile_stylesheet_bincode, validate_stylesheet_bincode, BincodeStyleSheetInput,
+    ClearViewAnimationRequest, NodeId, RenderOpDecoder, SkylineFeatureFlags, SkylineOp,
+    SkylinePage, SkylineViewport, StyleSheetInput, ViewAnimationRequest, WorkletAnimationSpec,
+    WorkletEventBinding, WorkletRuntime, INVALID_NODE_ID,
 };
 
 pub const TINY_SKYLINE_FFI_ABI_VERSION: u32 = 1;
@@ -48,6 +49,14 @@ pub const TINY_SKYLINE_EVT_SWIPER_CHANGE: u32 = 16;
 pub const TINY_SKYLINE_EVT_SHEET_SIZE_CHANGE: u32 = 17;
 pub const TINY_SKYLINE_EVT_REFRESHER_REFRESH: u32 = 18;
 pub const TINY_SKYLINE_EVT_SNAPSHOT_READY: u32 = 19;
+pub const TINY_SKYLINE_EVT_REFRESHER_PULLING: u32 = 20;
+pub const TINY_SKYLINE_EVT_REFRESHER_RESTORE: u32 = 21;
+pub const TINY_SKYLINE_EVT_REFRESHER_ABORT: u32 = 22;
+pub const TINY_SKYLINE_EVT_SCROLL_START: u32 = 23;
+pub const TINY_SKYLINE_EVT_SCROLL_END: u32 = 24;
+pub const TINY_SKYLINE_EVT_DRAG_START: u32 = 25;
+pub const TINY_SKYLINE_EVT_DRAGGING: u32 = 26;
+pub const TINY_SKYLINE_EVT_DRAG_END: u32 = 27;
 
 /// Bidirectional callback table registered by Dart's UI isolate once per `SkylineWindow`.
 #[repr(C)]
@@ -850,7 +859,7 @@ pub unsafe extern "C" fn tiny_skyline_page_scroll_node_to(
     out_json_ptr: *mut *mut u8,
     out_json_len: *mut usize,
 ) -> i32 {
-    let json = {
+    let (json, needs_frame) = {
         let Ok(mut reg) = registry().lock() else {
             return TINY_SKYLINE_ERR_LOCK;
         };
@@ -866,13 +875,79 @@ pub unsafe extern "C" fn tiny_skyline_page_scroll_node_to(
         let left_opt = (scroll_left.is_finite() && scroll_left >= 0.0).then_some(scroll_left);
         let top_opt = (scroll_top.is_finite() && scroll_top >= 0.0).then_some(scroll_top);
         let ev = entry.page.scroll_node_to(&str_id, left_opt, top_opt);
-        serde_json::to_vec(&ev).unwrap_or_else(|_| b"null".to_vec())
+        let needs_frame = entry.page.has_scroll_animations();
+        (serde_json::to_vec(&ev).unwrap_or_else(|_| b"null".to_vec()), needs_frame)
     };
+    if needs_frame {
+        schedule_frame_if_registered(window_id);
+    }
     if !out_json_ptr.is_null() && !out_json_len.is_null() {
         write_owned_bytes(json, out_json_ptr, out_json_len)
     } else {
         TINY_SKYLINE_OK
     }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn tiny_skyline_page_play_animation_json(
+    window_id: u32,
+    page_id: u32,
+    json_ptr: *const u8,
+    json_len: usize,
+) -> i32 {
+    let Ok(bytes) = slice_from_raw(json_ptr, json_len) else {
+        return TINY_SKYLINE_ERR_INVALID_ARG;
+    };
+    let Ok(req) = serde_json::from_slice::<ViewAnimationRequest>(bytes) else {
+        return TINY_SKYLINE_ERR_DECODE;
+    };
+    let applied = {
+        let Ok(mut reg) = registry().lock() else {
+            return TINY_SKYLINE_ERR_LOCK;
+        };
+        let Some(win) = reg.windows.get_mut(&window_id) else {
+            return TINY_SKYLINE_ERR_NOT_FOUND;
+        };
+        let Some(entry) = win.pages.get_mut(&page_id) else {
+            return TINY_SKYLINE_ERR_NOT_FOUND;
+        };
+        entry.page.play_view_animation(req)
+    };
+    if applied {
+        schedule_frame_if_registered(window_id);
+    }
+    TINY_SKYLINE_OK
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn tiny_skyline_page_clear_animation_json(
+    window_id: u32,
+    page_id: u32,
+    json_ptr: *const u8,
+    json_len: usize,
+) -> i32 {
+    let Ok(bytes) = slice_from_raw(json_ptr, json_len) else {
+        return TINY_SKYLINE_ERR_INVALID_ARG;
+    };
+    let Ok(req) = serde_json::from_slice::<ClearViewAnimationRequest>(bytes) else {
+        return TINY_SKYLINE_ERR_DECODE;
+    };
+    let changed = {
+        let Ok(mut reg) = registry().lock() else {
+            return TINY_SKYLINE_ERR_LOCK;
+        };
+        let Some(win) = reg.windows.get_mut(&window_id) else {
+            return TINY_SKYLINE_ERR_NOT_FOUND;
+        };
+        let Some(entry) = win.pages.get_mut(&page_id) else {
+            return TINY_SKYLINE_ERR_NOT_FOUND;
+        };
+        entry.page.clear_view_animation(req)
+    };
+    if changed {
+        schedule_frame_if_registered(window_id);
+    }
+    TINY_SKYLINE_OK
 }
 
 #[no_mangle]
@@ -967,6 +1042,39 @@ pub unsafe extern "C" fn tiny_skyline_page_set_input_value(
             return TINY_SKYLINE_ERR_NOT_FOUND;
         };
         entry.page.set_input_value(&str_id, val)
+    };
+    if changed {
+        schedule_frame_if_registered(window_id);
+    }
+    if changed { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn tiny_skyline_page_set_texture_id(
+    window_id: u32,
+    page_id: u32,
+    id_ptr: *const u8,
+    id_len: usize,
+    texture_id: i64,
+) -> i32 {
+    let Ok(id_bytes) = slice_from_raw(id_ptr, id_len) else {
+        return TINY_SKYLINE_ERR_INVALID_ARG;
+    };
+    let Ok(str_id) = std::str::from_utf8(id_bytes) else {
+        return TINY_SKYLINE_ERR_INVALID_ARG;
+    };
+    let tex = if texture_id >= 0 { Some(texture_id) } else { None };
+    let changed = {
+        let Ok(mut reg) = registry().lock() else {
+            return TINY_SKYLINE_ERR_LOCK;
+        };
+        let Some(win) = reg.windows.get_mut(&window_id) else {
+            return TINY_SKYLINE_ERR_NOT_FOUND;
+        };
+        let Some(entry) = win.pages.get_mut(&page_id) else {
+            return TINY_SKYLINE_ERR_NOT_FOUND;
+        };
+        entry.page.set_texture_id(str_id, tex)
     };
     if changed {
         schedule_frame_if_registered(window_id);
@@ -1747,6 +1855,177 @@ pub extern "C" fn tiny_skyline_worklet_unregister_mapper(
     }
 }
 
+#[no_mangle]
+pub unsafe extern "C" fn tiny_skyline_worklet_register_event_binding(
+    window_id: u32,
+    page_id: u32,
+    node_str_id_ptr: *const u8,
+    node_str_id_len: usize,
+    event_name_ptr: *const u8,
+    event_name_len: usize,
+    worklet_hash: u64,
+    as_string_ptr: *const u8,
+    as_string_len: usize,
+    closure_json_ptr: *const u8,
+    closure_json_len: usize,
+) -> i32 {
+    let (Ok(node_bytes), Ok(evt_bytes), Ok(as_bytes), Ok(closure_bytes)) = (
+        slice_from_raw(node_str_id_ptr, node_str_id_len),
+        slice_from_raw(event_name_ptr, event_name_len),
+        slice_from_raw(as_string_ptr, as_string_len),
+        slice_from_raw(closure_json_ptr, closure_json_len),
+    ) else {
+        return TINY_SKYLINE_ERR_INVALID_ARG;
+    };
+    let (Ok(node_str), Ok(event_name), Ok(as_string), Ok(closure_json)) = (
+        std::str::from_utf8(node_bytes),
+        std::str::from_utf8(evt_bytes),
+        std::str::from_utf8(as_bytes),
+        std::str::from_utf8(closure_bytes),
+    ) else {
+        return TINY_SKYLINE_ERR_INVALID_ARG;
+    };
+    let Ok(mut reg) = registry().lock() else {
+        return TINY_SKYLINE_ERR_LOCK;
+    };
+    let Some(win) = reg.windows.get_mut(&window_id) else {
+        return TINY_SKYLINE_ERR_NOT_FOUND;
+    };
+    let Some(entry) = win.pages.get(&page_id) else {
+        return TINY_SKYLINE_ERR_NOT_FOUND;
+    };
+    let Some(node_id) = entry.page.numeric_id(node_str) else {
+        return TINY_SKYLINE_ERR_NOT_FOUND;
+    };
+    win.worklet.register_event_binding(WorkletEventBinding {
+        page_id,
+        node_id,
+        event_name: event_name.to_owned(),
+        worklet_hash,
+        as_string: as_string.to_owned(),
+        closure_json: closure_json.to_owned(),
+    });
+    TINY_SKYLINE_OK
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn tiny_skyline_worklet_unregister_event_binding(
+    window_id: u32,
+    page_id: u32,
+    node_str_id_ptr: *const u8,
+    node_str_id_len: usize,
+    event_name_ptr: *const u8,
+    event_name_len: usize,
+) -> i32 {
+    let (Ok(node_bytes), Ok(evt_bytes)) = (
+        slice_from_raw(node_str_id_ptr, node_str_id_len),
+        slice_from_raw(event_name_ptr, event_name_len),
+    ) else {
+        return TINY_SKYLINE_ERR_INVALID_ARG;
+    };
+    let (Ok(node_str), Ok(event_name)) = (
+        std::str::from_utf8(node_bytes),
+        std::str::from_utf8(evt_bytes),
+    ) else {
+        return TINY_SKYLINE_ERR_INVALID_ARG;
+    };
+    let Ok(mut reg) = registry().lock() else {
+        return TINY_SKYLINE_ERR_LOCK;
+    };
+    let Some(win) = reg.windows.get_mut(&window_id) else {
+        return TINY_SKYLINE_ERR_NOT_FOUND;
+    };
+    let Some(entry) = win.pages.get(&page_id) else {
+        return TINY_SKYLINE_ERR_NOT_FOUND;
+    };
+    let Some(node_id) = entry.page.numeric_id(node_str) else {
+        return TINY_SKYLINE_ERR_NOT_FOUND;
+    };
+    if win.worklet.unregister_event_binding(page_id, node_id, event_name) {
+        TINY_SKYLINE_OK
+    } else {
+        TINY_SKYLINE_ERR_NOT_FOUND
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn tiny_skyline_window_drain_events_json(
+    window_id: u32,
+    out_ptr: *mut *mut u8,
+    out_len: *mut usize,
+) -> i32 {
+    let items: Vec<serde_json::Value> = {
+        let Ok(mut reg) = registry().lock() else {
+            return TINY_SKYLINE_ERR_LOCK;
+        };
+        let Some(win) = reg.windows.get_mut(&window_id) else {
+            return TINY_SKYLINE_ERR_NOT_FOUND;
+        };
+        let drained = std::mem::take(&mut win.events);
+        drained
+            .into_iter()
+            .map(|ev| {
+                let node_str = win
+                    .pages
+                    .get(&ev.page_id)
+                    .and_then(|p| p.page.string_id(ev.node_id))
+                    .unwrap_or("")
+                    .to_owned();
+                let payload_val = serde_json::from_slice::<serde_json::Value>(&ev.payload)
+                    .unwrap_or_else(|_| {
+                        serde_json::Value::String(String::from_utf8_lossy(&ev.payload).into_owned())
+                    });
+                serde_json::json!({
+                    "pageId": ev.page_id,
+                    "nodeId": ev.node_id,
+                    "nodeStrId": node_str,
+                    "eventKind": ev.event_kind,
+                    "payload": payload_val,
+                })
+            })
+            .collect()
+    };
+    let bytes = serde_json::to_vec(&items).unwrap_or_else(|_| b"[]".to_vec());
+    write_owned_bytes(bytes, out_ptr, out_len)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn tiny_skyline_window_drain_sliver_requests_json(
+    window_id: u32,
+    out_ptr: *mut *mut u8,
+    out_len: *mut usize,
+) -> i32 {
+    let items: Vec<serde_json::Value> = {
+        let Ok(mut reg) = registry().lock() else {
+            return TINY_SKYLINE_ERR_LOCK;
+        };
+        let Some(win) = reg.windows.get_mut(&window_id) else {
+            return TINY_SKYLINE_ERR_NOT_FOUND;
+        };
+        let drained = std::mem::take(&mut win.sliver_requests);
+        drained
+            .into_iter()
+            .map(|req| {
+                let container_str = win
+                    .pages
+                    .get(&req.page_id)
+                    .and_then(|p| p.page.string_id(req.container_id))
+                    .unwrap_or("")
+                    .to_owned();
+                serde_json::json!({
+                    "pageId": req.page_id,
+                    "containerId": req.container_id,
+                    "containerStrId": container_str,
+                    "index": req.index,
+                    "mounted": req.mounted,
+                })
+            })
+            .collect()
+    };
+    let bytes = serde_json::to_vec(&items).unwrap_or_else(|_| b"[]".to_vec());
+    write_owned_bytes(bytes, out_ptr, out_len)
+}
+
 pub fn drain_dispatched_events(window_id: u32) -> Vec<DispatchedHostEvent> {
     let Ok(mut reg) = registry().lock() else {
         return Vec::new();
@@ -1776,10 +2055,10 @@ mod tests {
     static SCHEDULE_HITS: AtomicUsize = AtomicUsize::new(0);
     static MEASURE_HITS: AtomicUsize = AtomicUsize::new(0);
     static HOST_EVT_HITS: AtomicUsize = AtomicUsize::new(0);
-    static RECEIVED_OPS: OnceLock<Mutex<Vec<RenderOp>>> = OnceLock::new();
+    static RECEIVED_OPS: OnceLock<Mutex<HashMap<u32, Vec<RenderOp>>>> = OnceLock::new();
 
     unsafe extern "C" fn test_apply_render_ops(
-        _window_id: u32,
+        window_id: u32,
         _page_id: u32,
         ptr: *const u8,
         len: usize,
@@ -1787,9 +2066,11 @@ mod tests {
         let bytes = slice::from_raw_parts(ptr, len);
         let ops = RenderOpDecoder::decode_all(bytes).expect("decode ops in callback");
         RECEIVED_OPS
-            .get_or_init(|| Mutex::new(Vec::new()))
+            .get_or_init(|| Mutex::new(HashMap::new()))
             .lock()
             .unwrap()
+            .entry(window_id)
+            .or_default()
             .extend(ops);
     }
 
@@ -1922,7 +2203,14 @@ mod tests {
 
         // VSync begin_frame commits incremental binary RenderOps to Dart.
         assert_eq!(unsafe { tiny_skyline_begin_frame(win_id, 16_666) }, TINY_SKYLINE_OK);
-        let ops = RECEIVED_OPS.get().unwrap().lock().unwrap().clone();
+        let ops = RECEIVED_OPS
+            .get()
+            .unwrap()
+            .lock()
+            .unwrap()
+            .get(&win_id)
+            .cloned()
+            .unwrap_or_default();
         assert!(ops
             .iter()
             .any(|op| matches!(op, RenderOp::CreateNode { kind: RenderNodeKind::Text, .. })));
@@ -1982,6 +2270,151 @@ mod tests {
             TINY_SKYLINE_OK
         );
         assert_eq!(HOST_EVT_HITS.load(Ordering::SeqCst), prev_host + 1);
+
+        assert_eq!(tiny_skyline_window_destroy(win_id), TINY_SKYLINE_OK);
+    }
+
+    unsafe extern "C" fn test_worklet_scroll_eval(
+        _hash: u64,
+        _code_ptr: *const u8,
+        _code_len: usize,
+        closure_ptr: *const u8,
+        closure_len: usize,
+        out_ptr: *mut *mut u8,
+        out_len: *mut usize,
+        _user_data: *mut c_void,
+    ) -> i32 {
+        let input = std::str::from_utf8(slice::from_raw_parts(closure_ptr, closure_len)).unwrap_or("{}");
+        let parsed: serde_json::Value = serde_json::from_str(input).unwrap_or(serde_json::Value::Null);
+        let resp = if let Some(evt) = parsed.get("event") {
+            let scroll_top = evt.get("scrollTop").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let sid = parsed
+                .get("closure")
+                .and_then(|c| c.get("sv"))
+                .and_then(|s| s.get("__tinySharedId"))
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0);
+            format!(r#"{{"sharedUpdates":{{"{sid}":{scroll_top}}}}}"#)
+        } else {
+            let v = parsed
+                .get("sv")
+                .and_then(|s| s.get("value"))
+                .and_then(|n| n.as_f64())
+                .unwrap_or(0.0);
+            format!(r#"{{"transform":"translateY({v}px)"}}"#)
+        };
+        let bytes = resp.into_bytes();
+        let buf = tiny_skyline_alloc_zeroed(bytes.len());
+        ptr::copy_nonoverlapping(bytes.as_ptr(), buf, bytes.len());
+        *out_ptr = buf;
+        *out_len = bytes.len();
+        TINY_SKYLINE_OK
+    }
+
+    #[test]
+    fn phase2_3_texture_sliver_and_worklet_event_closure() {
+        let win_id = tiny_skyline_window_create(375.0, 812.0, 2.0);
+        let table = SkylineDartFfiTable {
+            abi_version: TINY_SKYLINE_FFI_ABI_VERSION,
+            apply_render_ops: Some(test_apply_render_ops),
+            measure_text: Some(test_measure_text),
+            schedule_frame: Some(test_schedule_frame),
+            ..Default::default()
+        };
+        assert_eq!(unsafe { tiny_skyline_register_dart_table(win_id, &table) }, TINY_SKYLINE_OK);
+        assert_eq!(tiny_skyline_page_create(win_id, 1, 375.0, 812.0, 2.0), TINY_SKYLINE_OK);
+
+        let ops_json = r#"[
+          {"op":"createElement","id":"root","tag":"view"},
+          {"op":"createElement","id":"cv","tag":"canvas"},
+          {"op":"createElement","id":"lb","tag":"list-builder"},
+          {"op":"appendChild","parent":"root","child":"cv"},
+          {"op":"appendChild","parent":"root","child":"lb"},
+          {"op":"setRoot","id":"root"}
+        ]"#;
+        assert_eq!(
+            unsafe { tiny_skyline_page_apply_ops_json(win_id, 1, ops_json.as_ptr(), ops_json.len()) },
+            TINY_SKYLINE_OK
+        );
+
+        // 1. Bind FlutterTexture to <canvas> node -> emits RenderOp::SetTextureId
+        RECEIVED_OPS.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap().remove(&win_id);
+        assert_eq!(
+            unsafe { tiny_skyline_page_set_texture_id(win_id, 1, b"cv".as_ptr(), 2, 77) },
+            1
+        );
+        assert_eq!(unsafe { tiny_skyline_begin_frame(win_id, 1000) }, TINY_SKYLINE_OK);
+        assert!(RECEIVED_OPS.get().unwrap().lock().unwrap().get(&win_id).into_iter().flatten().any(
+            |op| matches!(op, RenderOp::SetTextureId { texture_id: 77, .. })
+        ));
+
+        // 2. Sliver mount/unmount -> drainable as JSON with containerStrId
+        let lb_num = {
+            let reg = registry().lock().unwrap();
+            reg.windows.get(&win_id).unwrap().pages.get(&1).unwrap().page.numeric_id("lb").unwrap()
+        };
+        assert_eq!(tiny_skyline_mount_sliver_child(win_id, 1, lb_num, 3), TINY_SKYLINE_OK);
+        let mut sliver_ptr = ptr::null_mut();
+        let mut sliver_len = 0usize;
+        assert_eq!(
+            unsafe { tiny_skyline_window_drain_sliver_requests_json(win_id, &mut sliver_ptr, &mut sliver_len) },
+            TINY_SKYLINE_OK
+        );
+        let sliver_json = unsafe {
+            std::str::from_utf8(slice::from_raw_parts(sliver_ptr, sliver_len)).unwrap().to_owned()
+        };
+        unsafe { tiny_skyline_free_buffer(sliver_ptr, sliver_len) };
+        assert!(sliver_json.contains(r#""containerStrId":"lb""#), "sliver={sliver_json}");
+        assert!(sliver_json.contains(r#""index":3"#), "sliver={sliver_json}");
+
+        // 3. UI-thread Worklet event binding: SCROLL -> updates SharedValue -> mapper emits SetTransform
+        assert_eq!(
+            unsafe { tiny_skyline_worklet_register_eval_callback(win_id, Some(test_worklet_scroll_eval), ptr::null_mut()) },
+            TINY_SKYLINE_OK
+        );
+        let sid = unsafe { tiny_skyline_worklet_create_shared(win_id, b"0".as_ptr(), 1) };
+        assert!(sid > 0);
+        let closure = format!(r#"{{"sv":{{"__tinySharedId":{sid}}}}}"#);
+        let mapper_id = unsafe {
+            tiny_skyline_worklet_register_mapper(
+                win_id, 1, b"cv".as_ptr(), 2, &sid, 1, 9001,
+                b"fn".as_ptr(), 2, closure.as_ptr(), closure.len(),
+            )
+        };
+        assert!(mapper_id > 0);
+        assert_eq!(
+            unsafe {
+                tiny_skyline_worklet_register_event_binding(
+                    win_id, 1, b"lb".as_ptr(), 2,
+                    b"onscrollupdate".as_ptr(), 14,
+                    9002, b"fn".as_ptr(), 2, closure.as_ptr(), closure.len(),
+                )
+            },
+            TINY_SKYLINE_OK
+        );
+        // Drain initial frame
+        assert_eq!(unsafe { tiny_skyline_begin_frame(win_id, 2000) }, TINY_SKYLINE_OK);
+        RECEIVED_OPS.get().unwrap().lock().unwrap().remove(&win_id);
+
+        let scroll_payload = br#"{"scrollTop":64.5}"#;
+        assert_eq!(
+            unsafe {
+                tiny_skyline_dispatch_event(
+                    win_id, 1, lb_num, TINY_SKYLINE_EVT_SCROLL,
+                    scroll_payload.as_ptr(), scroll_payload.len(),
+                )
+            },
+            TINY_SKYLINE_OK
+        );
+        assert_eq!(unsafe { tiny_skyline_begin_frame(win_id, 3000) }, TINY_SKYLINE_OK);
+        let ops_map = RECEIVED_OPS.get().unwrap().lock().unwrap();
+        let ops = ops_map.get(&win_id).cloned().unwrap_or_default();
+        assert!(
+            ops.iter().any(|op| matches!(op, RenderOp::SetTransform { matrix, .. } if (matrix[5] - 64.5).abs() < 0.1)),
+            "expected fast-path SetTransform(ty=64.5), got: {:?}",
+            ops
+        );
+        drop(ops_map);
 
         assert_eq!(tiny_skyline_window_destroy(win_id), TINY_SKYLINE_OK);
     }

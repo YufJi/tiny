@@ -18,7 +18,7 @@ description: "A new Flutter module project."
 version: 1.0.0+1
 
 environment:
-  sdk: ^3.14.4
+  sdk: ^3.14.0
 
 dependencies:
   flutter:

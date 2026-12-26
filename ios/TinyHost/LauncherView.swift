@@ -23,6 +23,7 @@ final class LauncherModel: ObservableObject {
   @Published var smoke: Bool
 
   private let launchAppId: String?
+  private let launchPage: String?
   private let runSessionSmoke: Bool
   private var sessions: [String: TinyProgram] = [:]
   private var recency: [String] = []
@@ -33,6 +34,11 @@ final class LauncherModel: ObservableObject {
       launchAppId = arguments[index + 1]
     } else {
       launchAppId = nil
+    }
+    if let index = arguments.firstIndex(of: "-TINY_PAGE"), index + 1 < arguments.count {
+      launchPage = arguments[index + 1]
+    } else {
+      launchPage = nil
     }
     smoke = arguments.contains("-TINY_SMOKE")
     runSessionSmoke = arguments.contains("-TINY_LRU_SMOKE")
@@ -46,7 +52,10 @@ final class LauncherModel: ObservableObject {
       if runSessionSmoke {
         runSessionPoolSmoke()
       } else if let launchAppId, let app = apps.first(where: { $0.id == launchAppId }) {
-        open(app)
+        let target = launchPage.map {
+          AppInfo(id: app.id, label: app.label, title: app.title, pages: app.pages, firstPage: $0)
+        } ?? app
+        open(target)
       }
     } catch {
       loadError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription

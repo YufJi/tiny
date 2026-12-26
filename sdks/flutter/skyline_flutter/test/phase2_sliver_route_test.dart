@@ -2,8 +2,12 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:skyline_flutter/core/ffi_bindings.dart';
 import 'package:skyline_flutter/core/render_op.dart';
+import 'package:skyline_flutter/gestures/gesture_arena_bridge.dart';
+import 'package:skyline_flutter/rendering/render_skyline_box.dart';
+import 'package:skyline_flutter/rendering/render_skyline_image.dart';
 import 'package:skyline_flutter/routing/skyline_page_stack.dart';
 import 'package:skyline_flutter/skyline_live.dart';
+import 'package:skyline_flutter/slivers/skyline_slivers.dart';
 
 void main() {
   testWidgets('list-builder lazily mounts and recycles items as scroll-view scrolls', (
@@ -214,5 +218,52 @@ void main() {
     for (final p in pages.values) {
       p.dispose();
     }
+  });
+
+  test('SkylineGestureArbitrator tracks multi-pointer pinch scale and double-tap', () {
+    final arena = SkylineGestureArbitrator();
+    arena.begin(1, const Offset(100, 100), 1000, canEdgeSwipeBack: false);
+    expect(arena.endPointer(1, const Offset(102, 100), 1080), isFalse);
+
+    arena.begin(2, const Offset(104, 102), 1200, canEdgeSwipeBack: false);
+    expect(arena.endPointer(2, const Offset(104, 102), 1250), isTrue);
+
+    // Two-finger pinch zoom
+    arena.begin(10, const Offset(100, 200), 2000, canEdgeSwipeBack: false);
+    arena.begin(11, const Offset(200, 200), 2010, canEdgeSwipeBack: false);
+    expect(arena.pointerCount, 2);
+    arena.update(11, const Offset(300, 200), 2040);
+    expect(arena.currentScale, closeTo(2.0, 0.01));
+    expect(arena.focalPoint, const Offset(200, 200));
+  });
+
+  test('draggable-sheet shifts visual offset and hit-testing with live detent', () {
+    final cache = SkylineImageCache();
+    final sheet = RenderSkylineBox(
+      nodeId: 10,
+      kind: RenderNodeKind.draggableSheet,
+      imageCache: cache,
+    )
+      ..computedSize = const Size(375, 300)
+      ..sheetState = SkylineDraggableSheetState(
+        props: const SetDraggableSheetPropsOp(
+          nodeId: 10,
+          initialChildSize: 0.5,
+          minChildSize: 0.25,
+          maxChildSize: 0.9,
+          snap: true,
+        ),
+      );
+    sheet.layout(const BoxConstraints.tightFor(width: 375, height: 300), parentUsesSize: true);
+    expect(sheet.sheetTranslateY, closeTo(0.0, 0.01));
+
+    // Drag sheet upward from 0.5 -> 0.75: translateY becomes negative (slides up)
+    sheet.sheetState!.currentSize = 0.75;
+    expect(sheet.sheetTranslateY, lessThan(-100.0));
+    expect(sheet.hitTestSkylineNode(Offset(100, sheet.sheetTranslateY + 20)), equals(sheet));
+    expect(sheet.hitTestSkylineNode(const Offset(100, 280)), isNull);
+
+    sheet.dispose();
+    cache.dispose();
   });
 }

@@ -481,6 +481,25 @@ export function startTinyService(app: TinyIOSApp): void {
           unregisterStyleMapper(mapperId) {
             host.__tinyWorkletUnregisterMapper?.(mapperId)
           },
+          registerEventBinding(params) {
+            const pageNum = Number(String(params.pageId).replace(/\D+/g, '')) || 1
+            host.__tinyWorkletRegisterEventBinding?.(
+              pageNum,
+              params.nodeId,
+              params.eventName,
+              params.workletHash,
+              params.asString,
+              params.closureJson,
+            )
+          },
+          unregisterEventBinding(params) {
+            const pageNum = Number(String(params.pageId).replace(/\D+/g, '')) || 1
+            host.__tinyWorkletUnregisterEventBinding?.(
+              pageNum,
+              params.nodeId,
+              params.eventName,
+            )
+          },
         }
       : undefined,
   }

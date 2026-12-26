@@ -167,7 +167,10 @@ class SkylineCustomPageRoute extends PageRoute<void> {
       onDismissed: () => onUserNavigateBack(pageId),
       child: ColoredBox(
         color: config.opaque ? const Color(0xFFFFFFFF) : const Color(0x00000000),
-        child: SkylinePageSurface(controller: pageController),
+        child: SkylinePageSurface(
+          controller: pageController,
+          canEdgeSwipeBack: canSwipeBack && config.allowSwipeBack,
+        ),
       ),
     );
   }

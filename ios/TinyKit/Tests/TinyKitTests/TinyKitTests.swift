@@ -321,6 +321,22 @@ final class TinyKitTests: XCTestCase {
     let afterTapTree = try XCTUnwrap(inspectTree(windowId: skyRoute.windowId, pageId: skyRoute.numericPageId))
     XCTAssertNotNil(findTextCenter(in: afterTapTree, containing: "Count: 1"), "Tapping Tap +1 must increment Count: 0 -> Count: 1!")
 
+    // Rapid-tap stress test (regression for off-isolate Dart measure_text crash on fast taps):
+    // Fire 20 rapid taps (20ms apart) while hover-class timers, setData patches, and Flutter VSync
+    // layout interleave on the real engine.
+    for i in 0..<20 {
+      let rapidPayload = Array("{\"x\":\(tapBtnPt.x),\"y\":\(tapBtnPt.y),\"id\":\(10 + i)}".utf8)
+      rapidPayload.withUnsafeBufferPointer { buf in
+        _ = tiny_skyline_dispatch_event(skyRoute.windowId, skyRoute.numericPageId, 0, TINY_SKYLINE_EVT_POINTER_DOWN, buf.baseAddress, buf.count)
+        _ = tiny_skyline_dispatch_event(skyRoute.windowId, skyRoute.numericPageId, 0, TINY_SKYLINE_EVT_POINTER_UP, buf.baseAddress, buf.count)
+      }
+      try await Task.sleep(nanoseconds: 20_000_000)
+    }
+    try await Task.sleep(nanoseconds: 600_000_000)
+
+    let afterRapidTree = try XCTUnwrap(inspectTree(windowId: skyRoute.windowId, pageId: skyRoute.numericPageId))
+    XCTAssertNotNil(findTextCenter(in: afterRapidTree, containing: "Count: 21"), "20 rapid taps on Tap +1 must reach Count: 21 without crashing!")
+
     // Tap "Animate" button -> Worklet animation runs without crash!
     let animBtnPt = try XCTUnwrap(findTextCenter(in: afterTapTree, containing: "Animate"))
     let animPayload = Array("{\"x\":\(animBtnPt.x),\"y\":\(animBtnPt.y),\"id\":2}".utf8)

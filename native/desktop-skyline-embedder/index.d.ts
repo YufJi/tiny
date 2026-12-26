@@ -66,6 +66,24 @@ export interface TinyDesktopNativeAddon {
     closureJson: string,
   ): number
   workletUnregisterMapper(windowId: number, mapperId: number): number
+  setTextureId(windowId: number, pageId: number, nodeStrId: string, textureId: number): number
+  workletRegisterEventBinding(
+    windowId: number,
+    pageId: number,
+    nodeStrId: string,
+    eventName: string,
+    hash: number,
+    asString: string,
+    closureJson: string,
+  ): number
+  workletUnregisterEventBinding(
+    windowId: number,
+    pageId: number,
+    nodeStrId: string,
+    eventName: string,
+  ): number
+  drainEventsJson(windowId: number): string
+  drainSliverRequestsJson(windowId: number): string
 }
 
 export function loadDesktopSkylineAddon(): TinyDesktopNativeAddon | null

@@ -1,6 +1,6 @@
-import type { DesktopRendererKind, TinyDesktopBridge } from '../shared/protocol'
-import { SkylineWebGLSurface } from './skyline-webgl-surface'
-import { DesktopHybridRuntimePort } from './desktop-runtime-port'
+import type { DesktopRendererKind, TinyDesktopBridge } from '../shared/protocol.js'
+import { SkylineWebGLSurface } from './skyline-webgl-surface.js'
+import { DesktopHybridRuntimePort } from './desktop-runtime-port.js'
 
 declare global {
   interface Window {

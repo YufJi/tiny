@@ -1,3 +1,5 @@
+import CoreGraphics
+import CoreVideo
 import Flutter
 import Foundation
 import UIKit
@@ -72,6 +74,7 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
   private var pagePath = ""
   private var messageCounter = 0
   private var destroyed = false
+  private var canvasTextures: [String: Int64] = [:]
 
   // Hover & gesture state driven by raw pointer events forwarded from Flutter over dart:ffi.
   private var activeHoverIds = Set<String>()
@@ -85,7 +88,7 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
     moved: Bool,
     longpressed: Bool,
     longpressTimer: Timer?,
-    claimedPanId: String?
+    claimedPanIds: Set<String>
   )?
 
   init(
@@ -158,7 +161,99 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
   }
 
   func receiveCanvas(payload: String) {
-    _ = payload
+    guard
+      !destroyed,
+      let data = payload.data(using: .utf8),
+      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+      let nodeId = (obj["viewId"] as? String) ?? (obj["canvasId"] as? String),
+      !nodeId.isEmpty
+    else { return }
+    let width = max(1, Int((obj["width"] as? NSNumber)?.doubleValue ?? 300))
+    let height = max(1, Int((obj["height"] as? NSNumber)?.doubleValue ?? 150))
+    let texId: Int64
+    if let existing = canvasTextures[nodeId] {
+      texId = existing
+    } else {
+      let registered = session.textureHost.registerTexture()
+      guard registered >= 0 else { return }
+      canvasTextures[nodeId] = registered
+      texId = registered
+      withUtf8Bytes(nodeId) { ptr, len in
+        _ = tiny_skyline_page_set_texture_id(windowId, numericPageId, ptr, len, texId)
+      }
+    }
+    var pixelBuffer: CVPixelBuffer?
+    let attrs: [String: Any] = [
+      kCVPixelBufferCGImageCompatibilityKey as String: true,
+      kCVPixelBufferCGBitmapContextCompatibilityKey as String: true,
+      kCVPixelBufferIOSurfacePropertiesKey as String: [:],
+    ]
+    guard CVPixelBufferCreate(
+      kCFAllocatorDefault,
+      width,
+      height,
+      kCVPixelFormatType_32BGRA,
+      attrs as CFDictionary,
+      &pixelBuffer
+    ) == kCVReturnSuccess, let pb = pixelBuffer else { return }
+
+    CVPixelBufferLockBaseAddress(pb, [])
+    if let base = CVPixelBufferGetBaseAddress(pb),
+       let ctx = CGContext(
+         data: base,
+         width: width,
+         height: height,
+         bitsPerComponent: 8,
+         bytesPerRow: CVPixelBufferGetBytesPerRow(pb),
+         space: CGColorSpaceCreateDeviceRGB(),
+         bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+       ) {
+      ctx.clear(CGRect(x: 0, y: 0, width: width, height: height))
+      // Flip to top-left canvas coordinate space.
+      ctx.translateBy(x: 0, y: CGFloat(height))
+      ctx.scaleBy(x: 1, y: -1)
+      if let ops = obj["ops"] as? [[Any]] {
+        var fillColor = UIColor.black.cgColor
+        for op in ops {
+          guard let cmd = op.first as? String else { continue }
+          if cmd == "fillStyle", op.count >= 2, let hex = op[1] as? String {
+            fillColor = parseCanvasColor(hex).cgColor
+            ctx.setFillColor(fillColor)
+          } else if cmd == "fillRect", op.count >= 5 {
+            let x = (op[1] as? NSNumber)?.doubleValue ?? 0
+            let y = (op[2] as? NSNumber)?.doubleValue ?? 0
+            let w = (op[3] as? NSNumber)?.doubleValue ?? 0
+            let h = (op[4] as? NSNumber)?.doubleValue ?? 0
+            ctx.setFillColor(fillColor)
+            ctx.fill(CGRect(x: x, y: y, width: w, height: h))
+          } else if cmd == "clearRect", op.count >= 5 {
+            let x = (op[1] as? NSNumber)?.doubleValue ?? 0
+            let y = (op[2] as? NSNumber)?.doubleValue ?? 0
+            let w = (op[3] as? NSNumber)?.doubleValue ?? 0
+            let h = (op[4] as? NSNumber)?.doubleValue ?? 0
+            ctx.clear(CGRect(x: x, y: y, width: w, height: h))
+          }
+        }
+      }
+    }
+    CVPixelBufferUnlockBaseAddress(pb, [])
+    session.textureHost.submitFrame(textureId: texId, pixelBuffer: pb)
+  }
+
+  private func parseCanvasColor(_ raw: String) -> UIColor {
+    let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    if s.hasPrefix("#") {
+      let hex = String(s.dropFirst())
+      if hex.count == 6, let val = UInt32(hex, radix: 16) {
+        return UIColor(
+          red: CGFloat((val >> 16) & 0xff) / 255.0,
+          green: CGFloat((val >> 8) & 0xff) / 255.0,
+          blue: CGFloat(val & 0xff) / 255.0,
+          alpha: 1.0
+        )
+      }
+    }
+    return .black
   }
 
   func setVisible(_ visible: Bool) {
@@ -170,6 +265,10 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
     destroyed = true
     for timer in hoverTimers.values { timer.invalidate() }
     hoverTimers.removeAll()
+    for texId in canvasTextures.values {
+      session.textureHost.unregisterTexture(texId)
+    }
+    canvasTextures.removeAll()
     activeTouch?.longpressTimer?.invalidate()
     activeTouch = nil
     session.detachPage(numericPageId: numericPageId, animated: true)
@@ -226,7 +325,9 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
         y: (jsonObj["y"] as? NSNumber)?.doubleValue ?? 0
       )
       let touchId = (jsonObj["id"] as? NSNumber)?.intValue ?? 1
-      handleTouchMoved(point: point, touchId: touchId)
+      let scale = (jsonObj["scale"] as? NSNumber)?.doubleValue ?? 1.0
+      let pointers = (jsonObj["pointers"] as? NSNumber)?.intValue ?? 1
+      handleTouchMoved(point: point, touchId: touchId, scale: scale, pointers: pointers)
 
     case TINY_SKYLINE_EVT_POINTER_UP:
       let point = CGPoint(
@@ -234,7 +335,8 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
         y: (jsonObj["y"] as? NSNumber)?.doubleValue ?? 0
       )
       let touchId = (jsonObj["id"] as? NSNumber)?.intValue ?? 1
-      handleTouchEnded(point: point, touchId: touchId)
+      let isDoubleTap = (jsonObj["doubleTap"] as? Bool) == true
+      handleTouchEnded(point: point, touchId: touchId, doubleTap: isDoubleTap)
 
     case TINY_SKYLINE_EVT_POINTER_CANCEL:
       let point = CGPoint(
@@ -255,10 +357,12 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
           "deltaY": jsonObj["deltaY"] ?? 0,
         ])
         if (jsonObj["hitUpper"] as? Bool) == true {
-          emitTreeEvent(name: "scrolltoupper", nodeId: id, detail: ["direction": "top"])
+          let dir = (jsonObj["upperDirection"] as? String) ?? "top"
+          emitTreeEvent(name: "scrolltoupper", nodeId: id, detail: ["direction": dir])
         }
         if (jsonObj["hitLower"] as? Bool) == true {
-          emitTreeEvent(name: "scrolltolower", nodeId: id, detail: ["direction": "bottom"])
+          let dir = (jsonObj["lowerDirection"] as? String) ?? "bottom"
+          emitTreeEvent(name: "scrolltolower", nodeId: id, detail: ["direction": dir])
         }
       }
 
@@ -306,6 +410,93 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
       if let nodeStr = resolveNodeStringId(numericNodeId) {
         emitTreeEvent(name: "sizeupdate", nodeId: nodeStr, detail: [
           "size": jsonObj["size"] ?? 0.5,
+        ])
+      }
+
+    case TINY_SKYLINE_EVT_SLIVER_MOUNT, TINY_SKYLINE_EVT_SLIVER_UNMOUNT:
+      if payloadData.count >= 4, let nodeStr = resolveNodeStringId(numericNodeId) {
+        let index = payloadData.withUnsafeBytes { raw -> UInt32 in
+          raw.loadUnaligned(as: UInt32.self).littleEndian
+        }
+        let evtName = eventKind == TINY_SKYLINE_EVT_SLIVER_MOUNT ? "slivermount" : "sliverunmount"
+        emitTreeEvent(name: evtName, nodeId: nodeStr, detail: ["index": Int(index)])
+      }
+
+    case TINY_SKYLINE_EVT_REFRESHER_PULLING:
+      if let nodeStr = resolveNodeStringId(numericNodeId) {
+        emitTreeEvent(name: "refresherpulling", nodeId: nodeStr, detail: [
+          "dy": jsonObj["dy"] ?? 0,
+        ])
+      }
+
+    case TINY_SKYLINE_EVT_REFRESHER_REFRESH:
+      if let nodeStr = resolveNodeStringId(numericNodeId) {
+        emitTreeEvent(name: "refresherrefresh", nodeId: nodeStr, detail: [
+          "dy": jsonObj["dy"] ?? 0,
+        ])
+      }
+
+    case TINY_SKYLINE_EVT_REFRESHER_RESTORE:
+      if let nodeStr = resolveNodeStringId(numericNodeId) {
+        emitTreeEvent(name: "refresherrestore", nodeId: nodeStr, detail: [
+          "dy": jsonObj["dy"] ?? 0,
+        ])
+      }
+
+    case TINY_SKYLINE_EVT_REFRESHER_ABORT:
+      if let nodeStr = resolveNodeStringId(numericNodeId) {
+        emitTreeEvent(name: "refresherabort", nodeId: nodeStr, detail: [
+          "dy": jsonObj["dy"] ?? 0,
+        ])
+      }
+
+    case TINY_SKYLINE_EVT_SCROLL_START:
+      if let nodeStr = resolveNodeStringId(numericNodeId) {
+        emitTreeEvent(name: "scrollstart", nodeId: nodeStr, detail: [
+          "scrollLeft": jsonObj["scrollLeft"] ?? 0,
+          "scrollTop": jsonObj["scrollTop"] ?? 0,
+        ])
+      }
+
+    case TINY_SKYLINE_EVT_SCROLL_END:
+      if let nodeStr = resolveNodeStringId(numericNodeId) {
+        emitTreeEvent(name: "scrollend", nodeId: nodeStr, detail: [
+          "scrollLeft": jsonObj["scrollLeft"] ?? 0,
+          "scrollTop": jsonObj["scrollTop"] ?? 0,
+        ])
+      }
+
+    case TINY_SKYLINE_EVT_DRAG_START:
+      if let nodeStr = resolveNodeStringId(numericNodeId) {
+        emitTreeEvent(name: "dragstart", nodeId: nodeStr, detail: [
+          "scrollLeft": jsonObj["scrollLeft"] ?? 0,
+          "scrollTop": jsonObj["scrollTop"] ?? 0,
+        ])
+      }
+
+    case TINY_SKYLINE_EVT_DRAGGING:
+      if let nodeStr = resolveNodeStringId(numericNodeId) {
+        emitTreeEvent(name: "dragging", nodeId: nodeStr, detail: [
+          "scrollLeft": jsonObj["scrollLeft"] ?? 0,
+          "scrollTop": jsonObj["scrollTop"] ?? 0,
+          "deltaX": jsonObj["deltaX"] ?? 0,
+          "deltaY": jsonObj["deltaY"] ?? 0,
+        ])
+      }
+
+    case TINY_SKYLINE_EVT_DRAG_END:
+      if let nodeStr = resolveNodeStringId(numericNodeId) {
+        emitTreeEvent(name: "dragend", nodeId: nodeStr, detail: [
+          "scrollLeft": jsonObj["scrollLeft"] ?? 0,
+          "scrollTop": jsonObj["scrollTop"] ?? 0,
+        ])
+      }
+
+    case TINY_SKYLINE_EVT_SNAPSHOT_READY:
+      if let nodeStr = resolveNodeStringId(numericNodeId) {
+        emitTreeEvent(name: "snapshotready", nodeId: nodeStr, detail: [
+          "requestId": jsonObj["requestId"] ?? 0,
+          "pngBase64": jsonObj["pngBase64"] ?? "",
         ])
       }
 
@@ -369,6 +560,16 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
 
     if domain == "tree" && method == "patch" {
       handleTreePatch(payload)
+      return
+    }
+
+    if domain == "tree" && method == "animate" {
+      handleTreeAnimate(payload)
+      return
+    }
+
+    if domain == "tree" && method == "clearAnimate" {
+      handleTreeClearAnimate(payload)
       return
     }
 
@@ -467,6 +668,22 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
     acknowledgeTokens(payload["ack"] as? [String])
   }
 
+  private func handleTreeAnimate(_ payload: [String: Any]) {
+    if let json = encodeJSON(payload) {
+      withUtf8Bytes(json) { ptr, len in
+        _ = tiny_skyline_page_play_animation_json(windowId, numericPageId, ptr, len)
+      }
+    }
+  }
+
+  private func handleTreeClearAnimate(_ payload: [String: Any]) {
+    if let json = encodeJSON(payload) {
+      withUtf8Bytes(json) { ptr, len in
+        _ = tiny_skyline_page_clear_animation_json(windowId, numericPageId, ptr, len)
+      }
+    }
+  }
+
   private func measureNodeIds(_ ids: [String]) -> [String: Any] {
     guard
       let idsJson = encodeJSON(ids),
@@ -511,6 +728,7 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
     let timer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: false) { [weak self] _ in
       Task { @MainActor in
         guard let self, var current = self.activeTouch, current.id == touchId, !current.moved else { return }
+        if (hit["disabled"] as? Bool) == true { return }
         current.longpressed = true
         self.activeTouch = current
         self.emitPointerEvent(name: "longpress", hit: hit, point: point, touchId: touchId)
@@ -525,13 +743,13 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
       moved: false,
       longpressed: false,
       longpressTimer: timer,
-      claimedPanId: nil
+      claimedPanIds: []
     )
     startHover(path: hit["path"] as? [String] ?? [])
     emitPointerEvent(name: "touchstart", hit: hit, point: point, touchId: touchId)
   }
 
-  private func handleTouchMoved(point: CGPoint, touchId: Int) {
+  private func handleTouchMoved(point: CGPoint, touchId: Int, scale: Double = 1.0, pointers: Int = 1) {
     guard var state = activeTouch, state.id == touchId else { return }
     let now = Date().timeIntervalSince1970
     let dt = max(0.001, now - state.lastTime)
@@ -540,29 +758,55 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
     let totalDx = point.x - state.start.x
     let totalDy = point.y - state.start.y
 
-    if hypot(totalDx, totalDy) > 10 {
+    if hypot(totalDx, totalDy) > 6 || pointers >= 2 {
       state.moved = true
       state.longpressTimer?.invalidate()
       state.longpressTimer = nil
     }
 
     if state.moved, let gestures = state.hit["gestures"] as? [[String: Any]] {
-      if state.claimedPanId == nil {
+      if state.claimedPanIds.isEmpty {
+        var primarySimultaneous = Set<String>()
+        var primaryTag = ""
         for g in gestures {
           guard let gid = g["id"] as? String, let kind = g["kind"] as? String else { continue }
+          let tag = g["tag"] as? String ?? ""
+          let simList = Set(g["simultaneousHandlers"] as? [String] ?? [])
           let matches = kind == "pan"
+            || (kind == "scale" && pointers >= 2)
             || (kind == "horizontal-drag" && abs(totalDx) >= abs(totalDy))
             || (kind == "vertical-drag" && abs(totalDy) >= abs(totalDx))
-          if matches {
-            state.claimedPanId = gid
-            emitGestureEvent(nodeId: gid, state: 1, point: point, start: state.start, delta: CGPoint(x: stepDx, y: stepDy), velocity: CGPoint(x: stepDx / dt, y: stepDy / dt), tag: g["tag"] as? String ?? "")
-            break
+          guard matches else { continue }
+          if state.claimedPanIds.isEmpty {
+            state.claimedPanIds.insert(gid)
+            primaryTag = tag
+            primarySimultaneous = simList
+            emitGestureEvent(
+              nodeId: gid, state: 1, point: point, start: state.start,
+              delta: CGPoint(x: stepDx, y: stepDy),
+              velocity: CGPoint(x: stepDx / dt, y: stepDy / dt),
+              tag: tag, scale: scale, pointers: pointers
+            )
+          } else if (!tag.isEmpty && primarySimultaneous.contains(tag))
+            || (!primaryTag.isEmpty && simList.contains(primaryTag)) {
+            state.claimedPanIds.insert(gid)
+            emitGestureEvent(
+              nodeId: gid, state: 1, point: point, start: state.start,
+              delta: CGPoint(x: stepDx, y: stepDy),
+              velocity: CGPoint(x: stepDx / dt, y: stepDy / dt),
+              tag: tag, scale: scale, pointers: pointers
+            )
           }
         }
       }
-      if let gid = state.claimedPanId {
+      for gid in state.claimedPanIds {
         let tag = gestures.first(where: { ($0["id"] as? String) == gid })?["tag"] as? String ?? ""
-        emitGestureEvent(nodeId: gid, state: 2, point: point, start: state.start, delta: CGPoint(x: stepDx, y: stepDy), velocity: CGPoint(x: stepDx / dt, y: stepDy / dt), tag: tag)
+        emitGestureEvent(
+          nodeId: gid, state: 2, point: point, start: state.start,
+          delta: CGPoint(x: stepDx, y: stepDy),
+          velocity: CGPoint(x: stepDx / dt, y: stepDy / dt),
+          tag: tag, scale: scale, pointers: pointers
+        )
       }
     }
 
@@ -572,24 +816,30 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
     emitPointerEvent(name: "touchmove", hit: state.hit, point: point, touchId: touchId)
   }
 
-  private func handleTouchEnded(point: CGPoint, touchId: Int) {
+  private func handleTouchEnded(point: CGPoint, touchId: Int, doubleTap: Bool = false) {
     guard let state = activeTouch, state.id == touchId else { return }
     activeTouch = nil
     state.longpressTimer?.invalidate()
     endHover()
-    if let gid = state.claimedPanId {
+    for gid in state.claimedPanIds {
       emitGestureEvent(nodeId: gid, state: 3, point: point, start: state.start, delta: .zero, velocity: .zero, tag: "")
     }
     emitPointerEvent(name: "touchend", hit: state.hit, point: point, touchId: touchId)
     if !state.moved && !state.longpressed {
       let releaseHit = hitTestPoint(point) ?? state.hit
-      if let gestures = releaseHit["gestures"] as? [[String: Any]],
-         let tapG = gestures.first(where: { ($0["kind"] as? String) == "tap" }),
-         let gid = tapG["id"] as? String {
-        let tag = tapG["tag"] as? String ?? ""
-        emitGestureEvent(nodeId: gid, state: 1, point: point, start: state.start, delta: .zero, velocity: .zero, tag: tag)
-        emitGestureEvent(nodeId: gid, state: 2, point: point, start: state.start, delta: .zero, velocity: .zero, tag: tag)
-        emitGestureEvent(nodeId: gid, state: 3, point: point, start: state.start, delta: .zero, velocity: .zero, tag: tag)
+      if (releaseHit["disabled"] as? Bool) == true {
+        return
+      }
+      if let gestures = releaseHit["gestures"] as? [[String: Any]] {
+        let targetKind = doubleTap ? "double-tap" : "tap"
+        if let g = gestures.first(where: { ($0["kind"] as? String) == targetKind })
+            ?? gestures.first(where: { ($0["kind"] as? String) == "tap" }),
+           let gid = g["id"] as? String {
+          let tag = g["tag"] as? String ?? ""
+          emitGestureEvent(nodeId: gid, state: 1, point: point, start: state.start, delta: .zero, velocity: .zero, tag: tag)
+          emitGestureEvent(nodeId: gid, state: 2, point: point, start: state.start, delta: .zero, velocity: .zero, tag: tag)
+          emitGestureEvent(nodeId: gid, state: 3, point: point, start: state.start, delta: .zero, velocity: .zero, tag: tag)
+        }
       }
       emitPointerEvent(name: "tap", hit: releaseHit, point: point, touchId: touchId)
     }
@@ -600,7 +850,7 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
     activeTouch = nil
     state.longpressTimer?.invalidate()
     endHover()
-    if let gid = state.claimedPanId {
+    for gid in state.claimedPanIds {
       emitGestureEvent(nodeId: gid, state: 4, point: point, start: state.start, delta: .zero, velocity: .zero, tag: "")
     }
     emitPointerEvent(name: "touchcancel", hit: state.hit, point: point, touchId: touchId)
@@ -716,7 +966,9 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
     start: CGPoint,
     delta: CGPoint,
     velocity: CGPoint,
-    tag: String
+    tag: String,
+    scale: Double = 1.0,
+    pointers: Int = 1
   ) {
     emitTreeEvent(name: "ongesture", nodeId: nodeId, detail: [
       "state": state,
@@ -728,10 +980,10 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
       "deltaY": Double(delta.y),
       "velocityX": Double(velocity.x),
       "velocityY": Double(velocity.y),
-      "scale": 1.0,
+      "scale": scale,
       "focalX": Double(point.x),
       "focalY": Double(point.y),
-      "numberOfPointers": 1,
+      "numberOfPointers": pointers,
       "tag": tag,
     ])
   }

@@ -38,9 +38,20 @@ pub struct SharedFrameBuffer {
 
 impl SharedFrameBuffer {
     pub fn new(max_width: u32, max_height: u32, backing_path: Option<PathBuf>) -> Self {
-        let cap = (max_width.max(1) as usize)
+        let mut cap = (max_width.max(1) as usize)
             .saturating_mul(max_height.max(1) as usize)
             .saturating_mul(4);
+        if let Some(path) = &backing_path {
+            if let Ok(meta) = std::fs::metadata(path) {
+                let len = meta.len() as usize;
+                if len > SHARED_FRAME_HEADER_BYTES {
+                    let existing_slot = (len - SHARED_FRAME_HEADER_BYTES) / 2;
+                    if existing_slot > cap {
+                        cap = existing_slot;
+                    }
+                }
+            }
+        }
         let buf = Self {
             capacity_bytes_per_slot: cap,
             frame_id: AtomicU32::new(0),

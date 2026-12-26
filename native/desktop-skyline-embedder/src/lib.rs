@@ -56,6 +56,17 @@ unsafe extern "C" fn software_surface_present_trampoline(
         (row_bytes / 4) as u32
     };
     let bytes = slice::from_raw_parts(allocation as *const u8, row_bytes * height);
+    if std::env::var_os("TINY_SKYLINE_DEBUG").is_some() {
+        let nz = bytes.iter().filter(|&&b| b != 0).count();
+        eprintln!(
+            "[embedder-present] row_bytes={} height={} effective_w={} non_zero_bytes={} head={:?}",
+            row_bytes,
+            height,
+            effective_w,
+            nz,
+            &bytes[..bytes.len().min(16)]
+        );
+    }
     ctx.frame_buffer
         .publish_rgba(bytes, effective_w, height as u32, row_bytes);
     true
@@ -118,8 +129,9 @@ impl DesktopEmbedderSession {
             let c_assets = CString::new(assets_path).unwrap_or_else(|_| CString::new("").unwrap());
             let c_icu = CString::new(icu_path).unwrap_or_else(|_| CString::new("").unwrap());
             let c_entry = CString::new("skylineLiveMain").unwrap();
+            let prog_arg = CString::new("tiny_skyline").unwrap();
             let route_arg = CString::new(format!("--route=/window/{window_id}")).unwrap();
-            let argv_ptrs = [route_arg.as_ptr()];
+            let argv_ptrs = [prog_arg.as_ptr(), route_arg.as_ptr()];
 
             let renderer = FlutterRendererConfig {
                 kind: FlutterRendererType::Software,

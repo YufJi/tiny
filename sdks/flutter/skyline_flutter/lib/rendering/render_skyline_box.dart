@@ -17,6 +17,17 @@ typedef SkylineLayoutCalculator =
 
 class SkylineBoxParentData extends ContainerBoxParentData<RenderSkylineBox> {}
 
+/// Pull-to-refresh state machine for `<scroll-view refresher-enabled>` matching
+/// WeChat 3.17.5 & Tiny WebView's `pull-down-refresher`.
+enum SkylineRefresherState {
+  idle,
+  pulling,
+  reached,
+  refreshing,
+  aborting,
+  restoring,
+}
+
 /// Persistent Flutter `RenderBox` backing one Skyline ShadowNode (ADR-0036).
 ///
 /// Mutated directly by decoded binary `RenderOp`s without going through Flutter's
@@ -64,7 +75,12 @@ class RenderSkylineBox extends RenderBox
   String backgroundImageUrl = '';
   double backdropBlurSigma = 0.0;
   int? textureId;
+  SkylineRefresherState refresherState = SkylineRefresherState.idle;
   double refresherPullDistance = 0.0;
+  double refresherAnimPhase = 0.0;
+  double scrollbarOpacity = 0.0;
+  int lastProgrammaticScrollSeq = 0;
+  int lastRefresherTriggeredSeq = 0;
 
   // Text / Image / Input / Scroll content state.
   final SkylineParagraphHolder paragraph = SkylineParagraphHolder();
@@ -91,6 +107,48 @@ class RenderSkylineBox extends RenderBox
 
   bool get isDisposed => _isDisposed;
   double get opacity => _opacity;
+
+  /// Vertical visual shift applied to `<draggable-sheet>` based on its live detent fraction.
+  double get sheetTranslateY {
+    if (kind != RenderNodeKind.draggableSheet || sheetState == null) return 0.0;
+    final double refHeight = size.height > 1.0 ? size.height / math.max(0.05, sheetState!.props.initialChildSize) : 667.0;
+    return (sheetState!.props.initialChildSize - sheetState!.currentSize) * refHeight;
+  }
+
+  /// Paint a standalone visual proxy of this node for `<share-element>` Hero flights.
+  void paintHeroProxy(Canvas canvas, Size targetSize) {
+    if (_isDisposed || targetSize.isEmpty) return;
+    final Rect bounds = Offset.zero & targetSize;
+    final RRect rrect = _buildRRect(bounds);
+    if (backgroundColor.a > 0) {
+      canvas.drawRRect(
+        rrect,
+        Paint()
+          ..color = Color.fromARGB(
+            backgroundColor.a,
+            backgroundColor.r,
+            backgroundColor.g,
+            backgroundColor.b,
+          ),
+      );
+    }
+    if (gradientAngleDeg != null && gradientStops.length >= 2) {
+      _paintLinearGradient(canvas, bounds, rrect);
+    }
+    if (kind == RenderNodeKind.image && imageSrc.isNotEmpty) {
+      final img = imageCache.get(imageSrc);
+      if (img != null) {
+        canvas.save();
+        canvas.clipRRect(rrect);
+        paintSkylineImage(canvas, img, bounds, imageMode);
+        canvas.restore();
+      }
+    }
+    if (paragraph.hasContent) {
+      paragraph.paint(canvas, Offset.zero, targetSize);
+    }
+    _paintBorders(canvas, bounds, rrect);
+  }
 
   @override
   bool get isRepaintBoundary => kind == RenderNodeKind.snapshot;
@@ -187,15 +245,38 @@ class RenderSkylineBox extends RenderBox
     markNeedsPaint();
   }
 
+  bool _isRefresherSlotChild(RenderSkylineBox child) {
+    final sp = scrollProps;
+    return kind == RenderNodeKind.scrollView &&
+        sp != null &&
+        sp.refresherSlotNodeId != 0 &&
+        child.nodeId == sp.refresherSlotNodeId;
+  }
+
+  RenderSkylineBox? get refresherSlotChild {
+    final sp = scrollProps;
+    if (kind != RenderNodeKind.scrollView || sp == null || sp.refresherSlotNodeId == 0) {
+      return null;
+    }
+    var child = firstChild;
+    while (child != null) {
+      if (child.nodeId == sp.refresherSlotNodeId) return child;
+      child = childAfter(child);
+    }
+    return null;
+  }
+
   /// Measure content bounds for `<scroll-view>` nodes so Flutter scroll physics
-  /// know the exact scrollable extent.
+  /// know the exact scrollable extent. Excludes out-of-flow `slot="refresher"`.
   Size computeScrollContentSize() {
     double maxRight = computedSize.width;
     double maxBottom = computedSize.height;
     var child = firstChild;
     while (child != null) {
-      maxRight = math.max(maxRight, child.computedOffset.dx + child.computedSize.width);
-      maxBottom = math.max(maxBottom, child.computedOffset.dy + child.computedSize.height);
+      if (!_isRefresherSlotChild(child)) {
+        maxRight = math.max(maxRight, child.computedOffset.dx + child.computedSize.width);
+        maxBottom = math.max(maxBottom, child.computedOffset.dy + child.computedSize.height);
+      }
       child = childAfter(child);
     }
     return Size(maxRight, maxBottom);
@@ -238,6 +319,9 @@ class RenderSkylineBox extends RenderBox
   @override
   void paint(PaintingContext context, Offset offset) {
     if (!visible || _opacity <= 0.001) return;
+    final Offset effectiveOffset = sheetTranslateY.abs() > 0.01
+        ? offset + Offset(0, sheetTranslateY)
+        : offset;
 
     void paintWithTransform(PaintingContext ctx, Offset off) {
       if (_hasNonIdentityTransform) {
@@ -264,14 +348,14 @@ class RenderSkylineBox extends RenderBox
 
     if (_opacity < 0.9999) {
       _opacityLayer.layer = context.pushOpacity(
-        offset,
+        effectiveOffset,
         (_opacity * 255).round().clamp(0, 255),
         paintWithTransform,
         oldLayer: _opacityLayer.layer,
       );
     } else {
       _opacityLayer.layer = null;
-      paintWithTransform(context, offset);
+      paintWithTransform(context, effectiveOffset);
     }
   }
 
@@ -376,31 +460,48 @@ class RenderSkylineBox extends RenderBox
         }
         return;
       }
+      final double pullY = kind == RenderNodeKind.scrollView ? refresherPullDistance : 0.0;
+      final sp = scrollProps;
+      if (kind == RenderNodeKind.scrollView && sp != null && pullY > 0.5) {
+        final Rect band = Rect.fromLTWH(off.dx, off.dy, size.width, pullY);
+        if (sp.refresherBackground.a > 0) {
+          ctx.canvas.drawRect(
+            band,
+            Paint()
+              ..color = Color.fromARGB(
+                sp.refresherBackground.a,
+                sp.refresherBackground.r,
+                sp.refresherBackground.g,
+                sp.refresherBackground.b,
+              ),
+          );
+        }
+        final slotBox = refresherSlotChild;
+        if (sp.refresherDefaultStyle == RefresherDefaultStyle.none && slotBox != null) {
+          ctx.canvas.save();
+          ctx.canvas.clipRect(band);
+          final double slotH = slotBox.computedSize.height > 0
+              ? slotBox.computedSize.height
+              : sp.refresherThreshold;
+          ctx.paintChild(slotBox, Offset(off.dx, off.dy + pullY - slotH));
+          ctx.canvas.restore();
+        } else if (sp.refresherDefaultStyle != RefresherDefaultStyle.none) {
+          _paintRefresherDots(ctx.canvas, off, pullY, sp);
+        }
+      }
       final Offset childBase = kind == RenderNodeKind.scrollView
-          ? off - Offset(scrollLeft, scrollTop)
+          ? off - Offset(scrollLeft, scrollTop - pullY)
           : off;
       for (final child in _sortedChildren()) {
+        if (_isRefresherSlotChild(child)) continue;
         final pd = child.parentData! as SkylineBoxParentData;
         ctx.paintChild(child, childBase + pd.offset);
       }
-      if (kind == RenderNodeKind.scrollView && refresherPullDistance > 4.0) {
-        final double progress = (refresherPullDistance / 56.0).clamp(0.0, 1.0);
-        final Offset center = Offset(
-          off.dx + size.width * 0.5,
-          off.dy + math.min(28.0, refresherPullDistance * 0.5),
-        );
-        final paint = Paint()
-          ..color = const Color(0xFF07C160).withValues(alpha: progress)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.5
-          ..strokeCap = StrokeCap.round;
-        ctx.canvas.drawArc(
-          Rect.fromCircle(center: center, radius: 9.0),
-          -math.pi / 2,
-          math.pi * 1.6 * progress,
-          false,
-          paint,
-        );
+      if (kind == RenderNodeKind.scrollView &&
+          sp != null &&
+          sp.showScrollbar &&
+          scrollbarOpacity > 0.01) {
+        _paintScrollbars(ctx.canvas, off, sp);
       }
     }
 
@@ -437,6 +538,83 @@ class RenderSkylineBox extends RenderBox
     }
   }
 
+  void _paintRefresherDots(Canvas canvas, Offset off, double pullY, SetScrollPropsOp sp) {
+    final bool isWhite = sp.refresherDefaultStyle == RefresherDefaultStyle.white;
+    final Color baseColor = isWhite ? const Color(0xFFFFFFFF) : const Color(0xFF000000);
+    // Default style always uses WeChat's 55px threshold and 53px inner wrap.
+    const double threshold = 55.0;
+    final double centerY = off.dy + pullY - math.min(pullY * 0.5, 27.5);
+    final double centerX = off.dx + size.width * 0.5;
+    // Exact WeChat / Tiny WebView 3-dot spread (0 -> 13px center-to-center over 17..55px).
+    final double progress = pullY <= 17.0
+        ? 0.0
+        : ((pullY - 17.0) / (threshold - 17.0)).clamp(0.0, 1.0);
+    final double spread = refresherState == SkylineRefresherState.refreshing
+        ? 13.0
+        : (13.0 * progress);
+    const double radius = 3.5;
+
+    double dotAlpha(int index) {
+      if (refresherState == SkylineRefresherState.refreshing) {
+        final double phase = (refresherAnimPhase * 3.0 - index).abs();
+        final double dist = math.min(phase, 3.0 - phase);
+        final double pulse = (1.0 - dist.clamp(0.0, 1.0));
+        return isWhite ? (0.45 + 0.50 * pulse) : (0.25 + 0.45 * pulse);
+      }
+      final double fade = (pullY / 24.0).clamp(0.0, 1.0);
+      return (isWhite ? 0.55 : 0.30) * fade;
+    }
+
+    final offsets = <double>[-spread, 0.0, spread];
+    for (var i = 0; i < 3; i++) {
+      final paint = Paint()..color = baseColor.withValues(alpha: dotAlpha(i));
+      canvas.drawCircle(Offset(centerX + offsets[i], centerY), radius, paint);
+    }
+  }
+
+  void _paintScrollbars(Canvas canvas, Offset off, SetScrollPropsOp sp) {
+    final contentSize = computeScrollContentSize();
+    final paint = Paint()
+      ..color = Color.fromARGB((scrollbarOpacity * 96).round().clamp(0, 255), 0, 0, 0);
+    const double thickness = 3.0;
+    const double margin = 3.0;
+    const double minThumb = 24.0;
+
+    if (sp.scrollY && contentSize.height > size.height + 1.0) {
+      final double trackH = math.max(1.0, size.height - margin * 2);
+      final double maxY = contentSize.height - size.height;
+      final double overscroll = scrollTop < 0
+          ? -scrollTop
+          : (scrollTop > maxY ? scrollTop - maxY : 0.0);
+      final double baseThumb = (size.height / contentSize.height) * trackH;
+      final double thumbH = math.max(minThumb, baseThumb - overscroll * 0.5).clamp(minThumb, trackH);
+      final double ratio = maxY > 0 ? (scrollTop.clamp(0.0, maxY) / maxY) : 0.0;
+      final double thumbTop = off.dy + margin + ratio * (trackH - thumbH);
+      final rect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(off.dx + size.width - margin - thickness, thumbTop, thickness, thumbH),
+        const Radius.circular(thickness * 0.5),
+      );
+      canvas.drawRRect(rect, paint);
+    }
+
+    if (sp.scrollX && contentSize.width > size.width + 1.0) {
+      final double trackW = math.max(1.0, size.width - margin * 2);
+      final double maxX = contentSize.width - size.width;
+      final double overscroll = scrollLeft < 0
+          ? -scrollLeft
+          : (scrollLeft > maxX ? scrollLeft - maxX : 0.0);
+      final double baseThumb = (size.width / contentSize.width) * trackW;
+      final double thumbW = math.max(minThumb, baseThumb - overscroll * 0.5).clamp(minThumb, trackW);
+      final double ratio = maxX > 0 ? (scrollLeft.clamp(0.0, maxX) / maxX) : 0.0;
+      final double thumbLeft = off.dx + margin + ratio * (trackW - thumbW);
+      final rect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(thumbLeft, off.dy + size.height - margin - thickness, thumbW, thickness),
+        const Radius.circular(thickness * 0.5),
+      );
+      canvas.drawRRect(rect, paint);
+    }
+  }
+
   void _paintSwiperIndicators(Canvas canvas, Rect bounds, int count, int activeIdx) {
     const double dotRadius = 3.5;
     const double spacing = 12.0;
@@ -459,11 +637,12 @@ class RenderSkylineBox extends RenderBox
       return null;
     }
     final Offset childPos = kind == RenderNodeKind.scrollView
-        ? localPosition + Offset(scrollLeft, scrollTop)
+        ? localPosition + Offset(scrollLeft, scrollTop - refresherPullDistance)
         : localPosition;
     final sorted = _sortedChildren();
     for (var i = sorted.length - 1; i >= 0; i--) {
       final child = sorted[i];
+      if (_isRefresherSlotChild(child)) continue;
       final pd = child.parentData! as SkylineBoxParentData;
       final found = child.findSwiperAt(childPos - pd.offset);
       if (found != null) return found;
@@ -477,14 +656,18 @@ class RenderSkylineBox extends RenderBox
   /// Find the innermost `<draggable-sheet>` box containing `localPosition`.
   RenderSkylineBox? findDraggableSheetAt(Offset localPosition) {
     if (!visible) return null;
-    final bool inside = (Offset.zero & size).contains(localPosition);
+    final Offset shiftedPos = sheetTranslateY.abs() > 0.01
+        ? localPosition - Offset(0, sheetTranslateY)
+        : localPosition;
+    final bool inside = (Offset.zero & size).contains(shiftedPos);
     if ((clipOverflow || kind == RenderNodeKind.scrollView) && !inside) return null;
     final Offset childPos = kind == RenderNodeKind.scrollView
-        ? localPosition + Offset(scrollLeft, scrollTop)
-        : localPosition;
+        ? shiftedPos + Offset(scrollLeft, scrollTop - refresherPullDistance)
+        : shiftedPos;
     final sorted = _sortedChildren();
     for (var i = sorted.length - 1; i >= 0; i--) {
       final child = sorted[i];
+      if (_isRefresherSlotChild(child)) continue;
       final pd = child.parentData! as SkylineBoxParentData;
       final found = child.findDraggableSheetAt(childPos - pd.offset);
       if (found != null) return found;
@@ -496,8 +679,12 @@ class RenderSkylineBox extends RenderBox
   }
 
   RRect _buildRRect(Rect bounds) {
-    final maxR = math.min(bounds.width, bounds.height) * 0.5;
-    double clampR(double r) => r.clamp(0.0, maxR < 0 ? 0.0 : maxR);
+    final minSide = math.min(bounds.width, bounds.height);
+    final maxR = minSide > 0 ? minSide * 0.5 : 0.0;
+    double clampR(double r) {
+      final resolved = r < 0 ? (-r) * (minSide > 0 ? minSide : 0.0) : r;
+      return resolved.clamp(0.0, maxR);
+    }
     return RRect.fromRectAndCorners(
       bounds,
       topLeft: Radius.circular(clampR(borderRadius[0])),
@@ -597,9 +784,20 @@ class RenderSkylineBox extends RenderBox
         : (inp.password ? '•' * inp.value.length : inp.value);
     if (display.isEmpty) return;
     final color = showingPlaceholder
-        ? const Color(0xFF999999)
+        ? Color.fromARGB(
+            inp.placeholderColor.a,
+            inp.placeholderColor.r,
+            inp.placeholderColor.g,
+            inp.placeholderColor.b,
+          )
         : Color.fromARGB(inp.color.a, inp.color.r, inp.color.g, inp.color.b);
     final fs = inp.fontSize > 0 ? inp.fontSize : 15.0;
+    final double padL = inp.paddingLeft;
+    final double padT = inp.paddingTop;
+    final double padR = inp.paddingRight;
+    final double padB = inp.paddingBottom;
+    final double contentW = math.max(0.0, bounds.width - padL - padR);
+    final double contentH = math.max(0.0, bounds.height - padT - padB);
     final builder = ui.ParagraphBuilder(
       ui.ParagraphStyle(
         textDirection: ui.TextDirection.ltr,
@@ -610,9 +808,14 @@ class RenderSkylineBox extends RenderBox
     )
       ..pushStyle(ui.TextStyle(color: color, fontSize: fs))
       ..addText(display);
-    final para = builder.build()..layout(ui.ParagraphConstraints(width: math.max(0, bounds.width - 8)));
-    final double dy = inp.multiline ? bounds.top + 4 : bounds.top + (bounds.height - para.height) * 0.5;
-    canvas.drawParagraph(para, Offset(bounds.left + 4, dy));
+    final para = builder.build()..layout(ui.ParagraphConstraints(width: contentW));
+    final double dy = inp.multiline
+        ? bounds.top + padT
+        : bounds.top + padT + (contentH - para.height) * 0.5;
+    canvas.save();
+    canvas.clipRect(Rect.fromLTWH(bounds.left + padL, bounds.top + padT, contentW, contentH));
+    canvas.drawParagraph(para, Offset(bounds.left + padL, dy));
+    canvas.restore();
     para.dispose();
   }
 
@@ -620,16 +823,20 @@ class RenderSkylineBox extends RenderBox
   /// Skyline node under a local coordinate.
   RenderSkylineBox? hitTestSkylineNode(Offset localPosition) {
     if (!visible) return null;
-    final bool inside = (Offset.zero & size).contains(localPosition);
+    final Offset shiftedPos = sheetTranslateY.abs() > 0.01
+        ? localPosition - Offset(0, sheetTranslateY)
+        : localPosition;
+    final bool inside = (Offset.zero & size).contains(shiftedPos);
     if ((clipOverflow || kind == RenderNodeKind.scrollView) && !inside) {
       return null;
     }
     final Offset childPos = kind == RenderNodeKind.scrollView
-        ? localPosition + Offset(scrollLeft, scrollTop)
-        : localPosition;
+        ? shiftedPos + Offset(scrollLeft, scrollTop - refresherPullDistance)
+        : shiftedPos;
     final sorted = _sortedChildren();
     for (var i = sorted.length - 1; i >= 0; i--) {
       final child = sorted[i];
+      if (_isRefresherSlotChild(child)) continue;
       final pd = child.parentData! as SkylineBoxParentData;
       final hit = child.hitTestSkylineNode(childPos - pd.offset);
       if (hit != null) return hit;
@@ -648,11 +855,12 @@ class RenderSkylineBox extends RenderBox
       return null;
     }
     final Offset childPos = kind == RenderNodeKind.scrollView
-        ? localPosition + Offset(scrollLeft, scrollTop)
+        ? localPosition + Offset(scrollLeft, scrollTop - refresherPullDistance)
         : localPosition;
     final sorted = _sortedChildren();
     for (var i = sorted.length - 1; i >= 0; i--) {
       final child = sorted[i];
+      if (_isRefresherSlotChild(child)) continue;
       final pd = child.parentData! as SkylineBoxParentData;
       final found = child.findScrollViewAt(childPos - pd.offset);
       if (found != null) return found;
@@ -712,11 +920,11 @@ class RenderSkylineRootBox extends RenderBox
     return math.max(0.0, contentH - size.height);
   }
 
-  void setPageScrollTop(double next) {
+  void setPageScrollTop(double next, {bool clamp = true}) {
     if (_disposed) return;
-    final clamped = next.clamp(0.0, maxPageScrollTop);
-    if ((clamped - _pageScrollTop).abs() > 0.01) {
-      _pageScrollTop = clamped;
+    final target = clamp ? next.clamp(0.0, maxPageScrollTop) : next;
+    if ((target - _pageScrollTop).abs() > 0.01) {
+      _pageScrollTop = target;
       markNeedsPaint();
     }
   }
@@ -783,7 +991,7 @@ class RenderSkylineRootBox extends RenderBox
 
   @override
   void applyPaintTransform(RenderBox child, Matrix4 transform) {
-    if (_pageScrollTop > 0.01) {
+    if (_pageScrollTop.abs() > 0.01) {
       transform.translateByDouble(0.0, -_pageScrollTop, 0.0, 1.0);
     }
   }
@@ -792,7 +1000,7 @@ class RenderSkylineRootBox extends RenderBox
   void paint(PaintingContext context, Offset offset) {
     final rootChild = child;
     if (rootChild == null) return;
-    if (_pageScrollTop > 0.01) {
+    if (_pageScrollTop.abs() > 0.01) {
       _pageClipLayer.layer = context.pushClipRect(
         needsCompositing,
         offset,

@@ -12,13 +12,16 @@ use float_pigment_forest::{
     StyleSetter,
 };
 use float_pigment_css::typing::{
-    Display as LayoutDisplay, Overflow as LayoutOverflow, PointerEvents, Visibility,
+    Color as CssColor, Display as LayoutDisplay, FlexDirection, Overflow as LayoutOverflow,
+    PointerEvents, Position as LayoutPosition, Visibility,
 };
 use serde_json::Value;
 
 use crate::animation::{
     compute_element_transform_matrix, parse_backdrop_blur_sigma, parse_transition_spec,
-    resolve_radii, sample_keyframe_animation, ActiveTransition, ResolvedAnimationSpec,
+    parse_view_keyframes, resolve_radii, sample_keyframe_animation, sample_view_animation_css,
+    ActiveTransition, ClearViewAnimationRequest, NormalizedViewKeyframe, ResolvedAnimationSpec,
+    ViewAnimationRequest,
 };
 use crate::bincode_css::BincodeStyleSheetInput;
 use crate::hit_test::{hit_test_tree, HitTestNode};
@@ -35,12 +38,13 @@ use crate::render_commit::{
 };
 use crate::render_op::{
     BorderEdgeOp, BorderLineStyle, BoxShadowOp, GradientStopOp, GridLayoutKind, ImageResizeMode,
-    NodeId, PointerEventsMode, RenderNodeKind, RenderOp, RenderOpEncoder, RichTextRunOp,
-    TextAlignKind, TextFontStyle,
+    NodeId, PointerEventsMode, RefresherDefaultStyle, RenderNodeKind, RenderOp, RenderOpEncoder,
+    RichTextRunOp, TextAlignKind, TextFontStyle, INVALID_NODE_ID,
 };
 use crate::style::{
-    display_name, format_computed_style, parse_style_declarations, resolve_visual_style,
-    NodeQueryData, ResolvedVisualStyle, ScopedClass, StyleEngine,
+    display_name, format_computed_style, parse_css_color, parse_style_declarations,
+    resolve_length_px, resolve_visual_style, NodeQueryData, ResolvedVisualStyle, ScopedClass,
+    StyleEngine,
 };
 
 /// Host-provided text measurer (Canvas2D on Web, CoreText on iOS).
@@ -142,11 +146,15 @@ struct ShadowNode {
     pending_scroll_top: Option<f32>,
     pending_scroll_left: Option<f32>,
     pending_scroll_into_view: Option<String>,
+    programmatic_scroll_seq: u32,
+    refresher_triggered_seq: u32,
     at_upper: bool,
     at_lower: bool,
     /// Decoded intrinsic dimensions for `<image>` nodes (updated by host).
     natural_width: f32,
     natural_height: f32,
+    /// Optional native `FlutterTexture` handle bound to `<canvas>` / `<video>` / `<camera>`.
+    texture_id: Option<i64>,
 }
 
 impl ShadowNode {
@@ -206,10 +214,13 @@ impl ShadowNode {
             pending_scroll_top: None,
             pending_scroll_left: None,
             pending_scroll_into_view: None,
+            programmatic_scroll_seq: 0,
+            refresher_triggered_seq: 0,
             at_upper: true,
             at_lower: false,
             natural_width: 0.0,
             natural_height: 0.0,
+            texture_id: None,
         }
     }
 
@@ -260,10 +271,13 @@ impl ShadowNode {
             pending_scroll_top: None,
             pending_scroll_left: None,
             pending_scroll_into_view: None,
+            programmatic_scroll_seq: 0,
+            refresher_triggered_seq: 0,
             at_upper: true,
             at_lower: false,
             natural_width: 0.0,
             natural_height: 0.0,
+            texture_id: None,
         }
     }
 
@@ -312,10 +326,13 @@ impl ShadowNode {
             pending_scroll_top: None,
             pending_scroll_left: None,
             pending_scroll_into_view: None,
+            programmatic_scroll_seq: 0,
+            refresher_triggered_seq: 0,
             at_upper: true,
             at_lower: false,
             natural_width: 0.0,
             natural_height: 0.0,
+            texture_id: None,
         }
     }
 
@@ -380,8 +397,17 @@ impl ShadowNode {
         }
     }
 
+    fn is_scroll_enabled(&self) -> bool {
+        self.attributes
+            .get("scroll-enabled")
+            .or_else(|| self.attributes.get("scrollEnabled"))
+            .map(is_truthy_attr)
+            .unwrap_or(true)
+    }
+
     fn allows_scroll_x(&self) -> bool {
         self.tag == "scroll-view"
+            && self.is_scroll_enabled()
             && self
                 .attributes
                 .get("scroll-x")
@@ -392,12 +418,21 @@ impl ShadowNode {
 
     fn allows_scroll_y(&self) -> bool {
         self.tag == "scroll-view"
+            && self.is_scroll_enabled()
             && self
                 .attributes
                 .get("scroll-y")
                 .or_else(|| self.attributes.get("scrollY"))
                 .map(is_truthy_attr)
                 .unwrap_or(false)
+    }
+
+    fn is_refresher_slot(&self) -> bool {
+        self.attributes
+            .get("slot")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim() == "refresher")
+            .unwrap_or(false)
     }
 
     fn to_gesture_target(&self) -> Option<GestureTarget> {
@@ -424,6 +459,23 @@ impl ShadowNode {
     }
 }
 
+#[derive(Debug, Clone)]
+struct ActiveScrollAnimation {
+    source_id: String,
+    start_offset: f32,
+    end_offset: f32,
+    keyframes: Vec<NormalizedViewKeyframe>,
+}
+
+#[derive(Debug, Clone)]
+struct ActiveTimedViewAnimation {
+    start_us: u64,
+    duration_ms: f32,
+    delay_ms: f32,
+    fill_forwards: bool,
+    keyframes: Vec<NormalizedViewKeyframe>,
+}
+
 /// One Skyline page context: owns its `StyleEngine`, `ShadowTree`, `float-pigment-forest` layout,
 /// incremental binary `RenderOp` commit state, CSS `@keyframes` animations, and hit-testing state.
 pub struct SkylinePage {
@@ -438,6 +490,9 @@ pub struct SkylinePage {
     commit_tracker: RenderCommitTracker,
     layout_epoch: u64,
     transitions: HashMap<String, Vec<ActiveTransition>>,
+    scroll_animations: HashMap<String, ActiveScrollAnimation>,
+    timed_view_animations: HashMap<String, ActiveTimedViewAnimation>,
+    pending_view_animations: Vec<ViewAnimationRequest>,
     last_visual_state: HashMap<String, (f32, [u8; 4])>,
     last_tick_us: u64,
     text_measurer: TextMeasurer,
@@ -465,6 +520,9 @@ impl SkylinePage {
             commit_tracker: RenderCommitTracker::new(),
             layout_epoch: 1,
             transitions: HashMap::new(),
+            scroll_animations: HashMap::new(),
+            timed_view_animations: HashMap::new(),
+            pending_view_animations: Vec::new(),
             last_visual_state: HashMap::new(),
             last_tick_us: 0,
             text_measurer: Arc::new(fallback_measure_text),
@@ -573,7 +631,200 @@ impl SkylinePage {
         }
         if !ops.is_empty() {
             self.mark_dirty();
+            if !self.pending_view_animations.is_empty() {
+                self.flush_pending_view_animations();
+            }
         }
+    }
+
+    pub fn has_scroll_animations(&self) -> bool {
+        !self.scroll_animations.is_empty()
+    }
+
+    fn resolve_animation_node_id(&self, view_id: &str, selector: &str) -> Option<String> {
+        if !view_id.is_empty() && self.nodes.contains_key(view_id) {
+            return Some(view_id.to_string());
+        }
+        let sel = selector.trim();
+        if let Some(dom_id) = sel.strip_prefix('#') {
+            return self
+                .nodes
+                .values()
+                .find(|n| n.dom_id == dom_id)
+                .map(|n| n.id.clone());
+        }
+        if let Some(cls) = sel.strip_prefix('.') {
+            return self
+                .nodes
+                .values()
+                .find(|n| n.classes.iter().any(|c| c.name == cls))
+                .map(|n| n.id.clone());
+        }
+        None
+    }
+
+    fn apply_animated_css(&mut self, target_id: &str, css: String) -> bool {
+        let Some(node) = self.nodes.get_mut(target_id) else {
+            return false;
+        };
+        if node.animated_style_raw == css {
+            return false;
+        }
+        node.animated_style_raw = css;
+        node.animated_styles = parse_style_declarations(&node.animated_style_raw);
+        self.styles_dirty = true;
+        self.paint_dirty = true;
+        true
+    }
+
+    /// Register a `this.animate(...)` animation (scroll-driven or time-based) on this page.
+    pub fn play_view_animation(&mut self, req: ViewAnimationRequest) -> bool {
+        let keyframes = parse_view_keyframes(&req.keyframes);
+        if keyframes.is_empty() {
+            return false;
+        }
+        let mut targets: Vec<String> = Vec::new();
+        for vid in &req.view_ids {
+            if let Some(resolved) = self.resolve_animation_node_id(vid, &req.selector) {
+                if !targets.contains(&resolved) {
+                    targets.push(resolved);
+                }
+            }
+        }
+        if targets.is_empty() && !req.selector.is_empty() {
+            if let Some(resolved) = self.resolve_animation_node_id("", &req.selector) {
+                targets.push(resolved);
+            }
+        }
+
+        if let Some(scroll) = &req.scroll {
+            let source = self.resolve_animation_node_id(&scroll.source_view_id, &scroll.source_selector);
+            let (Some(source_id), false) = (source, targets.is_empty()) else {
+                if self.pending_view_animations.len() < 64 {
+                    self.pending_view_animations.push(req);
+                }
+                return false;
+            };
+            let mut changed = false;
+            for target_id in targets {
+                self.timed_view_animations.remove(&target_id);
+                self.scroll_animations.insert(
+                    target_id,
+                    ActiveScrollAnimation {
+                        source_id: source_id.clone(),
+                        start_offset: scroll.start_offset,
+                        end_offset: scroll.end_offset,
+                        keyframes: keyframes.clone(),
+                    },
+                );
+                changed = true;
+            }
+            if changed {
+                self.evaluate_scroll_animations_for_source(&source_id);
+            }
+            return changed;
+        }
+
+        if targets.is_empty() {
+            if self.pending_view_animations.len() < 64 {
+                self.pending_view_animations.push(req);
+            }
+            return false;
+        }
+        let duration_ms = if req.duration.is_finite() && req.duration > 0.0 {
+            req.duration
+        } else {
+            400.0
+        };
+        let delay_ms = if req.delay.is_finite() && req.delay > 0.0 {
+            req.delay
+        } else {
+            0.0
+        };
+        let fill_forwards = req.fill.is_empty() || req.fill == "forwards" || req.fill == "both";
+        let start_us = self.last_tick_us;
+        for target_id in targets {
+            self.scroll_animations.remove(&target_id);
+            let css0 = sample_view_animation_css(&keyframes, 0.0);
+            self.apply_animated_css(&target_id, css0);
+            self.timed_view_animations.insert(
+                target_id,
+                ActiveTimedViewAnimation {
+                    start_us,
+                    duration_ms,
+                    delay_ms,
+                    fill_forwards,
+                    keyframes: keyframes.clone(),
+                },
+            );
+        }
+        true
+    }
+
+    /// Clear active `this.animate(...)` bindings on target nodes.
+    pub fn clear_view_animation(&mut self, req: ClearViewAnimationRequest) -> bool {
+        let mut targets: Vec<String> = Vec::new();
+        for vid in &req.view_ids {
+            if let Some(resolved) = self.resolve_animation_node_id(vid, &req.selector) {
+                if !targets.contains(&resolved) {
+                    targets.push(resolved);
+                }
+            }
+        }
+        if targets.is_empty() && !req.selector.is_empty() {
+            if let Some(resolved) = self.resolve_animation_node_id("", &req.selector) {
+                targets.push(resolved);
+            }
+        }
+        let mut changed = false;
+        for target_id in targets {
+            let had_scroll = self.scroll_animations.remove(&target_id).is_some();
+            let had_timed = self.timed_view_animations.remove(&target_id).is_some();
+            if self.apply_animated_css(&target_id, String::new()) || had_scroll || had_timed {
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    fn flush_pending_view_animations(&mut self) {
+        let pending = std::mem::take(&mut self.pending_view_animations);
+        for req in pending {
+            let _ = self.play_view_animation(req);
+        }
+    }
+
+    fn evaluate_scroll_animations_for_source(&mut self, source_id: &str) -> bool {
+        let Some((is_horiz_only, sx, sy)) = self.nodes.get(source_id).map(|n| {
+            (n.allows_scroll_x() && !n.allows_scroll_y(), n.scroll_left, n.scroll_top)
+        }) else {
+            return false;
+        };
+        let offset = if is_horiz_only { sx } else { sy };
+        let updates: Vec<(String, String)> = self
+            .scroll_animations
+            .iter()
+            .filter(|(_, anim)| anim.source_id == source_id)
+            .map(|(target_id, anim)| {
+                let span = anim.end_offset - anim.start_offset;
+                let progress = if span > 1e-4 {
+                    ((offset - anim.start_offset) / span).clamp(0.0, 1.0)
+                } else {
+                    1.0
+                };
+                (
+                    target_id.clone(),
+                    sample_view_animation_css(&anim.keyframes, progress),
+                )
+            })
+            .collect();
+        let mut any_changed = false;
+        for (target_id, css) in updates {
+            if self.apply_animated_css(&target_id, css) {
+                any_changed = true;
+            }
+        }
+        any_changed
     }
 
     pub fn apply_op(&mut self, op: &SkylineOp) {
@@ -779,6 +1030,10 @@ impl SkylinePage {
                                 }
                             }
                         }
+                        "refresher-triggered" | "refresherTriggered" => {
+                            node.refresher_triggered_seq =
+                                node.refresher_triggered_seq.wrapping_add(1);
+                        }
                         _ => {}
                     }
                     node.attributes.insert(name.clone(), value.clone());
@@ -904,21 +1159,41 @@ impl SkylinePage {
         let old_y = node.scroll_top;
         let new_x = scroll_left.unwrap_or(old_x).clamp(0.0, max_x);
         let new_y = scroll_top.unwrap_or(old_y).clamp(0.0, max_y);
-        let dx = new_x - old_x;
-        let dy = new_y - old_y;
-        if dx.abs() < 0.01 && dy.abs() < 0.01 {
+        // WeChat / WebView spec: deltaX = previousLeft - scrollLeft, deltaY = previousTop - scrollTop.
+        let delta_x = old_x - new_x;
+        let delta_y = old_y - new_y;
+        if delta_x.abs() < 0.01 && delta_y.abs() < 0.01 {
             return None;
         }
         node.scroll_left = new_x;
         node.scroll_top = new_y;
         let upper_threshold = attr_f32(&node.attributes, &["upper-threshold", "upperThreshold"]).unwrap_or(50.0);
         let lower_threshold = attr_f32(&node.attributes, &["lower-threshold", "lowerThreshold"]).unwrap_or(50.0);
-        let near_upper = (node.allows_scroll_y() && new_y <= upper_threshold)
-            || (node.allows_scroll_x() && new_x <= upper_threshold);
-        let near_lower = (node.allows_scroll_y() && max_y > 0.0 && (max_y - new_y) <= lower_threshold)
-            || (node.allows_scroll_x() && max_x > 0.0 && (max_x - new_x) <= lower_threshold);
-        let hit_upper = near_upper && !node.at_upper && (dx < 0.0 || dy < 0.0);
-        let hit_lower = near_lower && !node.at_lower && (dx > 0.0 || dy > 0.0);
+        let near_upper_y = node.allows_scroll_y() && new_y <= upper_threshold;
+        let near_upper_x = node.allows_scroll_x() && new_x <= upper_threshold;
+        let near_lower_y = node.allows_scroll_y() && max_y > 0.0 && (max_y - new_y) <= lower_threshold;
+        let near_lower_x = node.allows_scroll_x() && max_x > 0.0 && (max_x - new_x) <= lower_threshold;
+        let near_upper = near_upper_y || near_upper_x;
+        let near_lower = near_lower_y || near_lower_x;
+        // Moving toward upper means scrollTop/scrollLeft decreased -> delta_y > 0 or delta_x > 0.
+        let hit_upper_y = near_upper_y && !node.at_upper && delta_y > 0.0;
+        let hit_upper_x = near_upper_x && !node.at_upper && delta_x > 0.0;
+        let hit_lower_y = near_lower_y && !node.at_lower && delta_y < 0.0;
+        let hit_lower_x = near_lower_x && !node.at_lower && delta_x < 0.0;
+        let hit_upper = hit_upper_y || hit_upper_x;
+        let hit_lower = hit_lower_y || hit_lower_x;
+        let upper_direction = if hit_upper_x && !hit_upper_y {
+            "left"
+        } else {
+            "top"
+        }
+        .to_string();
+        let lower_direction = if hit_lower_x && !hit_lower_y {
+            "right"
+        } else {
+            "bottom"
+        }
+        .to_string();
         node.at_upper = near_upper;
         node.at_lower = near_lower;
         let scroll_width = node.content_width.max(node.width);
@@ -926,16 +1201,21 @@ impl SkylinePage {
         // Scrolling does not change styles or layout: only the paint snapshot needs
         // to re-collect scroll offsets/sticky positions before the next frame.
         self.paint_dirty = true;
+        if !self.scroll_animations.is_empty() {
+            self.evaluate_scroll_animations_for_source(id);
+        }
         Some(ScrollChangeEvent {
             id: id.to_string(),
             scroll_left: new_x,
             scroll_top: new_y,
             scroll_width,
             scroll_height,
-            delta_x: dx,
-            delta_y: dy,
+            delta_x,
+            delta_y,
             hit_upper,
             hit_lower,
+            upper_direction,
+            lower_direction,
         })
     }
 
@@ -984,6 +1264,19 @@ impl SkylinePage {
         }
         node.attributes
             .insert("value".to_string(), Value::String(value.to_string()));
+        self.dirty = true;
+        true
+    }
+
+    /// Bind or clear a native `FlutterTexture` handle on a Skyline node (e.g. `<canvas>`, `<video>`).
+    pub fn set_texture_id(&mut self, id: &str, texture_id: Option<i64>) -> bool {
+        let Some(node) = self.nodes.get_mut(id) else {
+            return false;
+        };
+        if node.texture_id == texture_id {
+            return false;
+        }
+        node.texture_id = texture_id;
         self.dirty = true;
         true
     }
@@ -1144,6 +1437,15 @@ impl SkylinePage {
     pub fn commit_render_ops(&mut self) -> Vec<u8> {
         self.ensure_styles();
         let force_layout = self.dirty;
+        let has_pending_programmatic_scroll = self.nodes.values().any(|n| {
+            n.tag == "scroll-view"
+                && (n.pending_scroll_top.is_some()
+                    || n.pending_scroll_left.is_some()
+                    || n.pending_scroll_into_view.is_some())
+        });
+        if has_pending_programmatic_scroll {
+            self.ensure_layout();
+        }
         let Some(root_str) = self.root_id.clone() else {
             return self.commit_tracker.diff_and_encode(None, HashMap::new(), force_layout);
         };
@@ -1312,6 +1614,40 @@ impl SkylinePage {
             self.transitions.remove(&key);
         }
 
+        if !self.timed_view_animations.is_empty() {
+            let mut updates: Vec<(String, String)> = Vec::new();
+            let mut finished_view_anims: Vec<String> = Vec::new();
+            for (target_id, anim) in &mut self.timed_view_animations {
+                if anim.start_us == 0 {
+                    anim.start_us = now_us;
+                }
+                let elapsed_ms = (now_us.saturating_sub(anim.start_us) as f32) / 1000.0;
+                if elapsed_ms < anim.delay_ms {
+                    any_running = true;
+                    continue;
+                }
+                let t = ((elapsed_ms - anim.delay_ms) / anim.duration_ms.max(1.0)).clamp(0.0, 1.0);
+                if t >= 1.0 {
+                    let final_css = if anim.fill_forwards {
+                        sample_view_animation_css(&anim.keyframes, 1.0)
+                    } else {
+                        String::new()
+                    };
+                    updates.push((target_id.clone(), final_css));
+                    finished_view_anims.push(target_id.clone());
+                } else {
+                    updates.push((target_id.clone(), sample_view_animation_css(&anim.keyframes, t)));
+                    any_running = true;
+                }
+            }
+            for key in finished_view_anims {
+                self.timed_view_animations.remove(&key);
+            }
+            for (target_id, css) in updates {
+                self.apply_animated_css(&target_id, css);
+            }
+        }
+
         let bytes = if enc.is_empty() {
             None
         } else {
@@ -1341,7 +1677,9 @@ impl SkylinePage {
         }
 
         let shared_measurer = std::rc::Rc::new(measure_node);
-        for node in self.nodes.values() {
+        let mut dart_measured_nodes: Vec<(String, std::rc::Rc<std::cell::Cell<(f32, f32)>>)> =
+            Vec::new();
+        for (id, node) in &self.nodes {
             let is_text_leaf = node.kind == ShadowNodeKind::Text;
             let is_rich_root = node.kind == ShadowNodeKind::Element && node.tag == "text";
             if !(is_text_leaf || is_rich_root) {
@@ -1354,6 +1692,9 @@ impl SkylinePage {
             let max_lines = attr_u64(&node.attributes, &["max-lines", "maxLines"], 0);
             let line_height = node.visual.line_height;
             let m = std::rc::Rc::clone(&shared_measurer);
+            let last_size = std::rc::Rc::new(std::cell::Cell::new((node.width, node.height)));
+            let last_size_writer = std::rc::Rc::clone(&last_size);
+            dart_measured_nodes.push((id.clone(), last_size));
             forest.as_ref().set_measure_func(Some(Box::new(
                 move |_ptr,
                       max_w,
@@ -1404,10 +1745,10 @@ impl SkylinePage {
                         }
                         MeasureMode::Undefined => clamped_h,
                     };
-                    Size::new(
-                        Len::from_f32(final_w.max(0.0)),
-                        Len::from_f32(final_h.max(0.0)),
-                    )
+                    let out_w = final_w.max(0.0);
+                    let out_h = final_h.max(0.0);
+                    last_size_writer.set((out_w, out_h));
+                    Size::new(Len::from_f32(out_w), Len::from_f32(out_h))
                 },
             )));
             unsafe {
@@ -1452,6 +1793,57 @@ impl SkylinePage {
                         OptionNum::some(Len::from_f32(vh)),
                     ),
                 );
+            }
+        }
+
+        // CRITICAL: Never leave Dart `isolateLocal` `measure_text` closures attached to
+        // `ForestNode`s after returning from `calculate_layout_for_dart`. Host threads
+        // (e.g. UIKit main thread during rapid taps -> `hit_test` -> `ensure_layout`)
+        // may trigger `float-pigment-forest` layout outside the Dart isolate; calling a
+        // Dart `isolateLocal` trampoline off-isolate crashes with `EXC_BAD_ACCESS` in
+        // `Dart_HandleFromWeakPersistent`. Replace each node's measure func with a
+        // pure-Rust closure returning the exact Dart-measured size cached above.
+        for (id, last_size) in dart_measured_nodes {
+            if let Some(forest) = self.nodes.get(&id).and_then(|n| n.forest.as_ref()) {
+                let (cached_w, cached_h) = last_size.get();
+                forest.as_ref().set_measure_func(Some(Box::new(
+                    move |_ptr,
+                          max_w,
+                          w_mode,
+                          max_h,
+                          h_mode,
+                          _min_w,
+                          _min_h,
+                          _max_cw,
+                          _max_ch| {
+                        let final_w = match w_mode {
+                            MeasureMode::Exactly => {
+                                let w = max_w.to_f32();
+                                if w.is_finite() && w >= 0.0 && w < 1e6 { w } else { cached_w }
+                            }
+                            MeasureMode::AtMost => {
+                                let w = max_w.to_f32();
+                                if w.is_finite() && w >= 0.0 && w < 1e6 { cached_w.min(w) } else { cached_w }
+                            }
+                            MeasureMode::Undefined => cached_w,
+                        };
+                        let final_h = match h_mode {
+                            MeasureMode::Exactly => {
+                                let h = max_h.to_f32();
+                                if h.is_finite() && h >= 0.0 && h < 1e6 { h } else { cached_h }
+                            }
+                            MeasureMode::AtMost => {
+                                let h = max_h.to_f32();
+                                if h.is_finite() && h >= 0.0 && h < 1e6 { cached_h.min(h) } else { cached_h }
+                            }
+                            MeasureMode::Undefined => cached_h,
+                        };
+                        Size::new(
+                            Len::from_f32(final_w.max(0.0)),
+                            Len::from_f32(final_h.max(0.0)),
+                        )
+                    },
+                )));
             }
         }
 
@@ -1583,7 +1975,7 @@ impl SkylinePage {
             image_mode,
             scroll_x,
             scroll_y,
-            grid_cols,
+            _grid_cols,
             grid_cross_gap,
             grid_main_gap,
         ) = {
@@ -1649,9 +2041,18 @@ impl SkylinePage {
                     } else {
                         apply_layout_style(forest.as_ref(), &props, &self.viewport, is_text);
                         if is_scroll_view_refresher_slot {
-                            forest.as_ref().set_display(LayoutDisplay::None);
+                            // Keep custom refresher slot out of normal flow so it does not push
+                            // normal scroll content down, while still laying out at its true size
+                            // for Flutter to reveal during pull-to-refresh.
+                            forest.as_ref().set_position(LayoutPosition::Absolute);
+                            forest
+                                .as_ref()
+                                .set_top(float_pigment_layout::DefLength::Points(Len::from_f32(0.0)));
+                            forest
+                                .as_ref()
+                                .set_left(float_pigment_layout::DefLength::Points(Len::from_f32(0.0)));
                         }
-                        if parent_is_scroll_view && !is_text {
+                        if parent_is_scroll_view && !is_text && !is_scroll_view_refresher_slot {
                             // WeChat Skyline keeps scroll-view children at their natural size
                             // along the scroll axis (default `flex-shrink: 0`), so overflowing
                             // content scrolls instead of being squashed to the viewport.
@@ -1660,6 +2061,9 @@ impl SkylinePage {
                         if tag == "scroll-view" {
                             if scroll_x && !scroll_y {
                                 forest.as_ref().set_overflow_x(LayoutOverflow::Scroll);
+                                if matches!(props.flex_direction(), FlexDirection::Column) {
+                                    forest.as_ref().set_flex_direction(FlexDirection::Row);
+                                }
                             } else if scroll_y {
                                 forest.as_ref().set_overflow_y(LayoutOverflow::Scroll);
                             }
@@ -1799,13 +2203,7 @@ impl SkylinePage {
             self.sync_pseudo_element(node_id, ancestors, &props, PseudoElements::After);
         }
 
-        let child_grid_width = if tag == "grid-view" && grid_cols > 0 {
-            let avail = self.viewport.width.max(1.0);
-            let total_gap = grid_cross_gap * ((grid_cols.saturating_sub(1)) as f32);
-            Some(((avail - total_gap) / (grid_cols as f32)).max(1.0))
-        } else {
-            None
-        };
+        let child_grid_width = None;
 
         for child_id in children {
             self.recalc_style_recursive(
@@ -2035,6 +2433,65 @@ impl SkylinePage {
         }
     }
 
+    fn resolve_input_placeholder_color(&self, node_id: &str, node: &ShadowNode) -> [u8; 4] {
+        const DEFAULT_PLACEHOLDER: [u8; 4] = [153, 153, 153, 255];
+        let placeholder_class = attr_string(&node.attributes, &["placeholder-class", "placeholderClass"])
+            .unwrap_or_default();
+        let placeholder_style = attr_string(&node.attributes, &["placeholder-style", "placeholderStyle"])
+            .unwrap_or_default();
+        if placeholder_class.trim().is_empty() && placeholder_style.trim().is_empty() {
+            return DEFAULT_PLACEHOLDER;
+        }
+
+        let mut ancestors: Vec<NodeQueryData> = Vec::new();
+        let mut cursor = node.parent.as_deref();
+        while let Some(pid) = cursor {
+            if let Some(parent) = self.nodes.get(pid) {
+                ancestors.push(parent.to_query_data());
+                cursor = parent.parent.as_deref();
+            } else {
+                break;
+            }
+        }
+        ancestors.reverse();
+
+        let mut leaf = node.to_query_data();
+        leaf.classes.clear();
+        for token in placeholder_class.split_whitespace() {
+            leaf.classes.push(ScopedClass {
+                name: token.to_string(),
+                scope: node.style_scope,
+            });
+            if node.extra_style_scope.is_some() {
+                leaf.classes.push(ScopedClass {
+                    name: token.to_string(),
+                    scope: node.extra_style_scope,
+                });
+            }
+            if node.style_scope.is_some() {
+                leaf.classes.push(ScopedClass {
+                    name: token.to_string(),
+                    scope: None,
+                });
+            }
+        }
+        let _ = node_id;
+        ancestors.push(leaf);
+
+        let inline_metas = parse_style_declarations(&placeholder_style);
+        let props = self.style_engine.compute_node_properties(
+            &ancestors,
+            None,
+            &inline_metas,
+            &[],
+            &self.viewport,
+        );
+        match props.color() {
+            CssColor::Specified(r, g, b, a) => [r, g, b, a],
+            _ => DEFAULT_PLACEHOLDER,
+        }
+    }
+
     fn materialize_subtree(
         &self,
         node_id: &str,
@@ -2086,11 +2543,22 @@ impl SkylinePage {
             PointerEventsMode::Auto
         };
 
-        let radii = resolve_radii(
-            node.visual.border_radius,
-            node.width.max(1.0),
-            node.height.max(1.0),
-        );
+        let radii = if node.width > 0.0 && node.height > 0.0 {
+            resolve_radii(node.visual.border_radius, node.width, node.height)
+        } else {
+            let mut out = [0.0f32; 4];
+            for (i, r) in node.visual.border_radius.iter().enumerate() {
+                out[i] = match *r {
+                    // Flutter's `RenderSkylineBox._buildRRect` clamps pixel radii against
+                    // `min(bounds.width, bounds.height) * 0.5` using the laid-out box.
+                    crate::style::LengthOrPercent::Px(px) => px.max(0.0),
+                    // Negative ratio encodes a percentage radius to resolve against the
+                    // laid-out box at paint time when `commit_render_ops()` runs before layout.
+                    crate::style::LengthOrPercent::Percent(ratio) => -(ratio.max(0.0)),
+                };
+            }
+            out
+        };
         let b = &node.visual.borders;
         let borders = [
             BorderEdgeOp {
@@ -2252,6 +2720,28 @@ impl SkylinePage {
             let max_length = attr_f32(&node.attributes, &["maxlength", "maxLength"])
                 .map(|v| v as i32)
                 .unwrap_or(140);
+            let mq = StyleEngine::media_query_status(&self.viewport);
+            let fs = node.visual.font_size;
+            let (pad_l, pad_t, pad_r, pad_b) = if let Some(props) = node.computed_props.as_ref() {
+                (
+                    resolve_length_px(props.padding_left_ref(), &mq, fs).unwrap_or(0.0)
+                        + node.visual.borders.left.width,
+                    resolve_length_px(props.padding_top_ref(), &mq, fs).unwrap_or(0.0)
+                        + node.visual.borders.top.width,
+                    resolve_length_px(props.padding_right_ref(), &mq, fs).unwrap_or(0.0)
+                        + node.visual.borders.right.width,
+                    resolve_length_px(props.padding_bottom_ref(), &mq, fs).unwrap_or(0.0)
+                        + node.visual.borders.bottom.width,
+                )
+            } else {
+                (
+                    node.visual.borders.left.width,
+                    node.visual.borders.top.width,
+                    node.visual.borders.right.width,
+                    node.visual.borders.bottom.width,
+                )
+            };
+            let placeholder_color = self.resolve_input_placeholder_color(node_id, node);
             Some(MaterializedInput {
                 value: attr_string(&node.attributes, &["value"]).unwrap_or_default(),
                 placeholder: attr_string(&node.attributes, &["placeholder"]).unwrap_or_default(),
@@ -2262,15 +2752,56 @@ impl SkylinePage {
                 max_length,
                 font_size: node.visual.font_size,
                 color: node.visual.color,
+                placeholder_color,
+                padding_left: pad_l,
+                padding_top: pad_t,
+                padding_right: pad_r,
+                padding_bottom: pad_b,
             })
         } else {
             None
         };
 
         let scroll_props = if node.tag == "scroll-view" {
+            let refresher_default_style = attr_string(
+                &node.attributes,
+                &["refresher-default-style", "refresherDefaultStyle"],
+            )
+            .map(|s| RefresherDefaultStyle::parse(&s))
+            .unwrap_or(RefresherDefaultStyle::Black);
+            let refresher_background = attr_string(
+                &node.attributes,
+                &["refresher-background", "refresherBackground"],
+            )
+            .and_then(|raw| parse_css_color(&raw))
+            .unwrap_or([0, 0, 0, 0]);
+            let refresher_threshold = attr_f32(
+                &node.attributes,
+                &["refresher-threshold", "refresherThreshold"],
+            )
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .unwrap_or(45.0);
+            let refresher_slot_node_id = node
+                .children
+                .iter()
+                .find_map(|cid| {
+                    let child = self.nodes.get(cid)?;
+                    child.is_refresher_slot().then_some(child.numeric_id)
+                })
+                .unwrap_or(INVALID_NODE_ID);
             Some(MaterializedScroll {
-                scroll_x: node.allows_scroll_x(),
-                scroll_y: node.allows_scroll_y(),
+                scroll_x: node
+                    .attributes
+                    .get("scroll-x")
+                    .or_else(|| node.attributes.get("scrollX"))
+                    .map(is_truthy_attr)
+                    .unwrap_or(false),
+                scroll_y: node
+                    .attributes
+                    .get("scroll-y")
+                    .or_else(|| node.attributes.get("scrollY"))
+                    .map(is_truthy_attr)
+                    .unwrap_or(false),
                 bounces: node
                     .attributes
                     .get("bounces")
@@ -2279,17 +2810,50 @@ impl SkylinePage {
                 show_scrollbar: node
                     .attributes
                     .get("show-scrollbar")
+                    .or_else(|| node.attributes.get("showScrollbar"))
                     .map(is_truthy_attr)
                     .unwrap_or(true),
                 refresher_enabled: node
                     .attributes
                     .get("refresher-enabled")
+                    .or_else(|| node.attributes.get("refresherEnabled"))
                     .map(is_truthy_attr)
                     .unwrap_or(false),
+                refresher_triggered: node
+                    .attributes
+                    .get("refresher-triggered")
+                    .or_else(|| node.attributes.get("refresherTriggered"))
+                    .map(is_truthy_attr)
+                    .unwrap_or(false),
+                scroll_enabled: node.is_scroll_enabled(),
+                paging_enabled: node
+                    .attributes
+                    .get("paging-enabled")
+                    .or_else(|| node.attributes.get("pagingEnabled"))
+                    .map(is_truthy_attr)
+                    .unwrap_or(false),
+                fast_deceleration: node
+                    .attributes
+                    .get("fast-deceleration")
+                    .or_else(|| node.attributes.get("fastDeceleration"))
+                    .map(is_truthy_attr)
+                    .unwrap_or(false),
+                scroll_with_animation: node
+                    .attributes
+                    .get("scroll-with-animation")
+                    .or_else(|| node.attributes.get("scrollWithAnimation"))
+                    .map(is_truthy_attr)
+                    .unwrap_or(false),
+                refresher_default_style,
+                refresher_background,
+                refresher_threshold,
                 scroll_left: node.scroll_left,
                 scroll_top: node.scroll_top,
                 cache_extent: attr_f32(&node.attributes, &["cache-extent", "cacheExtent"])
                     .unwrap_or(250.0),
+                programmatic_scroll_seq: node.programmatic_scroll_seq,
+                refresher_triggered_seq: node.refresher_triggered_seq,
+                refresher_slot_node_id,
             })
         } else {
             None
@@ -2404,6 +2968,7 @@ impl SkylinePage {
             swiper_props,
             sheet_props,
             hero_tag,
+            texture_id: node.texture_id,
             layout_signature: self.layout_epoch,
         };
         out.insert(node.numeric_id, materialized);
@@ -2434,6 +2999,7 @@ impl SkylinePage {
             mut height,
             is_scroll_view,
             is_sticky_header,
+            is_grid_view,
             is_grid_masonry,
             grid_cols,
             grid_cross_gap,
@@ -2461,7 +3027,8 @@ impl SkylinePage {
             node.abs_y = abs_y;
             node.width = w;
             node.height = h;
-            let is_grid_masonry = node.tag == "grid-view"
+            let is_grid_view = node.tag == "grid-view";
+            let is_grid_masonry = is_grid_view
                 && attr_string(&node.attributes, &["type"]).as_deref() == Some("masonry");
             let grid_cols = attr_f32(&node.attributes, &["cross-axis-count", "crossAxisCount"])
                 .map(|v| v.max(1.0).round() as usize)
@@ -2490,6 +3057,7 @@ impl SkylinePage {
                 h,
                 node.tag == "scroll-view",
                 node.tag == "sticky-header",
+                is_grid_view,
                 is_grid_masonry,
                 grid_cols,
                 grid_cross_gap,
@@ -2497,6 +3065,34 @@ impl SkylinePage {
                 node.scroll_top,
             )
         };
+
+        // Re-layout `<grid-view>` direct children using the actual laid-out grid container width
+        // (not `viewport.width`) so padded/nested cards never wrap to 1 column or overlap horizontally.
+        if is_grid_view && grid_cols > 0 && width > 0.0 && !children.is_empty() {
+            let col_w = ((width - grid_cross_gap * ((grid_cols - 1) as f32)) / (grid_cols as f32)).max(1.0);
+            let vw = self.viewport.width.max(1.0);
+            let vh = self.viewport.height.max(1.0);
+            for child_id in &children {
+                if let Some(child_ptr) = self
+                    .nodes
+                    .get(child_id)
+                    .and_then(|n| n.forest.as_ref().map(ForestHandle::ptr))
+                {
+                    unsafe {
+                        let child_forest = &*child_ptr;
+                        child_forest.set_width(float_pigment_layout::DefLength::Points(
+                            Len::from_f32(col_w),
+                        ));
+                        child_forest.mark_dirty_propagate_to_descendants();
+                        child_forest.layout_with_containing_size(
+                            OptionSize::new(OptionNum::some(Len::from_f32(col_w)), OptionNum::none()),
+                            Size::new(Len::from_f32(vw), Len::from_f32(vh)),
+                            OptionSize::new(OptionNum::some(Len::from_f32(col_w)), OptionNum::none()),
+                        );
+                    }
+                }
+            }
+        }
 
         let child_sticky_ctx = if is_scroll_view {
             Some((y, cur_scroll_top))
@@ -2512,32 +3108,58 @@ impl SkylinePage {
             }
         }
 
-        // Masonry `<grid-view type="masonry">` packs children into the shortest column.
-        if is_grid_masonry && grid_cols > 0 && !child_snapshots.is_empty() {
+        // Position `<grid-view>` children (both `aligned` and `masonry`) cleanly into `grid_cols` columns.
+        if is_grid_view && grid_cols > 0 && width > 0.0 && !child_snapshots.is_empty() {
             let col_w = ((width - grid_cross_gap * ((grid_cols - 1) as f32)) / (grid_cols as f32)).max(1.0);
-            let mut col_y = vec![y; grid_cols];
-            for child in &mut child_snapshots {
-                let (best_col, &cur_y) = col_y
-                    .iter()
-                    .enumerate()
-                    .min_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
-                    .unwrap();
-                let target_x = x + (best_col as f32) * (col_w + grid_cross_gap);
-                let dx = target_x - child.x;
-                let dy = cur_y - child.y;
-                child.translate_subtree(dx, dy);
-                if let Some(cn) = self.nodes.get_mut(&child.id) {
-                    cn.rel_x += dx;
-                    cn.rel_y += dy;
+            let max_bottom = if is_grid_masonry {
+                let mut col_y = vec![y; grid_cols];
+                for child in &mut child_snapshots {
+                    let (best_col, &cur_y) = col_y
+                        .iter()
+                        .enumerate()
+                        .min_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
+                        .unwrap();
+                    let target_x = x + (best_col as f32) * (col_w + grid_cross_gap);
+                    let dx = target_x - child.x;
+                    let dy = cur_y - child.y;
+                    child.translate_subtree(dx, dy);
+                    if let Some(cn) = self.nodes.get_mut(&child.id) {
+                        cn.rel_x += dx;
+                        cn.rel_y += dy;
+                    }
+                    self.translate_shadow_coords(&child.id, dx, dy);
+                    col_y[best_col] = cur_y + child.height + grid_main_gap;
                 }
-                self.translate_shadow_coords(&child.id, dx, dy);
-                col_y[best_col] = cur_y + child.height + grid_main_gap;
-            }
-            let max_bottom = col_y
-                .into_iter()
-                .map(|v| (v - grid_main_gap).max(y))
-                .fold(y, f32::max);
-            height = (max_bottom - y).max(height);
+                col_y
+                    .into_iter()
+                    .map(|v| (v - grid_main_gap).max(y))
+                    .fold(y, f32::max)
+            } else {
+                let mut row_y = y;
+                let mut idx = 0;
+                while idx < child_snapshots.len() {
+                    let end = (idx + grid_cols).min(child_snapshots.len());
+                    let mut row_h = 0.0_f32;
+                    for c in &child_snapshots[idx..end] {
+                        row_h = row_h.max(c.height);
+                    }
+                    for (col, child) in child_snapshots[idx..end].iter_mut().enumerate() {
+                        let target_x = x + (col as f32) * (col_w + grid_cross_gap);
+                        let dx = target_x - child.x;
+                        let dy = row_y - child.y;
+                        child.translate_subtree(dx, dy);
+                        if let Some(cn) = self.nodes.get_mut(&child.id) {
+                            cn.rel_x += dx;
+                            cn.rel_y += dy;
+                        }
+                        self.translate_shadow_coords(&child.id, dx, dy);
+                    }
+                    row_y += row_h + grid_main_gap;
+                    idx = end;
+                }
+                (row_y - grid_main_gap).max(y)
+            };
+            height = (max_bottom - y).max(0.0);
             if let Some(node) = self.nodes.get_mut(node_id) {
                 node.height = height;
             }
@@ -2551,6 +3173,10 @@ impl SkylinePage {
                     .iter()
                     .map(|c| c.y + c.height)
                     .fold(y + height, f32::max);
+                height = (section_bottom - y).max(height);
+                if let Some(node) = self.nodes.get_mut(node_id) {
+                    node.height = height;
+                }
                 let pin_top = sv_y + sv_scroll_top;
                 for child in &mut child_snapshots {
                     if !child.is_sticky_header {
@@ -2571,6 +3197,15 @@ impl SkylinePage {
         }
 
         let (scroll_left, scroll_top) = if is_scroll_view {
+            // Exclude custom `slot="refresher"` child from normal content bounds and
+            // from at-rest hit-testing (it is rendered only while pulling down).
+            child_snapshots.retain(|cs| {
+                !self
+                    .nodes
+                    .get(&cs.id)
+                    .map(ShadowNode::is_refresher_slot)
+                    .unwrap_or(false)
+            });
             let mut max_right = x + width;
             let mut max_bottom = y + height;
             for cs in &child_snapshots {
@@ -2583,28 +3218,73 @@ impl SkylinePage {
                 .nodes
                 .get_mut(node_id)
                 .and_then(|n| n.pending_scroll_into_view.take());
-            let target_pos = into_view.and_then(|dom_id| self.find_descendant_by_dom_id(node_id, &dom_id));
+            let target_rect = into_view
+                .and_then(|dom_id| self.find_descendant_by_dom_id(node_id, &dom_id));
             if let Some(node) = self.nodes.get_mut(node_id) {
                 node.content_width = content_w;
                 node.content_height = content_h;
                 let max_x = (content_w - width).max(0.0);
                 let max_y = (content_h - height).max(0.0);
+                let mut programmatic_changed = false;
                 if let Some(sx) = node.pending_scroll_left.take() {
                     node.scroll_left = sx;
+                    programmatic_changed = true;
                 }
                 if let Some(sy) = node.pending_scroll_top.take() {
                     node.scroll_top = sy;
+                    programmatic_changed = true;
                 }
-                if let Some((tx, ty)) = target_pos {
+                if let Some((tx, ty, tw, th)) = target_rect {
+                    let alignment = attr_string(
+                        &node.attributes,
+                        &["scroll-into-view-alignment", "scrollIntoViewAlignment"],
+                    )
+                    .unwrap_or_else(|| "start".to_string());
+                    let offset = attr_f32(
+                        &node.attributes,
+                        &["scroll-into-view-offset", "scrollIntoViewOffset"],
+                    )
+                    .unwrap_or(0.0);
+                    let within_extent = node
+                        .attributes
+                        .get("scroll-into-view-within-extent")
+                        .or_else(|| node.attributes.get("scrollIntoViewWithinExtent"))
+                        .map(is_truthy_attr)
+                        .unwrap_or(false);
                     if node.allows_scroll_x() {
-                        node.scroll_left = tx - x;
+                        let rel_left = tx - x;
+                        let visible_x = rel_left >= node.scroll_left
+                            && rel_left + tw <= node.scroll_left + width;
+                        if !(within_extent && visible_x) {
+                            let aligned = match alignment.as_str() {
+                                "center" => rel_left - (width - tw) * 0.5,
+                                "end" => rel_left - width + tw,
+                                _ => rel_left,
+                            };
+                            node.scroll_left = (aligned + offset).max(0.0);
+                            programmatic_changed = true;
+                        }
                     }
                     if node.allows_scroll_y() {
-                        node.scroll_top = ty - y;
+                        let rel_top = ty - y;
+                        let visible_y = rel_top >= node.scroll_top
+                            && rel_top + th <= node.scroll_top + height;
+                        if !(within_extent && visible_y) {
+                            let aligned = match alignment.as_str() {
+                                "center" => rel_top - (height - th) * 0.5,
+                                "end" => rel_top - height + th,
+                                _ => rel_top,
+                            };
+                            node.scroll_top = (aligned + offset).max(0.0);
+                            programmatic_changed = true;
+                        }
                     }
                 }
                 node.scroll_left = node.scroll_left.clamp(0.0, max_x);
                 node.scroll_top = node.scroll_top.clamp(0.0, max_y);
+                if programmatic_changed {
+                    node.programmatic_scroll_seq = node.programmatic_scroll_seq.wrapping_add(1);
+                }
                 (node.scroll_left, node.scroll_top)
             } else {
                 (0.0, 0.0)
@@ -2647,12 +3327,16 @@ impl SkylinePage {
         }
     }
 
-    fn find_descendant_by_dom_id(&self, parent_id: &str, target_dom_id: &str) -> Option<(f32, f32)> {
+    fn find_descendant_by_dom_id(
+        &self,
+        parent_id: &str,
+        target_dom_id: &str,
+    ) -> Option<(f32, f32, f32, f32)> {
         let node = self.nodes.get(parent_id)?;
         for cid in &node.children {
             if let Some(child) = self.nodes.get(cid) {
                 if child.dom_id == target_dom_id {
-                    return Some((child.abs_x, child.abs_y));
+                    return Some((child.abs_x, child.abs_y, child.width, child.height));
                 }
                 if let Some(found) = self.find_descendant_by_dom_id(cid, target_dom_id) {
                     return Some(found);
@@ -2673,6 +3357,13 @@ impl SkylinePage {
             .iter()
             .filter_map(|id| self.nodes.get(id)?.to_gesture_target())
             .collect();
+        let disabled = raw.path.iter().any(|id| {
+            self.nodes.get(id).map_or(false, |n| {
+                n.tag == "button"
+                    && (n.attributes.get("disabled").map(is_truthy_attr).unwrap_or(false)
+                        || n.classes.iter().any(|c| c.name == "wx-button-disabled"))
+            })
+        });
         Some(HitTestResult {
             target_id: target.id.clone(),
             tag: target.tag.clone(),
@@ -2685,6 +3376,7 @@ impl SkylinePage {
             rect: target.node_rect(self.scroll_top),
             path: raw.path,
             gestures,
+            disabled,
         })
     }
 

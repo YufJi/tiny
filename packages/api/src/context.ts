@@ -186,4 +186,17 @@ export type NativeWorkletHost = {
     closureJson: string
   }): number
   unregisterStyleMapper(mapperId: number): void
+  registerEventBinding?(params: {
+    pageId: string
+    nodeId: string
+    eventName: string
+    workletHash: number
+    asString: string
+    closureJson: string
+  }): void
+  unregisterEventBinding?(params: {
+    pageId: string
+    nodeId: string
+    eventName: string
+  }): void
 }

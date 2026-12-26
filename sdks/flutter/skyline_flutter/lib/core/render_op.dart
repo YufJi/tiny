@@ -471,6 +471,11 @@ final class SetInputPropsOp extends RenderOp {
     required this.maxLength,
     required this.fontSize,
     required this.color,
+    this.placeholderColor = const RgbaColor(153, 153, 153, 255),
+    this.paddingLeft = 0.0,
+    this.paddingTop = 0.0,
+    this.paddingRight = 0.0,
+    this.paddingBottom = 0.0,
   });
   final int nodeId;
   final String value;
@@ -482,6 +487,27 @@ final class SetInputPropsOp extends RenderOp {
   final int maxLength;
   final double fontSize;
   final RgbaColor color;
+  final RgbaColor placeholderColor;
+  final double paddingLeft;
+  final double paddingTop;
+  final double paddingRight;
+  final double paddingBottom;
+}
+
+enum RefresherDefaultStyle {
+  none(0),
+  black(1),
+  white(2);
+
+  const RefresherDefaultStyle(this.code);
+  final int code;
+
+  static RefresherDefaultStyle? fromCode(int code) {
+    for (final v in values) {
+      if (v.code == code) return v;
+    }
+    return null;
+  }
 }
 
 final class SetScrollPropsOp extends RenderOp {
@@ -492,9 +518,20 @@ final class SetScrollPropsOp extends RenderOp {
     required this.bounces,
     required this.showScrollbar,
     required this.refresherEnabled,
+    this.refresherTriggered = false,
+    this.scrollEnabled = true,
+    this.pagingEnabled = false,
+    this.fastDeceleration = false,
+    this.scrollWithAnimation = false,
+    this.refresherDefaultStyle = RefresherDefaultStyle.black,
+    this.refresherBackground = const RgbaColor(0, 0, 0, 0),
+    this.refresherThreshold = 45.0,
     required this.scrollLeft,
     required this.scrollTop,
     required this.cacheExtent,
+    this.programmaticScrollSeq = 0,
+    this.refresherTriggeredSeq = 0,
+    this.refresherSlotNodeId = 0,
   });
   final int nodeId;
   final bool scrollX;
@@ -502,9 +539,20 @@ final class SetScrollPropsOp extends RenderOp {
   final bool bounces;
   final bool showScrollbar;
   final bool refresherEnabled;
+  final bool refresherTriggered;
+  final bool scrollEnabled;
+  final bool pagingEnabled;
+  final bool fastDeceleration;
+  final bool scrollWithAnimation;
+  final RefresherDefaultStyle refresherDefaultStyle;
+  final RgbaColor refresherBackground;
+  final double refresherThreshold;
   final double scrollLeft;
   final double scrollTop;
   final double cacheExtent;
+  final int programmaticScrollSeq;
+  final int refresherTriggeredSeq;
+  final int refresherSlotNodeId;
 }
 
 final class SetListBuilderPropsOp extends RenderOp {
@@ -786,6 +834,11 @@ class RenderOpEncoder {
         _i32(op.maxLength);
         _f32(op.fontSize);
         _rgba(op.color);
+        _rgba(op.placeholderColor);
+        _f32(op.paddingLeft);
+        _f32(op.paddingTop);
+        _f32(op.paddingRight);
+        _f32(op.paddingBottom);
       case SetScrollPropsOp():
         _u8(RenderOpCode.setScrollProps);
         _u32(op.nodeId);
@@ -794,11 +847,22 @@ class RenderOpEncoder {
             (op.scrollY ? 2 : 0) |
             (op.bounces ? 4 : 0) |
             (op.showScrollbar ? 8 : 0) |
-            (op.refresherEnabled ? 16 : 0);
-        _u8(flags);
+            (op.refresherEnabled ? 16 : 0) |
+            (op.refresherTriggered ? 32 : 0) |
+            (op.scrollEnabled ? 64 : 0) |
+            (op.pagingEnabled ? 128 : 0) |
+            (op.fastDeceleration ? 256 : 0) |
+            (op.scrollWithAnimation ? 512 : 0);
+        _u16(flags);
+        _u8(op.refresherDefaultStyle.code);
+        _rgba(op.refresherBackground);
+        _f32(op.refresherThreshold);
         _f32(op.scrollLeft);
         _f32(op.scrollTop);
         _f32(op.cacheExtent);
+        _u32(op.programmaticScrollSeq);
+        _u32(op.refresherTriggeredSeq);
+        _u32(op.refresherSlotNodeId);
       case SetListBuilderPropsOp():
         _u8(RenderOpCode.setListBuilderProps);
         _u32(op.nodeId);
@@ -1135,6 +1199,11 @@ class RenderOpDecoder {
         final maxLength = _i32();
         final fontSize = _f32();
         final color = _rgba();
+        final placeholderColor = _rgba();
+        final paddingLeft = _f32();
+        final paddingTop = _f32();
+        final paddingRight = _f32();
+        final paddingBottom = _f32();
         return SetInputPropsOp(
           nodeId: nodeId,
           value: value,
@@ -1146,13 +1215,28 @@ class RenderOpDecoder {
           maxLength: maxLength,
           fontSize: fontSize,
           color: color,
+          placeholderColor: placeholderColor,
+          paddingLeft: paddingLeft,
+          paddingTop: paddingTop,
+          paddingRight: paddingRight,
+          paddingBottom: paddingBottom,
         );
       case RenderOpCode.setScrollProps:
         final nodeId = _u32();
-        final flags = _u8();
+        final flags = _u16();
+        final rawRefStyle = _u8();
+        final refresherDefaultStyle = RefresherDefaultStyle.fromCode(rawRefStyle);
+        if (refresherDefaultStyle == null) {
+          throw RenderOpFormatException('invalid refresher_default_style: $rawRefStyle');
+        }
+        final refresherBackground = _rgba();
+        final refresherThreshold = _f32();
         final scrollLeft = _f32();
         final scrollTop = _f32();
         final cacheExtent = _f32();
+        final programmaticScrollSeq = _u32();
+        final refresherTriggeredSeq = _u32();
+        final refresherSlotNodeId = _u32();
         return SetScrollPropsOp(
           nodeId: nodeId,
           scrollX: (flags & 1) != 0,
@@ -1160,9 +1244,20 @@ class RenderOpDecoder {
           bounces: (flags & 4) != 0,
           showScrollbar: (flags & 8) != 0,
           refresherEnabled: (flags & 16) != 0,
+          refresherTriggered: (flags & 32) != 0,
+          scrollEnabled: (flags & 64) != 0,
+          pagingEnabled: (flags & 128) != 0,
+          fastDeceleration: (flags & 256) != 0,
+          scrollWithAnimation: (flags & 512) != 0,
+          refresherDefaultStyle: refresherDefaultStyle,
+          refresherBackground: refresherBackground,
+          refresherThreshold: refresherThreshold,
           scrollLeft: scrollLeft,
           scrollTop: scrollTop,
           cacheExtent: cacheExtent,
+          programmaticScrollSeq: programmaticScrollSeq,
+          refresherTriggeredSeq: refresherTriggeredSeq,
+          refresherSlotNodeId: refresherSlotNodeId,
         );
       case RenderOpCode.setListBuilderProps:
         return SetListBuilderPropsOp(

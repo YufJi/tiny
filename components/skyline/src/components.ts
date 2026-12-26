@@ -25,65 +25,309 @@ const ICON_PRESETS: Record<string, { glyph: string; color: string }> = {
   clear: { glyph: '\uEA0F', color: '#b2b2b2' },
 }
 
-type RichBlock = {
-  kind: 'text' | 'image'
+type RichAstNode = {
+  type: 'node' | 'text'
+  name?: string
+  attrs?: Record<string, string>
+  children?: RichAstNode[]
   text?: string
-  style?: string
-  src?: string
 }
 
-const IMG_SRC_RE = /<img[^>]*src=["']([^"']+)["'][^>]*>/gi
+type RichSpan = {
+  text: string
+  style: string
+}
 
-function parseRichTextNodes(nodes: unknown): RichBlock[] {
-  if (!nodes) return []
-  if (typeof nodes === 'string') {
-    const blocks: RichBlock[] = []
-    const cleaned = nodes
-      .replace(/<br\s*\/?>/gi, '\n')
-      .replace(/<\/(p|div|h[1-6]|li)>/gi, '\n')
-      .replace(IMG_SRC_RE, (_m, src: string) => {
-        blocks.push({ kind: 'image', src })
-        return ''
-      })
-      .replace(/<[^>]+>/g, '')
-      .replace(/&nbsp;/g, ' ')
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .replace(/&amp;/g, '&')
-      .trim()
-    if (cleaned.length > 0) blocks.unshift({ kind: 'text', text: cleaned })
-    return blocks
+type RichRenderItem =
+  | { kind: 'box'; style: string; children: RichRenderItem[] }
+  | { kind: 'paragraph'; style: string; spans: RichSpan[] }
+  | { kind: 'image'; src: string; style: string }
+
+const RICH_BLOCK_TAGS = new Set([
+  'div', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+  'section', 'article', 'header', 'footer', 'nav', 'main',
+  'blockquote', 'ul', 'ol', 'li', 'pre', 'hr', 'table', 'tr', 'thead', 'tbody',
+])
+
+const RICH_VOID_TAGS = new Set(['br', 'hr', 'img', 'input', 'meta', 'link', 'col'])
+
+const RICH_INHERITABLE_PROPS = new Set([
+  'color', 'font-size', 'font-weight', 'font-style', 'font-family',
+  'line-height', 'text-align', 'text-decoration', 'letter-spacing', 'white-space',
+])
+
+const RICH_TAG_DEFAULT_STYLES: Record<string, string> = {
+  h1: 'font-size: 24px; font-weight: 700; margin: 8px 0;',
+  h2: 'font-size: 20px; font-weight: 700; margin: 6px 0;',
+  h3: 'font-size: 18px; font-weight: 700; margin: 6px 0;',
+  h4: 'font-size: 16px; font-weight: 700; margin: 4px 0;',
+  h5: 'font-size: 14px; font-weight: 700; margin: 4px 0;',
+  h6: 'font-size: 12px; font-weight: 700; margin: 4px 0;',
+  p: 'margin: 4px 0;',
+  b: 'font-weight: 700;',
+  strong: 'font-weight: 700;',
+  i: 'font-style: italic;',
+  em: 'font-style: italic;',
+  u: 'text-decoration: underline;',
+  ins: 'text-decoration: underline;',
+  s: 'text-decoration: line-through;',
+  del: 'text-decoration: line-through;',
+  small: 'font-size: 12px;',
+  big: 'font-size: 18px;',
+  code: 'font-family: monospace;',
+  pre: 'font-family: monospace; white-space: pre;',
+  blockquote: 'padding-left: 10px; border-left: 3px solid #d0d5dd; margin: 6px 0;',
+}
+
+function decodeHtmlEntities(raw: string): string {
+  return raw
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_m, dec: string) => {
+      const code = Number(dec)
+      return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : ''
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex: string) => {
+      const code = Number.parseInt(hex, 16)
+      return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : ''
+    })
+    .replace(/&amp;/gi, '&')
+}
+
+function parseTagAttrs(raw: string): Record<string, string> {
+  const attrs: Record<string, string> = {}
+  const re = /([a-zA-Z0-9_-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(raw)) !== null) {
+    const key = m[1]!.toLowerCase()
+    const val = m[2] ?? m[3] ?? m[4] ?? ''
+    attrs[key] = decodeHtmlEntities(val)
   }
+  return attrs
+}
+
+function parseHtmlToRichAst(html: string): RichAstNode[] {
+  const root: RichAstNode[] = []
+  const stack: Array<{ name: string; children: RichAstNode[] }> = []
+  const currentChildren = (): RichAstNode[] =>
+    stack.length > 0 ? stack[stack.length - 1]!.children : root
+
+  const tokenRe = /<!--[\s\S]*?-->|<\/([a-zA-Z0-9_-]+)\s*>|<([a-zA-Z0-9_-]+)((?:\s+[^<>]*?)?)\s*(\/?)>|([^<]+)/g
+  let m: RegExpExecArray | null
+  while ((m = tokenRe.exec(html)) !== null) {
+    if (m[1]) {
+      const closeTag = m[1].toLowerCase()
+      for (let i = stack.length - 1; i >= 0; i -= 1) {
+        if (stack[i]!.name === closeTag) {
+          stack.length = i
+          break
+        }
+      }
+    } else if (m[2]) {
+      const tag = m[2].toLowerCase()
+      const attrs = m[3] ? parseTagAttrs(m[3]) : {}
+      const selfClose = Boolean(m[4]) || RICH_VOID_TAGS.has(tag)
+      const node: RichAstNode = { type: 'node', name: tag, attrs, children: [] }
+      currentChildren().push(node)
+      if (!selfClose && stack.length < 12) {
+        stack.push({ name: tag, children: node.children! })
+      }
+    } else if (m[5]) {
+      const text = decodeHtmlEntities(m[5])
+      if (text) {
+        currentChildren().push({ type: 'text', text })
+      }
+    }
+  }
+  return root
+}
+
+function normalizeRichAst(nodes: unknown, depth = 0): RichAstNode[] {
+  if (!nodes || depth > 12) return []
+  if (typeof nodes === 'string') return parseHtmlToRichAst(nodes)
   if (!Array.isArray(nodes)) return []
-  const out: RichBlock[] = []
-  const walk = (item: unknown, inheritedStyle: string): void => {
-    if (!item || typeof item !== 'object') return
-    const node = item as Record<string, unknown>
-    if (node.type === 'text' || typeof node.text === 'string') {
-      const text = String(node.text ?? '')
-      if (text) out.push({ kind: 'text', text, style: inheritedStyle })
-      return
+  const out: RichAstNode[] = []
+  for (const item of nodes) {
+    if (!item || typeof item !== 'object') continue
+    const raw = item as Record<string, unknown>
+    if (raw.type === 'text' || (raw.type !== 'node' && typeof raw.text === 'string' && !raw.name)) {
+      const text = decodeHtmlEntities(String(raw.text ?? ''))
+      if (text) out.push({ type: 'text', text })
+      continue
     }
-    const name = String(node.name ?? '').toLowerCase()
-    const attrs = (node.attrs && typeof node.attrs === 'object' ? node.attrs : {}) as Record<string, unknown>
-    const ownStyle = typeof attrs.style === 'string' ? attrs.style : ''
-    let extra = ''
-    if (name === 'h1') extra = 'font-size: 24px; font-weight: 700;'
-    else if (name === 'h2') extra = 'font-size: 20px; font-weight: 700;'
-    else if (name === 'h3') extra = 'font-size: 18px; font-weight: 700;'
-    else if (name === 'b' || name === 'strong') extra = 'font-weight: 700;'
-    else if (name === 'i' || name === 'em') extra = 'font-style: italic;'
-    const nextStyle = `${inheritedStyle} ${extra} ${ownStyle}`.trim()
-    if (name === 'img' && typeof attrs.src === 'string') {
-      out.push({ kind: 'image', src: attrs.src, style: nextStyle })
-      return
+    const name = String(raw.name ?? '').toLowerCase()
+    if (!name) continue
+    const rawAttrs = raw.attrs && typeof raw.attrs === 'object' ? (raw.attrs as Record<string, unknown>) : {}
+    const attrs: Record<string, string> = {}
+    for (const [k, v] of Object.entries(rawAttrs)) {
+      if (v !== undefined && v !== null) attrs[k.toLowerCase()] = String(v)
     }
-    if (Array.isArray(node.children)) {
-      for (const child of node.children) walk(child, nextStyle)
+    out.push({
+      type: 'node',
+      name,
+      attrs,
+      children: normalizeRichAst(raw.children, depth + 1),
+    })
+  }
+  return out
+}
+
+function splitInheritableStyle(css: string): { inheritable: string; box: string } {
+  const inheritable: string[] = []
+  const box: string[] = []
+  for (const decl of css.split(';')) {
+    const colon = decl.indexOf(':')
+    if (colon <= 0) continue
+    const prop = decl.slice(0, colon).trim().toLowerCase()
+    const val = decl.slice(colon + 1).trim()
+    if (!prop || !val) continue
+    const pair = `${prop}: ${val};`
+    if (RICH_INHERITABLE_PROPS.has(prop)) {
+      inheritable.push(pair)
+    } else {
+      box.push(pair)
     }
   }
-  for (const item of nodes) walk(item, '')
-  return out
+  return { inheritable: inheritable.join(' '), box: box.join(' ') }
+}
+
+function mergeStyleStrings(...parts: Array<string | undefined>): string {
+  const out: string[] = []
+  for (const part of parts) {
+    const trimmed = part?.trim()
+    if (!trimmed) continue
+    out.push(trimmed.endsWith(';') ? trimmed : `${trimmed};`)
+  }
+  return out.join(' ')
+}
+
+function buildRichRenderTree(ast: RichAstNode[], inheritedTextStyle: string): RichRenderItem[] {
+  const items: RichRenderItem[] = []
+  let pendingSpans: RichSpan[] = []
+
+  const flushSpans = (): void => {
+    if (pendingSpans.length === 0) return
+    const hasNonWhitespace = pendingSpans.some((s) => s.text.trim().length > 0 || s.text.includes('\n'))
+    if (hasNonWhitespace) {
+      items.push({
+        kind: 'paragraph',
+        style: mergeStyleStrings('width: 100%;', inheritedTextStyle),
+        spans: pendingSpans,
+      })
+    }
+    pendingSpans = []
+  }
+
+  const collectInline = (node: RichAstNode, textStyle: string): void => {
+    if (node.type === 'text') {
+      if (node.text) pendingSpans.push({ text: node.text, style: textStyle })
+      return
+    }
+    const name = node.name ?? ''
+    const ownStyle = node.attrs?.style ?? ''
+    const tagDefault = RICH_TAG_DEFAULT_STYLES[name] ?? ''
+    const combined = mergeStyleStrings(tagDefault, ownStyle)
+    if (name === 'br') {
+      pendingSpans.push({ text: '\n', style: textStyle })
+      return
+    }
+    if (name === 'img') {
+      flushSpans()
+      const src = node.attrs?.src ?? ''
+      if (src) {
+        items.push({
+          kind: 'image',
+          src,
+          style: mergeStyleStrings('width: 100%;', combined),
+        })
+      }
+      return
+    }
+    const nextTextStyle = mergeStyleStrings(textStyle, combined)
+    for (const child of node.children ?? []) {
+      if (child.type === 'node' && child.name && RICH_BLOCK_TAGS.has(child.name)) {
+        flushSpans()
+        items.push(...buildRichRenderTree([child], nextTextStyle))
+      } else {
+        collectInline(child, nextTextStyle)
+      }
+    }
+  }
+
+  for (const node of ast) {
+    if (node.type === 'node' && node.name && RICH_BLOCK_TAGS.has(node.name)) {
+      flushSpans()
+      const name = node.name
+      if (name === 'hr') {
+        items.push({
+          kind: 'box',
+          style: 'width: 100%; height: 1px; background-color: #e5e6eb; margin: 8px 0;',
+          children: [],
+        })
+        continue
+      }
+      const combinedOwn = mergeStyleStrings(RICH_TAG_DEFAULT_STYLES[name], node.attrs?.style)
+      const split = splitInheritableStyle(combinedOwn)
+      const nextInherited = mergeStyleStrings(inheritedTextStyle, split.inheritable)
+      const rawChildren = node.children ?? []
+      const childrenAst: RichAstNode[] = name === 'li'
+        ? [{ type: 'text', text: '• ' }, ...rawChildren]
+        : rawChildren
+      const renderedChildren = buildRichRenderTree(childrenAst, nextInherited)
+      if (split.box) {
+        items.push({
+          kind: 'box',
+          style: mergeStyleStrings(
+            'display: flex; flex-direction: column; width: 100%; box-sizing: border-box;',
+            split.box,
+            split.inheritable,
+          ),
+          children: renderedChildren,
+        })
+      } else {
+        items.push(...renderedChildren)
+      }
+    } else {
+      collectInline(node, inheritedTextStyle)
+    }
+  }
+
+  flushSpans()
+  return items
+}
+
+function parseRichTextNodes(nodes: unknown): RichRenderItem[] {
+  return buildRichRenderTree(normalizeRichAst(nodes), '')
+}
+
+function renderRichItems(
+  ctx: Parameters<Parameters<typeof createSkylineTemplate>[0]>[0],
+  items: RichRenderItem[],
+): void {
+  ctx.forEach(items, (itemCtx, item) => {
+    const branch = item.kind === 'box' ? 1 : (item.kind === 'paragraph' ? 2 : (item.kind === 'image' ? 3 : 0))
+    itemCtx.if(branch, (bc) => {
+      if (branch === 1 && item.kind === 'box') {
+        bc.el('view', { style: item.style }, (inner) => {
+          renderRichItems(inner, item.children)
+        })
+      } else if (branch === 2 && item.kind === 'paragraph') {
+        bc.el('text', { style: item.style }, (t) => {
+          t.forEach(item.spans, (sc, span) => {
+            sc.el('text', { style: span.style }, (st) => st.text(span.text))
+          })
+        })
+      } else if (branch === 3 && item.kind === 'image') {
+        bc.el('image', {
+          attrs: { src: item.src, mode: 'widthFix' },
+          style: item.style || 'width: 100%;',
+        })
+      }
+    })
+  })
 }
 
 export function registerSkylineCoreComponents(
@@ -177,23 +421,27 @@ export function registerSkylineCoreComponents(
     'navigator',
     space
       .defineWithMethodCaller(skylineBuiltinTag('navigator'))
-      .template(
-        createSkylineTemplate((ctx, d) => {
-          ctx.el(
-            'view',
-            {
-              attrs: { 'hover-class': String(d.hoverClass || 'navigator-hover') },
-              on: { tap: '_onNavigate' },
-            },
-            (c) => c.slot(),
-          )
-        }) as never,
-      )
+      .template(createSkylineTemplate((ctx) => ctx.slot()) as never)
       .options({ multipleSlots: false, writeIdToDOM: true })
       .property('url', { type: String, value: '' })
       .property('openType', { type: String, value: 'navigate' })
       .property('delta', { type: Number, value: 1 })
-      .property('hoverClass', { type: String, value: 'navigator-hover' })
+      .property('hoverClass', {
+        type: String,
+        value: 'navigator-hover',
+        observer(this: glassEasel.GeneralComponent, nextVal: string) {
+          ;(this as unknown as { setAttribute?: (k: string, v: string) => void })
+            .setAttribute?.('hover-class', String(nextVal || 'navigator-hover'))
+        },
+      })
+      .lifetime('attached', function (this: glassEasel.GeneralComponent) {
+        const d = this.data as Record<string, unknown>
+        ;(this as unknown as { setAttribute?: (k: string, v: string) => void })
+          .setAttribute?.('hover-class', String(d.hoverClass || 'navigator-hover'))
+        this.addListener('tap', () => {
+          ;(this.getMethodCaller?.() as unknown as { _onNavigate?: () => void })?._onNavigate?.()
+        })
+      })
       .methods({
         _onNavigate(this: glassEasel.GeneralComponent) {
           const d = this.data as Record<string, unknown>
@@ -266,14 +514,18 @@ export function registerSkylineCoreComponents(
               gh.el('view', { style: 'width: 100%; height: 100%;' }, (inner) => inner.slot())
               gh.if(showDots && count > 1 ? 1 : 0, (dcWrap) => {
                 if (showDots && count > 1) {
-                  dcWrap.el('view', { class: 'sky-swiper-dots' }, (dotRow) => {
-                    dotRow.forEach(dots, (dc, idx) => {
-                      dc.el('view', {
-                        class: 'sky-swiper-dot',
-                        style: `background-color: ${idx === current ? activeColor : dotColor};`,
+                  dcWrap.el(
+                    'view',
+                    { class: d.vertical ? 'sky-swiper-dots-vertical' : 'sky-swiper-dots' },
+                    (dotRow) => {
+                      dotRow.forEach(dots, (dc, idx) => {
+                        dc.el('view', {
+                          class: 'sky-swiper-dot',
+                          style: `background-color: ${idx === current ? activeColor : dotColor};`,
+                        })
                       })
-                    })
-                  })
+                    },
+                  )
                 }
               })
             },
@@ -384,26 +636,14 @@ export function registerSkylineCoreComponents(
       .defineWithMethodCaller(skylineBuiltinTag('rich-text'))
       .template(
         createSkylineTemplate((ctx, d) => {
-          const blocks = (d._blocks as RichBlock[] | undefined) ?? []
-          ctx.el('view', { style: 'gap: 4px;' }, (wrap) => {
-            wrap.forEach(blocks, (itemCtx, block) => {
-              const branch = block.kind === 'image' && block.src ? 1 : (block.text ? 2 : 0)
-              itemCtx.if(branch, (bc) => {
-                if (branch === 1) {
-                  bc.el('image', {
-                    attrs: { src: block.src, mode: 'widthFix' },
-                    style: block.style || 'width: 100%;',
-                  })
-                } else if (branch === 2) {
-                  bc.el('text', { style: block.style || '' }, (t) => t.text(block.text!))
-                }
-              })
-            })
+          const blocks = (d._blocks as RichRenderItem[] | undefined) ?? []
+          ctx.el('view', { style: 'display: flex; flex-direction: column; width: 100%;' }, (wrap) => {
+            renderRichItems(wrap, blocks)
           })
         }) as never,
       )
       .options({ multipleSlots: false, writeIdToDOM: true })
-      .data(() => ({ _blocks: [] as RichBlock[] }))
+      .data(() => ({ _blocks: [] as RichRenderItem[] }))
       .property('nodes', {
         type: null,
         value: '',
@@ -422,11 +662,7 @@ export function registerSkylineCoreComponents(
     'movable-area',
     space
       .defineWithMethodCaller(skylineBuiltinTag('movable-area'))
-      .template(
-        createSkylineTemplate((ctx) => {
-          ctx.el('view', { class: 'sky-movable-area', style: 'width: 100%; height: 100%;' }, (c) => c.slot())
-        }) as never,
-      )
+      .template(createSkylineTemplate((ctx) => ctx.slot()) as never)
       .options({ multipleSlots: false, writeIdToDOM: true })
       .registerComponent(),
   )
@@ -436,14 +672,11 @@ export function registerSkylineCoreComponents(
     space
       .defineWithMethodCaller(skylineBuiltinTag('movable-view'))
       .template(
-        createSkylineTemplate((ctx, d) => {
-          const x = Number(d._x ?? 0)
-          const y = Number(d._y ?? 0)
+        createSkylineTemplate((ctx) => {
           ctx.el(
             'pan-gesture-handler',
             {
-              class: 'sky-movable-view',
-              style: `transform: translate(${x}px, ${y}px);`,
+              style: 'width: 100%; height: 100%; display: flex; flex-direction: row; align-items: center; justify-content: center;',
               attrs: { tag: 'sky-movable-pan', 'on-gesture-event': '_onPan' },
             },
             (c) => c.slot(),
@@ -451,14 +684,30 @@ export function registerSkylineCoreComponents(
         }) as never,
       )
       .options({ multipleSlots: false, writeIdToDOM: true })
-      .data(() => ({ _x: 0, _y: 0, _startX: 0, _startY: 0 }))
+      .data(() => ({ _x: 0, _y: 0, _scale: 1, _startX: 0, _startY: 0 }))
       .property('direction', { type: String, value: 'none' })
       .property('disabled', { type: Boolean, value: false })
+      .property('scale', { type: Boolean, value: false })
+      .property('scaleMin', { type: Number, value: 0.5 })
+      .property('scaleMax', { type: Number, value: 10 })
+      .property('scaleValue', {
+        type: Number,
+        value: 1,
+        observer(this: glassEasel.GeneralComponent, v: number) {
+          const d = this.data as Record<string, unknown>
+          const minS = Number(d.scaleMin ?? 0.5)
+          const maxS = Number(d.scaleMax ?? 10)
+          const clamped = Math.max(minS, Math.min(maxS, Number(v) || 1))
+          this.setData({ _scale: clamped })
+          ;(this.getMethodCaller?.() as unknown as { _applyTransform?: () => void })?._applyTransform?.()
+        },
+      })
       .property('x', {
         type: Number,
         value: 0,
         observer(this: glassEasel.GeneralComponent, v: number) {
           this.setData({ _x: Number(v) || 0 })
+          ;(this.getMethodCaller?.() as unknown as { _applyTransform?: () => void })?._applyTransform?.()
         },
       })
       .property('y', {
@@ -466,13 +715,32 @@ export function registerSkylineCoreComponents(
         value: 0,
         observer(this: glassEasel.GeneralComponent, v: number) {
           this.setData({ _y: Number(v) || 0 })
+          ;(this.getMethodCaller?.() as unknown as { _applyTransform?: () => void })?._applyTransform?.()
         },
       })
       .lifetime('attached', function (this: glassEasel.GeneralComponent) {
         const d = this.data as Record<string, unknown>
-        this.setData({ _x: Number(d.x ?? 0), _y: Number(d.y ?? 0) })
+        this.setData({
+          _x: Number(d.x ?? 0),
+          _y: Number(d.y ?? 0),
+          _scale: Number(d.scaleValue ?? 1) || 1,
+        })
+        ;(this.getMethodCaller?.() as unknown as { _applyTransform?: () => void })?._applyTransform?.()
       })
       .methods({
+        _applyTransform(this: glassEasel.GeneralComponent) {
+          const d = this.data as Record<string, unknown>
+          const x = Number(d._x ?? 0)
+          const y = Number(d._y ?? 0)
+          const scale = Number(d._scale ?? 1) || 1
+          const backend = this.getBackendElement?.() as {
+            setAnimatedStyle?: (css: string) => void
+          } | null
+          const css = scale !== 1
+            ? `transform: translate(${x}px, ${y}px) scale(${scale});`
+            : `transform: translate(${x}px, ${y}px);`
+          backend?.setAnimatedStyle?.(css)
+        },
         _onPan(
           this: glassEasel.GeneralComponent,
           detail: { state?: number; translationX?: number; translationY?: number },
@@ -489,6 +757,7 @@ export function registerSkylineCoreComponents(
           const nextX = allowX ? Number(d._startX ?? 0) + Number(detail?.translationX ?? 0) : Number(d._x ?? 0)
           const nextY = allowY ? Number(d._startY ?? 0) + Number(detail?.translationY ?? 0) : Number(d._y ?? 0)
           this.setData({ _x: nextX, _y: nextY })
+          ;(this.getMethodCaller?.() as unknown as { _applyTransform?: () => void })?._applyTransform?.()
           this.triggerEvent('change', { x: nextX, y: nextY, source: 'touch' })
         },
       })
@@ -575,8 +844,18 @@ export function registerSkylineCoreComponents(
     space
       .defineWithMethodCaller(skylineBuiltinTag('picker-view'))
       .template(
-        createSkylineTemplate((ctx) => {
-          ctx.el('view', { style: 'flex-direction: row; width: 100%; height: 220px; overflow: hidden;' }, (c) => c.slot())
+        createSkylineTemplate((ctx, d) => {
+          const indStyle = String(d.indicatorStyle || 'height: 44px;')
+          ctx.el(
+            'view',
+            { style: 'position: relative; display: flex; flex-direction: row; width: 100%; height: 100%; overflow: hidden;' },
+            (c) => {
+              c.slot()
+              c.el('view', {
+                style: `position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); border-top: 1px solid #e5e6eb; border-bottom: 1px solid #e5e6eb; pointer-events: none; ${indStyle}`,
+              })
+            },
+          )
         }) as never,
       )
       .options({ multipleSlots: false, writeIdToDOM: true })
@@ -592,7 +871,7 @@ export function registerSkylineCoreComponents(
       .defineWithMethodCaller(skylineBuiltinTag('picker-view-column'))
       .template(
         createSkylineTemplate((ctx) => {
-          ctx.el('scroll-view', { attrs: { 'scroll-y': true }, style: 'flex: 1; height: 100%;' }, (c) => c.slot())
+          ctx.el('scroll-view', { attrs: { 'scroll-y': true }, style: 'width: 100%; height: 100%;' }, (c) => c.slot())
         }) as never,
       )
       .options({ multipleSlots: false, writeIdToDOM: true })
@@ -611,20 +890,28 @@ export function registerSkylineCoreComponents(
             const pos = String(d.position || 'bottom')
             const round = Boolean(d.round)
             const overlay = d.overlay !== false
+            const isRight = pos === 'right'
+            const dir = isRight ? 'row' : 'column'
             const justify = pos === 'top' ? 'flex-start' : (pos === 'center' ? 'center' : 'flex-end')
-            const radius = round ? (pos === 'bottom' ? '16px 16px 0 0' : '16px') : '0'
+            const radius = round
+              ? (pos === 'bottom' ? '16px 16px 0 0' : (isRight ? '16px 0 0 16px' : '16px'))
+              : '0'
+            const overlayCss = overlay
+              ? (String(d.overlayStyle || '').trim() || 'background-color: rgba(0, 0, 0, 0.5);')
+              : 'background-color: transparent;'
+            const panelSize = isRight ? 'width: 78%; height: 100%;' : 'width: 100%;'
             sc.el(
               'view',
               {
                 class: 'sky-page-container-mask',
-                style: `background-color: ${overlay ? 'rgba(0, 0, 0, 0.5)' : 'transparent'}; justify-content: ${justify};`,
+                style: `display: flex; flex-direction: ${dir}; justify-content: ${justify}; ${overlayCss}`,
                 on: { tap: '_onOverlayTap' },
               },
               (mask) => {
                 mask.el(
                   'view',
                   {
-                    style: `background-color: #ffffff; border-radius: ${radius}; padding: 16px;`,
+                    style: `background-color: #ffffff; border-radius: ${radius}; padding: 16px; ${panelSize}`,
                     catch: { tap: '_noop' },
                   },
                   (panel) => panel.slot(),
@@ -653,6 +940,7 @@ export function registerSkylineCoreComponents(
       .property('position', { type: String, value: 'bottom' })
       .property('round', { type: Boolean, value: false })
       .property('overlay', { type: Boolean, value: true })
+      .property('overlayStyle', { type: String, value: '' })
       .methods({
         _onOverlayTap(this: glassEasel.GeneralComponent) {
           this.triggerEvent('clickoverlay', {})
@@ -691,7 +979,7 @@ export function registerSkylineCoreComponents(
     'cover-view',
     space
       .defineWithMethodCaller(skylineBuiltinTag('cover-view'))
-      .template(createSkylineTemplate((ctx) => ctx.el('view', {}, (c) => c.slot())) as never)
+      .template(createSkylineTemplate((ctx) => ctx.slot()) as never)
       .options({ multipleSlots: false, writeIdToDOM: true })
       .registerComponent(),
   )
@@ -704,7 +992,7 @@ export function registerSkylineCoreComponents(
         createSkylineTemplate((ctx, d) => {
           ctx.el('image', {
             attrs: { src: String(d.src ?? ''), mode: 'scaleToFill' },
-            style: 'width: 100%; height: 100%;',
+            style: 'width: 100%; height: 100%; min-width: 0; min-height: 0;',
           })
         }) as never,
       )

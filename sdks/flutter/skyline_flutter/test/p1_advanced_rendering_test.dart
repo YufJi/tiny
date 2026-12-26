@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:skyline_flutter/core/ffi_bindings.dart';
 import 'package:skyline_flutter/core/render_op.dart';
 import 'package:skyline_flutter/rendering/render_skyline_svg.dart';
+import 'package:skyline_flutter/rendering/render_skyline_text.dart';
 import 'package:skyline_flutter/skyline_live.dart';
 
 void main() {
@@ -25,6 +26,62 @@ void main() {
     final canvas = ui.Canvas(recorder);
     expect(SkylineSvgRenderer.paintDataUri(canvas, const ui.Rect.fromLTWH(0, 0, 48, 48), svg), isTrue);
     recorder.endRecording().dispose();
+  });
+
+  test('SkylineSvgRenderer applies SVG rotate/translate transforms for WeChat 12-spoke button loading spinner', () {
+    const spinnerSvg =
+        "data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E"
+        "%3Crect x='46.5' y='40' width='7' height='20' rx='3.5' ry='3.5' fill='%23ffffff' opacity='0.95' transform='rotate(0 50 50) translate(0 -30)'/%3E"
+        "%3Crect x='46.5' y='40' width='7' height='20' rx='3.5' ry='3.5' fill='%23ffffff' opacity='0.71' transform='rotate(90 50 50) translate(0 -30)'/%3E"
+        "%3Crect x='46.5' y='40' width='7' height='20' rx='3.5' ry='3.5' fill='%23ffffff' opacity='0.47' transform='rotate(180 50 50) translate(0 -30)'/%3E"
+        "%3Crect x='46.5' y='40' width='7' height='20' rx='3.5' ry='3.5' fill='%23ffffff' opacity='0.23' transform='rotate(270 50 50) translate(0 -30)'/%3E"
+        "%3C/svg%3E";
+    final parsed = SkylineSvgRenderer.parseDataUri(spinnerSvg);
+    expect(parsed, isNotNull);
+    expect(parsed!.elements.length, 4);
+
+    // Spoke 0 is at 12 o'clock (top, y ~ 10..30), Spoke 1 at 3 o'clock (right, x ~ 70..90),
+    // Spoke 2 at 6 o'clock (bottom, y ~ 70..90), Spoke 3 at 9 o'clock (left, x ~ 10..30).
+    final b0 = parsed.elements[0].path.getBounds();
+    final b1 = parsed.elements[1].path.getBounds();
+    final b2 = parsed.elements[2].path.getBounds();
+    final b3 = parsed.elements[3].path.getBounds();
+    expect(b0.center.dy, closeTo(20.0, 1.0));
+    expect(b1.center.dx, closeTo(80.0, 1.0));
+    expect(b2.center.dy, closeTo(80.0, 1.0));
+    expect(b3.center.dx, closeTo(20.0, 1.0));
+
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    expect(SkylineSvgRenderer.paintDataUri(canvas, const ui.Rect.fromLTWH(0, 0, 18, 18), spinnerSvg), isTrue);
+    recorder.endRecording().dispose();
+  });
+
+  test('SkylineParagraphHolder uses CSS even half-leading for tall button line-height', () {
+    final holder = SkylineParagraphHolder();
+    holder.setPlain(
+      const SetTextContentOp(
+        nodeId: 1,
+        text: 'Button Label',
+        fontSize: 16.0,
+        lineHeight: 46.0,
+        fontWeight: 400,
+        fontStyle: TextFontStyle.normal,
+        textAlign: TextAlignKind.center,
+        ellipsis: false,
+        nowrap: false,
+        maxLines: 0,
+        color: RgbaColor(255, 255, 255, 255),
+        fontFamily: '',
+      ),
+    );
+    final metrics = holder.measure(300.0);
+    expect(metrics.height, closeTo(46.0, 1.0));
+    // With CSS even half-leading on 16px text in a 46px line box (~15px top + ~15px bottom),
+    // alphabeticBaseline sits around ~27-29px (60% of 46px), NOT ~36-38px (80%+ with proportional)!
+    expect(metrics.baseline, lessThan(31.5), reason: 'baseline must be vertically centered via even leading');
+    expect(metrics.baseline, greaterThan(23.0));
+    holder.dispose();
   });
 
   testWidgets('Pull-to-refresh triggers refresher event and nested scroll hands off delta to outer scroll-view', (

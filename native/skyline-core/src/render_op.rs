@@ -308,6 +308,33 @@ impl GridLayoutKind {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum RefresherDefaultStyle {
+    None = 0,
+    Black = 1,
+    White = 2,
+}
+
+impl RefresherDefaultStyle {
+    pub fn from_u8(v: u8) -> Option<Self> {
+        match v {
+            0 => Some(Self::None),
+            1 => Some(Self::Black),
+            2 => Some(Self::White),
+            _ => None,
+        }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "none" | "" => Self::None,
+            "white" => Self::White,
+            _ => Self::Black,
+        }
+    }
+}
+
 /// Wire opcodes frozen by ADR-0036.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -522,6 +549,11 @@ pub enum RenderOp {
         max_length: i32,
         font_size: f32,
         color: [u8; 4],
+        placeholder_color: [u8; 4],
+        padding_left: f32,
+        padding_top: f32,
+        padding_right: f32,
+        padding_bottom: f32,
     },
     SetScrollProps {
         node_id: NodeId,
@@ -530,9 +562,20 @@ pub enum RenderOp {
         bounces: bool,
         show_scrollbar: bool,
         refresher_enabled: bool,
+        refresher_triggered: bool,
+        scroll_enabled: bool,
+        paging_enabled: bool,
+        fast_deceleration: bool,
+        scroll_with_animation: bool,
+        refresher_default_style: RefresherDefaultStyle,
+        refresher_background: [u8; 4],
+        refresher_threshold: f32,
         scroll_left: f32,
         scroll_top: f32,
         cache_extent: f32,
+        programmatic_scroll_seq: u32,
+        refresher_triggered_seq: u32,
+        refresher_slot_node_id: NodeId,
     },
     SetListBuilderProps {
         node_id: NodeId,
@@ -874,6 +917,11 @@ impl RenderOpEncoder {
                 max_length,
                 font_size,
                 color,
+                placeholder_color,
+                padding_left,
+                padding_top,
+                padding_right,
+                padding_bottom,
             } => {
                 self.u8(RenderOpCode::SetInputProps as u8);
                 self.u32(*node_id);
@@ -887,6 +935,11 @@ impl RenderOpEncoder {
                 self.i32(*max_length);
                 self.f32(*font_size);
                 self.rgba(*color);
+                self.rgba(*placeholder_color);
+                self.f32(*padding_left);
+                self.f32(*padding_top);
+                self.f32(*padding_right);
+                self.f32(*padding_bottom);
             }
             RenderOp::SetScrollProps {
                 node_id,
@@ -895,21 +948,43 @@ impl RenderOpEncoder {
                 bounces,
                 show_scrollbar,
                 refresher_enabled,
+                refresher_triggered,
+                scroll_enabled,
+                paging_enabled,
+                fast_deceleration,
+                scroll_with_animation,
+                refresher_default_style,
+                refresher_background,
+                refresher_threshold,
                 scroll_left,
                 scroll_top,
                 cache_extent,
+                programmatic_scroll_seq,
+                refresher_triggered_seq,
+                refresher_slot_node_id,
             } => {
                 self.u8(RenderOpCode::SetScrollProps as u8);
                 self.u32(*node_id);
-                let flags = (u8::from(*scroll_x))
-                    | (u8::from(*scroll_y) << 1)
-                    | (u8::from(*bounces) << 2)
-                    | (u8::from(*show_scrollbar) << 3)
-                    | (u8::from(*refresher_enabled) << 4);
-                self.u8(flags);
+                let flags: u16 = (u16::from(*scroll_x))
+                    | (u16::from(*scroll_y) << 1)
+                    | (u16::from(*bounces) << 2)
+                    | (u16::from(*show_scrollbar) << 3)
+                    | (u16::from(*refresher_enabled) << 4)
+                    | (u16::from(*refresher_triggered) << 5)
+                    | (u16::from(*scroll_enabled) << 6)
+                    | (u16::from(*paging_enabled) << 7)
+                    | (u16::from(*fast_deceleration) << 8)
+                    | (u16::from(*scroll_with_animation) << 9);
+                self.u16(flags);
+                self.u8(*refresher_default_style as u8);
+                self.rgba(*refresher_background);
+                self.f32(*refresher_threshold);
                 self.f32(*scroll_left);
                 self.f32(*scroll_top);
                 self.f32(*cache_extent);
+                self.u32(*programmatic_scroll_seq);
+                self.u32(*refresher_triggered_seq);
+                self.u32(*refresher_slot_node_id);
             }
             RenderOp::SetListBuilderProps {
                 node_id,
@@ -1397,6 +1472,11 @@ impl<'a> RenderOpDecoder<'a> {
                 let max_length = self.i32()?;
                 let font_size = self.f32()?;
                 let color = self.rgba()?;
+                let placeholder_color = self.rgba()?;
+                let padding_left = self.f32()?;
+                let padding_top = self.f32()?;
+                let padding_right = self.f32()?;
+                let padding_bottom = self.f32()?;
                 RenderOp::SetInputProps {
                     node_id,
                     value,
@@ -1408,14 +1488,31 @@ impl<'a> RenderOpDecoder<'a> {
                     max_length,
                     font_size,
                     color,
+                    placeholder_color,
+                    padding_left,
+                    padding_top,
+                    padding_right,
+                    padding_bottom,
                 }
             }
             RenderOpCode::SetScrollProps => {
                 let node_id = self.u32()?;
-                let flags = self.u8()?;
+                let flags = self.u16()?;
+                let raw_style = self.u8()?;
+                let refresher_default_style = RefresherDefaultStyle::from_u8(raw_style).ok_or(
+                    RenderOpDecodeError::InvalidEnumValue {
+                        field: "refresher_default_style",
+                        value: raw_style,
+                    },
+                )?;
+                let refresher_background = self.rgba()?;
+                let refresher_threshold = self.f32()?;
                 let scroll_left = self.f32()?;
                 let scroll_top = self.f32()?;
                 let cache_extent = self.f32()?;
+                let programmatic_scroll_seq = self.u32()?;
+                let refresher_triggered_seq = self.u32()?;
+                let refresher_slot_node_id = self.u32()?;
                 RenderOp::SetScrollProps {
                     node_id,
                     scroll_x: (flags & 1) != 0,
@@ -1423,9 +1520,20 @@ impl<'a> RenderOpDecoder<'a> {
                     bounces: (flags & 4) != 0,
                     show_scrollbar: (flags & 8) != 0,
                     refresher_enabled: (flags & 16) != 0,
+                    refresher_triggered: (flags & 32) != 0,
+                    scroll_enabled: (flags & 64) != 0,
+                    paging_enabled: (flags & 128) != 0,
+                    fast_deceleration: (flags & 256) != 0,
+                    scroll_with_animation: (flags & 512) != 0,
+                    refresher_default_style,
+                    refresher_background,
+                    refresher_threshold,
                     scroll_left,
                     scroll_top,
                     cache_extent,
+                    programmatic_scroll_seq,
+                    refresher_triggered_seq,
+                    refresher_slot_node_id,
                 }
             }
             RenderOpCode::SetListBuilderProps => RenderOp::SetListBuilderProps {
@@ -1770,6 +1878,11 @@ mod tests {
                 max_length: 140,
                 font_size: 15.0,
                 color: [17, 17, 17, 255],
+                placeholder_color: [250, 81, 81, 255],
+                padding_left: 12.0,
+                padding_top: 4.0,
+                padding_right: 12.0,
+                padding_bottom: 4.0,
             },
             RenderOp::SetScrollProps {
                 node_id: 6,
@@ -1778,9 +1891,20 @@ mod tests {
                 bounces: true,
                 show_scrollbar: false,
                 refresher_enabled: true,
+                refresher_triggered: false,
+                scroll_enabled: true,
+                paging_enabled: false,
+                fast_deceleration: false,
+                scroll_with_animation: true,
+                refresher_default_style: RefresherDefaultStyle::White,
+                refresher_background: [144, 238, 144, 255],
+                refresher_threshold: 80.0,
                 scroll_left: 0.0,
                 scroll_top: 120.5,
                 cache_extent: 250.0,
+                programmatic_scroll_seq: 1,
+                refresher_triggered_seq: 2,
+                refresher_slot_node_id: 99,
             },
             RenderOp::SetListBuilderProps {
                 node_id: 7,

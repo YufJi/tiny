@@ -4,8 +4,8 @@ import {
   type DesktopSkylineFrameNotice,
   type DesktopSkylinePointerPayload,
   type TinyDesktopBridge,
-} from '../shared/protocol'
-import { DesktopImeController } from '../shared/ime-bridge'
+} from '../shared/protocol.js'
+import { DesktopImeController } from '../shared/ime-bridge.js'
 
 const VERTEX_SHADER = `
 attribute vec2 a_position;
@@ -160,6 +160,7 @@ export class SkylineWebGLSurface {
     }
     if (this.gl && this.texture) {
       const gl = this.gl
+      const frameBytes = res.pixels ?? this.stagingBuffer.subarray(0, res.width * res.height * 4)
       gl.viewport(0, 0, res.width, res.height)
       gl.bindTexture(gl.TEXTURE_2D, this.texture)
       gl.texImage2D(
@@ -171,7 +172,7 @@ export class SkylineWebGLSurface {
         0,
         gl.RGBA,
         gl.UNSIGNED_BYTE,
-        this.stagingBuffer.subarray(0, res.width * res.height * 4),
+        frameBytes.subarray(0, res.width * res.height * 4),
       )
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
     }

@@ -21,6 +21,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "electron": "^45.8.2",
     "typescript": "^6.0.3",
     "vitest": "^1.6.1"
   }

@@ -37,6 +37,14 @@ extern "C" {
 #define TINY_SKYLINE_EVT_SHEET_SIZE_CHANGE 17u
 #define TINY_SKYLINE_EVT_REFRESHER_REFRESH 18u
 #define TINY_SKYLINE_EVT_SNAPSHOT_READY 19u
+#define TINY_SKYLINE_EVT_REFRESHER_PULLING 20u
+#define TINY_SKYLINE_EVT_REFRESHER_RESTORE 21u
+#define TINY_SKYLINE_EVT_REFRESHER_ABORT 22u
+#define TINY_SKYLINE_EVT_SCROLL_START 23u
+#define TINY_SKYLINE_EVT_SCROLL_END 24u
+#define TINY_SKYLINE_EVT_DRAG_START 25u
+#define TINY_SKYLINE_EVT_DRAGGING 26u
+#define TINY_SKYLINE_EVT_DRAG_END 27u
 
 typedef struct SkylineDartFfiTable {
   uint32_t abi_version;
@@ -152,6 +160,14 @@ int32_t tiny_skyline_page_apply_ops_json(uint32_t window_id,
                                          uint32_t page_id,
                                          const uint8_t* ops_ptr,
                                          size_t ops_len);
+int32_t tiny_skyline_page_play_animation_json(uint32_t window_id,
+                                              uint32_t page_id,
+                                              const uint8_t* json_ptr,
+                                              size_t json_len);
+int32_t tiny_skyline_page_clear_animation_json(uint32_t window_id,
+                                               uint32_t page_id,
+                                               const uint8_t* json_ptr,
+                                               size_t json_len);
 int32_t tiny_skyline_page_enqueue_render_ops(uint32_t window_id,
                                              uint32_t page_id,
                                              const uint8_t* ops_ptr,
@@ -195,6 +211,11 @@ int32_t tiny_skyline_page_set_input_value(uint32_t window_id,
                                           uint32_t node_id,
                                           const uint8_t* val_ptr,
                                           size_t val_len);
+int32_t tiny_skyline_page_set_texture_id(uint32_t window_id,
+                                         uint32_t page_id,
+                                         const uint8_t* id_ptr,
+                                         size_t id_len,
+                                         int64_t texture_id);
 
 uint32_t tiny_skyline_page_root_node_id(uint32_t window_id, uint32_t page_id);
 int32_t tiny_skyline_page_node_string_id(uint32_t window_id,
@@ -303,6 +324,29 @@ uint32_t tiny_skyline_worklet_register_mapper(uint32_t window_id,
                                               const uint8_t* closure_json_ptr,
                                               size_t closure_json_len);
 int32_t tiny_skyline_worklet_unregister_mapper(uint32_t window_id, uint32_t mapper_id);
+int32_t tiny_skyline_worklet_register_event_binding(uint32_t window_id,
+                                                    uint32_t page_id,
+                                                    const uint8_t* node_str_id_ptr,
+                                                    size_t node_str_id_len,
+                                                    const uint8_t* event_name_ptr,
+                                                    size_t event_name_len,
+                                                    uint64_t worklet_hash,
+                                                    const uint8_t* as_string_ptr,
+                                                    size_t as_string_len,
+                                                    const uint8_t* closure_json_ptr,
+                                                    size_t closure_json_len);
+int32_t tiny_skyline_worklet_unregister_event_binding(uint32_t window_id,
+                                                      uint32_t page_id,
+                                                      const uint8_t* node_str_id_ptr,
+                                                      size_t node_str_id_len,
+                                                      const uint8_t* event_name_ptr,
+                                                      size_t event_name_len);
+int32_t tiny_skyline_window_drain_events_json(uint32_t window_id,
+                                              uint8_t** out_ptr,
+                                              size_t* out_len);
+int32_t tiny_skyline_window_drain_sliver_requests_json(uint32_t window_id,
+                                                       uint8_t** out_ptr,
+                                                       size_t* out_len);
 
 #ifdef __cplusplus
 }

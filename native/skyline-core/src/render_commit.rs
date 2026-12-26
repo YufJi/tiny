@@ -4,8 +4,8 @@ use std::collections::{HashMap, HashSet};
 
 use crate::render_op::{
     BorderEdgeOp, BoxShadowOp, GradientStopOp, GridLayoutKind, ImageResizeMode, NodeId,
-    PointerEventsMode, RenderNodeKind, RenderOp, RenderOpEncoder, RichTextRunOp, TextAlignKind,
-    TextFontStyle, INVALID_NODE_ID,
+    PointerEventsMode, RefresherDefaultStyle, RenderNodeKind, RenderOp, RenderOpEncoder,
+    RichTextRunOp, TextAlignKind, TextFontStyle, INVALID_NODE_ID,
 };
 
 /// Materialized render-side properties for one node at commit time.
@@ -39,6 +39,7 @@ pub struct MaterializedNode {
     pub swiper_props: Option<MaterializedSwiper>,
     pub sheet_props: Option<MaterializedDraggableSheet>,
     pub hero_tag: Option<String>,
+    pub texture_id: Option<i64>,
     pub layout_signature: u64,
 }
 
@@ -78,6 +79,11 @@ pub struct MaterializedInput {
     pub max_length: i32,
     pub font_size: f32,
     pub color: [u8; 4],
+    pub placeholder_color: [u8; 4],
+    pub padding_left: f32,
+    pub padding_top: f32,
+    pub padding_right: f32,
+    pub padding_bottom: f32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -87,9 +93,20 @@ pub struct MaterializedScroll {
     pub bounces: bool,
     pub show_scrollbar: bool,
     pub refresher_enabled: bool,
+    pub refresher_triggered: bool,
+    pub scroll_enabled: bool,
+    pub paging_enabled: bool,
+    pub fast_deceleration: bool,
+    pub scroll_with_animation: bool,
+    pub refresher_default_style: RefresherDefaultStyle,
+    pub refresher_background: [u8; 4],
+    pub refresher_threshold: f32,
     pub scroll_left: f32,
     pub scroll_top: f32,
     pub cache_extent: f32,
+    pub programmatic_scroll_seq: u32,
+    pub refresher_triggered_seq: u32,
+    pub refresher_slot_node_id: NodeId,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -327,7 +344,7 @@ fn emit_all_props(enc: &mut RenderOpEncoder, n: &MaterializedNode) {
             color: n.background_color,
         });
     }
-    if n.border_radius.iter().any(|&r| r > 0.0) {
+    if n.border_radius.iter().any(|&r| r != 0.0) {
         enc.push(&RenderOp::SetBorderRadius {
             node_id: n.node_id,
             radii: n.border_radius,
@@ -430,6 +447,11 @@ fn emit_content_props(enc: &mut RenderOpEncoder, n: &MaterializedNode) {
             max_length: inp.max_length,
             font_size: inp.font_size,
             color: inp.color,
+            placeholder_color: inp.placeholder_color,
+            padding_left: inp.padding_left,
+            padding_top: inp.padding_top,
+            padding_right: inp.padding_right,
+            padding_bottom: inp.padding_bottom,
         });
     }
     if let Some(sc) = &n.scroll_props {
@@ -440,9 +462,20 @@ fn emit_content_props(enc: &mut RenderOpEncoder, n: &MaterializedNode) {
             bounces: sc.bounces,
             show_scrollbar: sc.show_scrollbar,
             refresher_enabled: sc.refresher_enabled,
+            refresher_triggered: sc.refresher_triggered,
+            scroll_enabled: sc.scroll_enabled,
+            paging_enabled: sc.paging_enabled,
+            fast_deceleration: sc.fast_deceleration,
+            scroll_with_animation: sc.scroll_with_animation,
+            refresher_default_style: sc.refresher_default_style,
+            refresher_background: sc.refresher_background,
+            refresher_threshold: sc.refresher_threshold,
             scroll_left: sc.scroll_left,
             scroll_top: sc.scroll_top,
             cache_extent: sc.cache_extent,
+            programmatic_scroll_seq: sc.programmatic_scroll_seq,
+            refresher_triggered_seq: sc.refresher_triggered_seq,
+            refresher_slot_node_id: sc.refresher_slot_node_id,
         });
     }
     if let Some((child_count, default_item_extent)) = n.list_builder_props {
@@ -492,6 +525,12 @@ fn emit_content_props(enc: &mut RenderOpEncoder, n: &MaterializedNode) {
         enc.push(&RenderOp::SetHeroProps {
             node_id: n.node_id,
             tag: tag.clone(),
+        });
+    }
+    if let Some(tex_id) = n.texture_id {
+        enc.push(&RenderOp::SetTextureId {
+            node_id: n.node_id,
+            texture_id: tex_id,
         });
     }
 }
@@ -643,6 +682,11 @@ fn emit_changed_props(
                 max_length: inp.max_length,
                 font_size: inp.font_size,
                 color: inp.color,
+                placeholder_color: inp.placeholder_color,
+                padding_left: inp.padding_left,
+                padding_top: inp.padding_top,
+                padding_right: inp.padding_right,
+                padding_bottom: inp.padding_bottom,
             });
         }
     }
@@ -655,9 +699,20 @@ fn emit_changed_props(
                 bounces: sc.bounces,
                 show_scrollbar: sc.show_scrollbar,
                 refresher_enabled: sc.refresher_enabled,
+                refresher_triggered: sc.refresher_triggered,
+                scroll_enabled: sc.scroll_enabled,
+                paging_enabled: sc.paging_enabled,
+                fast_deceleration: sc.fast_deceleration,
+                scroll_with_animation: sc.scroll_with_animation,
+                refresher_default_style: sc.refresher_default_style,
+                refresher_background: sc.refresher_background,
+                refresher_threshold: sc.refresher_threshold,
                 scroll_left: sc.scroll_left,
                 scroll_top: sc.scroll_top,
                 cache_extent: sc.cache_extent,
+                programmatic_scroll_seq: sc.programmatic_scroll_seq,
+                refresher_triggered_seq: sc.refresher_triggered_seq,
+                refresher_slot_node_id: sc.refresher_slot_node_id,
             });
         }
     }
@@ -723,6 +778,12 @@ fn emit_changed_props(
                 tag: tag.clone(),
             });
         }
+    }
+    if prev.texture_id != next.texture_id {
+        enc.push(&RenderOp::SetTextureId {
+            node_id: next.node_id,
+            texture_id: next.texture_id.unwrap_or(-1),
+        });
     }
 
     layout_dirty

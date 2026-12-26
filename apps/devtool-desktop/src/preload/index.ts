@@ -7,7 +7,7 @@ import {
   type DesktopSkylineFrameNotice,
   type DesktopSkylinePointerPayload,
   type TinyDesktopBridge,
-} from '../shared/protocol'
+} from '../shared/protocol.js'
 import type { SimulatorSurfaceLayout } from '@tiny/devtool-simulator'
 
 /**
@@ -43,15 +43,20 @@ export function copyLatestFrameFromShmFile(
       }
     }
     const needed = header.width * header.height * 4
-    const toRead = Math.min(needed, target.byteLength)
+    const toRead = target.byteLength > 0 ? Math.min(needed, target.byteLength) : needed
     const pixelOffset = SHARED_FRAME_HEADER_BYTES + header.activeSlot * slotCapacityBytes
-    const bytesWritten = toRead > 0 ? fs.readSync(fd, target, 0, toRead, pixelOffset) : 0
+    const pixels = new Uint8Array(toRead)
+    const bytesWritten = toRead > 0 ? fs.readSync(fd, pixels, 0, toRead, pixelOffset) : 0
+    if (target.byteLength >= bytesWritten && bytesWritten > 0) {
+      target.set(pixels.subarray(0, bytesWritten), 0)
+    }
     return {
       updated: true,
       frameId: header.frameId,
       width: header.width,
       height: header.height,
       bytesWritten,
+      pixels: pixels.subarray(0, bytesWritten),
     }
   } finally {
     fs.closeSync(fd)
@@ -106,6 +111,12 @@ export async function installDesktopPreloadBridge(): Promise<void> {
         } | null>,
       setHighlight: (pageId, nodeId, visible) =>
         electron.ipcRenderer.send(DESKTOP_IPC.skylineHighlight, { pageId, nodeId, visible }),
+      applyScene: (pageId, styles, opsJson) =>
+        electron.ipcRenderer.invoke(DESKTOP_IPC.skylineApplyScene, { pageId, styles, opsJson }) as Promise<{ ok: boolean }>,
+      drainEvents: () =>
+        electron.ipcRenderer.invoke(DESKTOP_IPC.skylineDrainEvents) as Promise<unknown[]>,
+      drainSliverRequests: () =>
+        electron.ipcRenderer.invoke(DESKTOP_IPC.skylineDrainSlivers) as Promise<unknown[]>,
       copyLatestFrame: copyLatestFrameFromShmFile,
       onFrameReady(listener: (notice: DesktopSkylineFrameNotice) => void): () => void {
         const handler = (_e: unknown, payload: unknown): void => {

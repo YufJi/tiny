@@ -210,6 +210,49 @@ final class ServiceEngine {
       guard winId != 0 else { return }
       _ = tiny_skyline_worklet_unregister_mapper(winId, mapperId)
     }
+    let registerEventBinding: @convention(block) (UInt32, String, String, NSNumber, String, String) -> Void = {
+      numericPageId, nodeStrId, eventName, hashNum, asString, closureJson in
+      let winId = tiny_skyline_latest_window_id()
+      guard winId != 0 else { return }
+      let nodeBytes = Array(nodeStrId.utf8)
+      let eventBytes = Array(eventName.utf8)
+      let codeBytes = Array(asString.utf8)
+      let closureBytes = Array(closureJson.utf8)
+      nodeBytes.withUnsafeBufferPointer { nBuf in
+        eventBytes.withUnsafeBufferPointer { eBuf in
+          codeBytes.withUnsafeBufferPointer { cBuf in
+            closureBytes.withUnsafeBufferPointer { clBuf in
+              _ = tiny_skyline_worklet_register_event_binding(
+                winId,
+                max(1, numericPageId),
+                nBuf.baseAddress, nBuf.count,
+                eBuf.baseAddress, eBuf.count,
+                hashNum.uint64Value,
+                cBuf.baseAddress, cBuf.count,
+                clBuf.baseAddress, clBuf.count
+              )
+            }
+          }
+        }
+      }
+    }
+    let unregisterEventBinding: @convention(block) (UInt32, String, String) -> Void = {
+      numericPageId, nodeStrId, eventName in
+      let winId = tiny_skyline_latest_window_id()
+      guard winId != 0 else { return }
+      let nodeBytes = Array(nodeStrId.utf8)
+      let eventBytes = Array(eventName.utf8)
+      nodeBytes.withUnsafeBufferPointer { nBuf in
+        eventBytes.withUnsafeBufferPointer { eBuf in
+          _ = tiny_skyline_worklet_unregister_event_binding(
+            winId,
+            max(1, numericPageId),
+            nBuf.baseAddress, nBuf.count,
+            eBuf.baseAddress, eBuf.count
+          )
+        }
+      }
+    }
 
     context.setObject(createShared, forKeyedSubscript: "__tinyWorkletCreateShared" as NSString)
     context.setObject(getShared, forKeyedSubscript: "__tinyWorkletGetShared" as NSString)
@@ -218,6 +261,8 @@ final class ServiceEngine {
     context.setObject(cancelAnim, forKeyedSubscript: "__tinyWorkletCancelAnim" as NSString)
     context.setObject(registerMapper, forKeyedSubscript: "__tinyWorkletRegisterMapper" as NSString)
     context.setObject(unregisterMapper, forKeyedSubscript: "__tinyWorkletUnregisterMapper" as NSString)
+    context.setObject(registerEventBinding, forKeyedSubscript: "__tinyWorkletRegisterEventBinding" as NSString)
+    context.setObject(unregisterEventBinding, forKeyedSubscript: "__tinyWorkletUnregisterEventBinding" as NSString)
 
     installNativeSkylineBackendBridge(in: context)
   }

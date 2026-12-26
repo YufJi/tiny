@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 /// Lightweight, dependency-free SVG `data:image/svg+xml` parser & Canvas painter
@@ -97,7 +98,7 @@ class SkylineSvgRenderer {
     for (final m in tagPattern.allMatches(xml)) {
       final tag = (m.group(1) ?? '').toLowerCase();
       final attrs = _parseAttrs(m.group(2) ?? '');
-      final ui.Path? p = switch (tag) {
+      final ui.Path? rawPath = switch (tag) {
         'path' => _parsePathData(attrs['d'] ?? ''),
         'rect' => _buildRect(attrs),
         'circle' => _buildCircle(attrs),
@@ -107,7 +108,11 @@ class SkylineSvgRenderer {
         'polyline' => _buildPoly(attrs['points'] ?? '', close: false),
         _ => null,
       };
-      if (p == null) continue;
+      if (rawPath == null) continue;
+      final String? rawTransform = attrs['transform'];
+      final ui.Path p = (rawTransform != null && rawTransform.trim().isNotEmpty)
+          ? _applyTransformAttr(rawPath, rawTransform)
+          : rawPath;
 
       final double opacity = _num(attrs['opacity'], 1.0).clamp(0.0, 1.0);
       final double fillOp = (_num(attrs['fill-opacity'], 1.0) * opacity).clamp(0.0, 1.0);
@@ -315,6 +320,87 @@ class SkylineSvgRenderer {
       }
     }
     return path;
+  }
+
+  static ui.Path _applyTransformAttr(ui.Path path, String raw) {
+    // Column-major 4x4 affine matrix, accumulated left-to-right per SVG spec:
+    // M = M * T_i.
+    var m = <double>[
+      1, 0, 0, 0,
+      0, 1, 0, 0,
+      0, 0, 1, 0,
+      0, 0, 0, 1,
+    ];
+    List<double> mul(List<double> a, List<double> b) {
+      final out = List<double>.filled(16, 0.0);
+      for (var col = 0; col < 4; col++) {
+        for (var row = 0; row < 4; row++) {
+          double sum = 0.0;
+          for (var k = 0; k < 4; k++) {
+            sum += a[k * 4 + row] * b[col * 4 + k];
+          }
+          out[col * 4 + row] = sum;
+        }
+      }
+      return out;
+    }
+
+    List<double> translateMat(double tx, double ty) => <double>[
+          1, 0, 0, 0,
+          0, 1, 0, 0,
+          0, 0, 1, 0,
+          tx, ty, 0, 1,
+        ];
+
+    List<double> scaleMat(double sx, double sy) => <double>[
+          sx, 0, 0, 0,
+          0, sy, 0, 0,
+          0, 0, 1, 0,
+          0, 0, 0, 1,
+        ];
+
+    List<double> rotateMat(double deg, double cx, double cy) {
+      final rad = deg * math.pi / 180.0;
+      final c = math.cos(rad);
+      final s = math.sin(rad);
+      final rot = <double>[
+        c, s, 0, 0,
+        -s, c, 0, 0,
+        0, 0, 1, 0,
+        0, 0, 0, 1,
+      ];
+      if (cx == 0.0 && cy == 0.0) return rot;
+      return mul(mul(translateMat(cx, cy), rot), translateMat(-cx, -cy));
+    }
+
+    final fnRe = RegExp(r'([a-zA-Z]+)\s*\(([^)]*)\)');
+    bool applied = false;
+    for (final match in fnRe.allMatches(raw)) {
+      final name = (match.group(1) ?? '').toLowerCase();
+      final nums = _parseNumberList(match.group(2) ?? '');
+      if (name == 'translate' && nums.isNotEmpty) {
+        m = mul(m, translateMat(nums[0], nums.length > 1 ? nums[1] : 0.0));
+        applied = true;
+      } else if (name == 'scale' && nums.isNotEmpty) {
+        m = mul(m, scaleMat(nums[0], nums.length > 1 ? nums[1] : nums[0]));
+        applied = true;
+      } else if (name == 'rotate' && nums.isNotEmpty) {
+        final cx = nums.length >= 3 ? nums[1] : 0.0;
+        final cy = nums.length >= 3 ? nums[2] : 0.0;
+        m = mul(m, rotateMat(nums[0], cx, cy));
+        applied = true;
+      } else if (name == 'matrix' && nums.length >= 6) {
+        m = mul(m, <double>[
+          nums[0], nums[1], 0, 0,
+          nums[2], nums[3], 0, 0,
+          0, 0, 1, 0,
+          nums[4], nums[5], 0, 1,
+        ]);
+        applied = true;
+      }
+    }
+    if (!applied) return path;
+    return path.transform(Float64List.fromList(m));
   }
 
   static List<double> _parseNumberList(String raw) {

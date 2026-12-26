@@ -163,6 +163,8 @@ async function main() {
       await sleep(400)
     }
 
+    // Allow any 300ms Skyline Cupertino route slide-in transition to settle before capturing.
+    await sleep(450)
     const screenshot = path.join(artifactDir, `ios-${appId}.png`)
     run('xcrun', ['simctl', 'io', device.udid, 'screenshot', screenshot])
 

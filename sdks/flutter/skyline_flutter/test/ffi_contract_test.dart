@@ -221,6 +221,9 @@ void main() {
       ]);
 
       expect(ffiHost.applyOpsJson(windowId, 1, opsJson), tinySkylineOk);
+      // `schedule_frame` is registered via `NativeCallable.listener` (real Dart port),
+      // so drain the real event loop outside FakeAsync.
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       expect(scheduleCount, greaterThan(0));
       expect(ffiHost.beginFrame(windowId, 16666), tinySkylineOk);
 

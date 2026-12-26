@@ -17,8 +17,10 @@ pub mod tree;
 pub mod worklet;
 
 pub use animation::{
-    apply_matrix, compute_element_transform_matrix, invert_matrix, mul_matrix, resolve_radii,
-    sample_keyframe_animation, AnimatedFrameSample, ResolvedAnimationSpec, TimingCurve,
+    apply_matrix, compute_element_transform_matrix, invert_matrix, mul_matrix,
+    parse_view_keyframes, resolve_radii, sample_keyframe_animation, sample_view_animation_css,
+    AnimatedFrameSample, ClearViewAnimationRequest, NormalizedViewKeyframe,
+    ResolvedAnimationSpec, TimingCurve, ViewAnimationRequest, ViewAnimationScrollSpec,
 };
 pub use bincode_css::{
     compile_stylesheet_bincode, validate_stylesheet_bincode, BincodeStyleSheetInput,
@@ -27,9 +29,9 @@ pub use bincode_css::{
 pub use layout::{compute_image_rects, ComputedLayoutRect};
 pub use render_op::{
     BorderEdgeOp, BorderLineStyle, BoxShadowOp, GradientStopOp, GridLayoutKind, ImageResizeMode,
-    NodeId, PointerEventsMode, RenderNodeKind, RenderOp, RenderOpCode, RenderOpDecodeError,
-    RenderOpDecoder, RenderOpEncoder, RichTextRunOp, TextAlignKind, TextFontStyle, INVALID_NODE_ID,
-    RENDER_OP_HEADER_BYTES, RENDER_OP_MAGIC, RENDER_OP_VERSION,
+    NodeId, PointerEventsMode, RefresherDefaultStyle, RenderNodeKind, RenderOp, RenderOpCode,
+    RenderOpDecodeError, RenderOpDecoder, RenderOpEncoder, RichTextRunOp, TextAlignKind,
+    TextFontStyle, INVALID_NODE_ID, RENDER_OP_HEADER_BYTES, RENDER_OP_MAGIC, RENDER_OP_VERSION,
 };
 pub use ops::{
     GestureTarget, HitTestResult, InspectSkylineNode, NodeRect, ScrollChangeEvent,
@@ -496,7 +498,7 @@ mod tests {
         assert!((r["k"].width - 28.0).abs() < 0.5, "knob width={}", r["k"].width);
     }
     #[test]
-    fn scroll_view_children_do_not_shrink_and_refresher_slot_is_hidden() {
+    fn scroll_view_children_do_not_shrink_and_refresher_slot_is_out_of_flow() {
         let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
         page.append_style_sheet(StyleSheetInput {
             path: "app.wxss".into(),
@@ -509,6 +511,10 @@ mod tests {
             SkylineOp::CreateElement { id: "sv".into(), tag: "scroll-view".into(), styling_name: Some("scroll-view".into()) },
             SkylineOp::AddClass { id: "sv".into(), value: "sv".into(), scope: None },
             SkylineOp::SetAttribute { id: "sv".into(), name: "scroll-y".into(), value: json!(true) },
+            SkylineOp::SetAttribute { id: "sv".into(), name: "refresher-enabled".into(), value: json!(true) },
+            SkylineOp::SetAttribute { id: "sv".into(), name: "refresher-threshold".into(), value: json!(80) },
+            SkylineOp::SetAttribute { id: "sv".into(), name: "refresher-default-style".into(), value: json!("none") },
+            SkylineOp::SetAttribute { id: "sv".into(), name: "refresher-background".into(), value: json!("lightgreen") },
             SkylineOp::CreateElement { id: "slot".into(), tag: "view".into(), styling_name: Some("view".into()) },
             SkylineOp::SetAttribute { id: "slot".into(), name: "slot".into(), value: json!("refresher") },
             SkylineOp::SetStyle { id: "slot".into(), value: "width: 200px; height: 80px;".into() },
@@ -522,10 +528,31 @@ mod tests {
             SkylineOp::AppendChild { parent: "root".into(), child: "sv".into() },
         ]);
         page.ensure_layout();
-        let r = page.measure(&["a".into(), "b".into(), "slot".into()]);
+        let r = page.measure(&["sv".into(), "a".into(), "b".into(), "slot".into()]);
+        assert!((r["a"].top - 0.0).abs() < 0.5, "child a top={}", r["a"].top);
         assert!((r["a"].height - 80.0).abs() < 0.5, "child a height={}", r["a"].height);
+        assert!((r["b"].top - 80.0).abs() < 0.5, "child b top={}", r["b"].top);
         assert!((r["b"].height - 80.0).abs() < 0.5, "child b height={}", r["b"].height);
-        assert!(r["slot"].height < 0.5, "refresher slot height={}", r["slot"].height);
+        assert!((r["sv"].scroll_height - 160.0).abs() < 0.5, "scroll_height={}", r["sv"].scroll_height);
+        assert!((r["slot"].height - 80.0).abs() < 0.5, "refresher slot keeps real height={}", r["slot"].height);
+
+        let ops = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("decode ops");
+        let sv_id = page.numeric_id("sv").unwrap();
+        let slot_id = page.numeric_id("slot").unwrap();
+        assert!(ops.iter().any(|op| matches!(
+            op,
+            RenderOp::SetScrollProps {
+                node_id,
+                refresher_enabled: true,
+                refresher_default_style: RefresherDefaultStyle::None,
+                refresher_background: [144, 238, 144, 255],
+                refresher_threshold,
+                refresher_slot_node_id,
+                ..
+            } if *node_id == sv_id
+                && (*refresher_threshold - 80.0).abs() < 0.5
+                && *refresher_slot_node_id == slot_id
+        )));
     }
 
     #[test]
@@ -719,5 +746,497 @@ mod tests {
         let card_rect = rects.iter().find(|r| r.node_id == card_id).expect("card rect");
         // padding 10 top + 48 text + 10 bottom = 68px!
         assert!((card_rect.height - 68.0).abs() < 0.5, "card height={}", card_rect.height);
+    }
+
+    #[test]
+    fn ensure_layout_after_dart_layout_never_reinvokes_dart_measure_callback() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+        page.append_style_sheet(StyleSheetInput {
+            path: "page.wxss".into(),
+            content: ".btn { width: 120px; padding: 12px; background: #07c160; } .btn-hover { opacity: 0.7; }".into(),
+            scope_id: None,
+        });
+        page.apply_ops(&[
+            SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+            SkylineOp::SetRoot { id: "root".into() },
+            SkylineOp::CreateElement { id: "btn".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::AddClass { id: "btn".into(), value: "btn".into(), scope: None },
+            SkylineOp::SetAttribute { id: "btn".into(), name: "hover-class".into(), value: serde_json::json!("btn-hover") },
+            SkylineOp::CreateElement { id: "lbl".into(), tag: "text".into(), styling_name: Some("text".into()) },
+            SkylineOp::CreateText { id: "t".into(), text: "Tap +1".into() },
+            SkylineOp::AppendChild { parent: "lbl".into(), child: "t".into() },
+            SkylineOp::AppendChild { parent: "btn".into(), child: "lbl".into() },
+            SkylineOp::AppendChild { parent: "root".into(), child: "btn".into() },
+        ]);
+        let _ = page.commit_render_ops();
+
+        let in_dart_layout = Arc::new(AtomicBool::new(true));
+        let dart_measure_calls = Arc::new(AtomicUsize::new(0));
+        let guard = Arc::clone(&in_dart_layout);
+        let calls = Arc::clone(&dart_measure_calls);
+
+        let rects = page.calculate_layout_for_dart(375.0, 720.0, move |_nid, _max_w, _max_h| {
+            assert!(
+                guard.load(Ordering::SeqCst),
+                "stale Dart isolateLocal measure_text closure invoked outside calculate_layout_for_dart!"
+            );
+            calls.fetch_add(1, Ordering::SeqCst);
+            (64.0, 22.0)
+        });
+        assert!(!rects.is_empty());
+        assert!(dart_measure_calls.load(Ordering::SeqCst) > 0);
+
+        // Simulate returning from Flutter's UI-thread performLayout to the host main thread.
+        in_dart_layout.store(false, Ordering::SeqCst);
+        let calls_after_dart = dart_measure_calls.load(Ordering::SeqCst);
+
+        // Rapid-tap sequence: hover toggle -> hit_test (forces ensure_layout off-isolate),
+        // style mutation -> hit_test, text update (setData) -> hit_test.
+        assert!(page.set_hover_active("btn", true));
+        let hit1 = page.hit_test(30.0, 20.0);
+        assert!(hit1.is_some(), "hit_test after hover-on should succeed");
+
+        page.apply_ops(&[SkylineOp::SetStyle {
+            id: "btn".into(),
+            value: "width: 140px; padding: 12px;".into(),
+        }]);
+        let hit2 = page.hit_test(30.0, 20.0);
+        assert!(hit2.is_some(), "hit_test after style patch should succeed");
+
+        assert!(page.set_hover_active("btn", false));
+        page.apply_ops(&[SkylineOp::SetText {
+            id: "t".into(),
+            text: "Count: 2".into(),
+        }]);
+        let hit3 = page.hit_test(30.0, 20.0);
+        assert!(hit3.is_some(), "hit_test after text patch should succeed");
+
+        assert_eq!(
+            dart_measure_calls.load(Ordering::SeqCst),
+            calls_after_dart,
+            "Dart measure callback must never be invoked after calculate_layout_for_dart returns"
+        );
+    }
+
+    #[test]
+    fn scroll_view_horizontal_delta_sign_directions_into_view_and_refresher_seq() {
+        let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+        page.append_style_sheet(StyleSheetInput {
+            path: "sv.wxss".into(),
+            content: ".svh { width: 200px; height: 100px; } .item { width: 150px; height: 100px; }".into(),
+            scope_id: None,
+        });
+        page.apply_ops(&[
+            SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+            SkylineOp::SetRoot { id: "root".into() },
+            SkylineOp::CreateElement { id: "sv".into(), tag: "scroll-view".into(), styling_name: Some("scroll-view".into()) },
+            SkylineOp::AddClass { id: "sv".into(), value: "svh".into(), scope: None },
+            SkylineOp::SetAttribute { id: "sv".into(), name: "scroll-x".into(), value: json!(true) },
+            SkylineOp::SetAttribute { id: "sv".into(), name: "refresher-enabled".into(), value: json!(true) },
+            SkylineOp::SetAttribute { id: "sv".into(), name: "refresher-triggered".into(), value: json!(false) },
+            SkylineOp::CreateElement { id: "i1".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::AddClass { id: "i1".into(), value: "item".into(), scope: None },
+            SkylineOp::SetId { id: "i1".into(), value: "item1".into() },
+            SkylineOp::CreateElement { id: "i2".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::AddClass { id: "i2".into(), value: "item".into(), scope: None },
+            SkylineOp::SetId { id: "i2".into(), value: "item2".into() },
+            SkylineOp::CreateElement { id: "i3".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::AddClass { id: "i3".into(), value: "item".into(), scope: None },
+            SkylineOp::SetId { id: "i3".into(), value: "item3".into() },
+            SkylineOp::AppendChild { parent: "sv".into(), child: "i1".into() },
+            SkylineOp::AppendChild { parent: "sv".into(), child: "i2".into() },
+            SkylineOp::AppendChild { parent: "sv".into(), child: "i3".into() },
+            SkylineOp::AppendChild { parent: "root".into(), child: "sv".into() },
+        ]);
+        page.ensure_layout();
+        // `<scroll-view scroll-x>` lays out children horizontally even without explicit flex-direction: row!
+        let rects = page.measure(&["sv".into(), "i1".into(), "i2".into(), "i3".into()]);
+        assert!((rects["i2"].left - 150.0).abs() < 0.5, "i2.left={}", rects["i2"].left);
+        assert!((rects["i3"].left - 300.0).abs() < 0.5, "i3.left={}", rects["i3"].left);
+        assert!((rects["sv"].scroll_width - 450.0).abs() < 0.5, "scroll_width={}", rects["sv"].scroll_width);
+
+        // Scrolling right by 230px -> WeChat spec delta_x is negative (-230), hits lower with direction="right".
+        let ev1 = page.scroll_node_by("sv", 230.0, 0.0).expect("scroll right");
+        assert!((ev1.scroll_left - 230.0).abs() < 0.5);
+        assert!((ev1.delta_x - (-230.0)).abs() < 0.5, "delta_x={}", ev1.delta_x);
+        assert!(ev1.hit_lower);
+        assert_eq!(ev1.lower_direction, "right");
+
+        // Scrolling back left to 10px -> delta_x is positive (+220), hits upper with direction="left".
+        let ev2 = page.scroll_node_to("sv", Some(10.0), None).expect("scroll left");
+        assert!((ev2.delta_x - 220.0).abs() < 0.5, "delta_x={}", ev2.delta_x);
+        assert!(ev2.hit_upper);
+        assert_eq!(ev2.upper_direction, "left");
+
+        // `scroll-into-view` with center alignment centers i2 (150..300) inside 200px viewport -> 150 - (200-150)/2 = 125.
+        let _ = page.commit_render_ops();
+        page.apply_ops(&[
+            SkylineOp::SetAttribute { id: "sv".into(), name: "scroll-into-view-alignment".into(), value: json!("center") },
+            SkylineOp::SetAttribute { id: "sv".into(), name: "scroll-into-view".into(), value: json!("item2") },
+        ]);
+        let ops_after_into = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("ops");
+        let sv_id = page.numeric_id("sv").unwrap();
+        assert!(ops_after_into.iter().any(|op| matches!(
+            op,
+            RenderOp::SetScrollProps { node_id, scroll_left, programmatic_scroll_seq, .. }
+            if *node_id == sv_id && (*scroll_left - 125.0).abs() < 0.5 && *programmatic_scroll_seq >= 1
+        )));
+
+        // Re-setting `refresher-triggered: false` (even when already false) must still bump `refresher_triggered_seq`
+        // and emit SetScrollProps so Flutter closes a user-initiated refresh!
+        page.apply_ops(&[
+            SkylineOp::SetAttribute { id: "sv".into(), name: "refresher-triggered".into(), value: json!(false) },
+        ]);
+        let ops_after_ref = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("ops");
+        assert!(ops_after_ref.iter().any(|op| matches!(
+            op,
+            RenderOp::SetScrollProps { node_id, refresher_triggered: false, refresher_triggered_seq, .. }
+            if *node_id == sv_id && *refresher_triggered_seq >= 2
+        )));
+
+        // `scroll-enabled: false` disables user scrolling.
+        page.apply_ops(&[
+            SkylineOp::SetAttribute { id: "sv".into(), name: "scroll-enabled".into(), value: json!(false) },
+        ]);
+        assert!(page.scroll_node_by("sv", 50.0, 0.0).is_none());
+    }
+
+    #[test]
+    fn scroll_driven_view_animation_interpolates_radius_opacity_and_color_on_scroll() {
+        let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+        page.append_style_sheet(StyleSheetInput {
+            path: "sv.wxss".into(),
+            content: ".sv { width: 375px; height: 150px; } .item { width: 375px; height: 150px; background-color: #1aad19; }".into(),
+            scope_id: None,
+        });
+        // Register animation 1 BEFORE nodes exist to verify pending_view_animations flushes on apply_ops!
+        let req1: ViewAnimationRequest = serde_json::from_value(json!({
+            "viewIds": ["obj1"],
+            "selector": "#scroll-sample-object1",
+            "duration": 2000,
+            "keyframes": [
+                { "borderRadius": "0", "offset": 0 },
+                { "borderRadius": "25%", "offset": 0.5 },
+                { "borderRadius": "50%", "offset": 1 }
+            ],
+            "scroll": {
+                "sourceViewId": "svd",
+                "sourceSelector": "#scroll-view_D",
+                "startOffset": 0,
+                "endOffset": 150,
+                "timeRange": 2000
+            }
+        }))
+        .unwrap();
+        assert!(!page.play_view_animation(req1));
+
+        page.apply_ops(&[
+            SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+            SkylineOp::SetRoot { id: "root".into() },
+            SkylineOp::CreateElement { id: "svd".into(), tag: "scroll-view".into(), styling_name: Some("scroll-view".into()) },
+            SkylineOp::AddClass { id: "svd".into(), value: "sv".into(), scope: None },
+            SkylineOp::SetId { id: "svd".into(), value: "scroll-view_D".into() },
+            SkylineOp::SetAttribute { id: "svd".into(), name: "scroll-y".into(), value: json!(true) },
+            SkylineOp::CreateElement { id: "obj1".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::AddClass { id: "obj1".into(), value: "item".into(), scope: None },
+            SkylineOp::SetId { id: "obj1".into(), value: "scroll-sample-object1".into() },
+            SkylineOp::CreateElement { id: "obj2".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::AddClass { id: "obj2".into(), value: "item".into(), scope: None },
+            SkylineOp::SetId { id: "obj2".into(), value: "scroll-sample-object2".into() },
+            SkylineOp::CreateElement { id: "obj3".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::AddClass { id: "obj3".into(), value: "item".into(), scope: None },
+            SkylineOp::SetId { id: "obj3".into(), value: "scroll-sample-object3".into() },
+            SkylineOp::AppendChild { parent: "svd".into(), child: "obj1".into() },
+            SkylineOp::AppendChild { parent: "svd".into(), child: "obj2".into() },
+            SkylineOp::AppendChild { parent: "svd".into(), child: "obj3".into() },
+            SkylineOp::AppendChild { parent: "root".into(), child: "svd".into() },
+        ]);
+
+        // Register animations 2 & 3 by selector after tree attach.
+        let req2: ViewAnimationRequest = serde_json::from_value(json!({
+            "viewIds": [],
+            "selector": "#scroll-sample-object2",
+            "duration": 2000,
+            "keyframes": [
+                { "opacity": 1, "offset": 0 },
+                { "opacity": 0.5, "offset": 0.5 },
+                { "opacity": 0.3, "offset": 1 }
+            ],
+            "scroll": {
+                "sourceViewId": "",
+                "sourceSelector": "#scroll-view_D",
+                "startOffset": 150,
+                "endOffset": 300
+            }
+        }))
+        .unwrap();
+        let req3: ViewAnimationRequest = serde_json::from_value(json!({
+            "viewIds": ["obj3"],
+            "duration": 2000,
+            "keyframes": [
+                { "background": "white", "offset": 0 },
+                { "background": "yellow", "offset": 1 }
+            ],
+            "scroll": {
+                "sourceViewId": "svd",
+                "startOffset": 0,
+                "endOffset": 300
+            }
+        }))
+        .unwrap();
+        assert!(page.play_view_animation(req2));
+        assert!(page.play_view_animation(req3));
+        page.ensure_layout();
+        let _ = page.commit_render_ops();
+
+        let obj1_id = page.numeric_id("obj1").unwrap();
+        let obj2_id = page.numeric_id("obj2").unwrap();
+        let obj3_id = page.numeric_id("obj3").unwrap();
+
+        // Scroll to 75px -> obj1 at 50% progress -> border-radius: 25% of 150px = 37.5px!
+        assert!(page.scroll_node_to("svd", None, Some(75.0)).is_some());
+        let ops_75 = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("ops 75");
+        assert!(ops_75.iter().any(|op| matches!(
+            op,
+            RenderOp::SetBorderRadius { node_id, radii }
+            if *node_id == obj1_id && (radii[0] - 37.5).abs() < 1.0
+        )), "ops_75={ops_75:?}");
+
+        // Scroll to 150px -> obj1 at 100% progress -> border-radius: 50% of 150px = 75.0px!
+        assert!(page.scroll_node_to("svd", None, Some(150.0)).is_some());
+        let ops_150 = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("ops 150");
+        assert!(ops_150.iter().any(|op| matches!(
+            op,
+            RenderOp::SetBorderRadius { node_id, radii }
+            if *node_id == obj1_id && (radii[0] - 75.0).abs() < 1.0
+        )));
+
+        // Scroll to 225px -> obj2 at 50% progress -> opacity: 0.5!
+        assert!(page.scroll_node_to("svd", None, Some(225.0)).is_some());
+        let ops_225 = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("ops 225");
+        assert!(ops_225.iter().any(|op| matches!(
+            op,
+            RenderOp::SetOpacity { node_id, opacity }
+            if *node_id == obj2_id && (*opacity - 0.5).abs() < 0.05
+        )));
+
+        // Scroll to 300px -> obj2 opacity: 0.3, obj3 background: yellow [255, 255, 0, 255]!
+        assert!(page.scroll_node_to("svd", None, Some(300.0)).is_some());
+        let ops_300 = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("ops 300");
+        assert!(ops_300.iter().any(|op| matches!(
+            op,
+            RenderOp::SetOpacity { node_id, opacity }
+            if *node_id == obj2_id && (*opacity - 0.3).abs() < 0.05
+        )));
+        assert!(ops_300.iter().any(|op| matches!(
+            op,
+            RenderOp::SetBackgroundColor { node_id, color }
+            if *node_id == obj3_id && *color == [255, 255, 0, 255]
+        )));
+
+        // Clear animation restores base style cleanly.
+        let clr: ClearViewAnimationRequest = serde_json::from_value(json!({
+            "viewIds": ["obj2"]
+        }))
+        .unwrap();
+        assert!(page.clear_view_animation(clr));
+    }
+
+    #[test]
+    fn button_disabled_hit_test_and_plain_disabled_transparency_and_mini_row() {
+        let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+        page.append_style_sheet(StyleSheetInput {
+            path: "builtin.wxss".into(),
+            content: r#"
+                button { box-sizing: border-box; width: 100%; display: flex; flex-direction: row; align-items: center; justify-content: center; margin-left: auto; margin-right: auto; padding-left: 14px; padding-right: 14px; line-height: 2.55; font-size: 18px; }
+                button.wx-button-size-mini { width: auto; margin-left: 0; margin-right: 0; flex-shrink: 0; font-size: 13px; padding-left: 17.42px; padding-right: 17.42px; }
+                button.wx-button-type-primary { background-color: #1aad19; color: #ffffff; }
+                button.wx-button-disabled.wx-button-type-primary { background-color: #9ed99d; }
+                button.wx-button-type-primary.wx-button-plain { background-color: transparent; border: 1px solid #1aad19; color: #1aad19; }
+                button.wx-button-type-primary.wx-button-plain.wx-button-disabled { background-color: transparent; border: 1px solid rgba(0, 0, 0, 0.2); color: rgba(0, 0, 0, 0.2); }
+            "#.into(),
+            scope_id: None,
+        });
+        page.apply_ops(&[
+            SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+            SkylineOp::SetRoot { id: "root".into() },
+            SkylineOp::CreateElement { id: "btn_plain_dis".into(), tag: "button".into(), styling_name: Some("button".into()) },
+            SkylineOp::AddClass { id: "btn_plain_dis".into(), value: "wx-button-type-primary".into(), scope: None },
+            SkylineOp::AddClass { id: "btn_plain_dis".into(), value: "wx-button-plain".into(), scope: None },
+            SkylineOp::AddClass { id: "btn_plain_dis".into(), value: "wx-button-disabled".into(), scope: None },
+            SkylineOp::SetAttribute { id: "btn_plain_dis".into(), name: "disabled".into(), value: json!(true) },
+            SkylineOp::CreateText { id: "t1".into(), text: "Disabled Plain".into() },
+            SkylineOp::AppendChild { parent: "btn_plain_dis".into(), child: "t1".into() },
+            SkylineOp::CreateElement { id: "row".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::SetStyle { id: "row".into(), value: "flex-direction: row; width: 300px;".into() },
+            SkylineOp::CreateElement { id: "m1".into(), tag: "button".into(), styling_name: Some("button".into()) },
+            SkylineOp::AddClass { id: "m1".into(), value: "wx-button-size-mini".into(), scope: None },
+            SkylineOp::CreateText { id: "tm1".into(), text: "A".into() },
+            SkylineOp::AppendChild { parent: "m1".into(), child: "tm1".into() },
+            SkylineOp::CreateElement { id: "m2".into(), tag: "button".into(), styling_name: Some("button".into()) },
+            SkylineOp::AddClass { id: "m2".into(), value: "wx-button-size-mini".into(), scope: None },
+            SkylineOp::CreateText { id: "tm2".into(), text: "B".into() },
+            SkylineOp::AppendChild { parent: "m2".into(), child: "tm2".into() },
+            SkylineOp::AppendChild { parent: "row".into(), child: "m1".into() },
+            SkylineOp::AppendChild { parent: "row".into(), child: "m2".into() },
+            SkylineOp::AppendChild { parent: "root".into(), child: "btn_plain_dis".into() },
+            SkylineOp::AppendChild { parent: "root".into(), child: "row".into() },
+        ]);
+        page.ensure_layout();
+
+        // Normal button fills 375px viewport width; mini buttons stay compact side-by-side at left=0.
+        let r = page.measure(&["btn_plain_dis".into(), "m1".into(), "m2".into()]);
+        assert!((r["btn_plain_dis"].width - 375.0).abs() < 1.0, "normal btn width={}", r["btn_plain_dis"].width);
+        assert!(r["m1"].left < 1.0 && r["m1"].width < 100.0, "mini1={:?}", r["m1"]);
+        assert!((r["m2"].left - r["m1"].width).abs() < 1.0, "mini2 should sit right next to mini1");
+
+        // Disabled button reports `disabled: true` on hit_test (including when hitting its inner text).
+        let hit = page.hit_test(100.0, 20.0).expect("hit disabled button");
+        assert!(hit.disabled, "hit on disabled button must mark disabled=true");
+
+        // Plain + disabled keeps transparent background (alpha == 0), NOT #9ed99d!
+        let ops = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("ops");
+        let btn_id = page.numeric_id("btn_plain_dis").unwrap();
+        assert!(!ops.iter().any(|op| matches!(
+            op,
+            RenderOp::SetBackgroundColor { node_id, color } if *node_id == btn_id && color[3] > 0
+        )), "plain+disabled button must remain transparent");
+    }
+
+    #[test]
+    fn pre_layout_commit_preserves_pixel_and_percent_border_radius() {
+        let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+        page.append_style_sheet(StyleSheetInput {
+            path: "test.wxss".into(),
+            content: ".card { border-radius: 16px; } .pill { border-radius: 999px; } .circle { border-radius: 50%; }".into(),
+            scope_id: None,
+        });
+        page.apply_ops(&[
+            SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+            SkylineOp::SetRoot { id: "root".into() },
+            SkylineOp::CreateElement { id: "c".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::AddClass { id: "c".into(), value: "card".into(), scope: None },
+            SkylineOp::CreateElement { id: "p".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::AddClass { id: "p".into(), value: "pill".into(), scope: None },
+            SkylineOp::CreateElement { id: "o".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::AddClass { id: "o".into(), value: "circle".into(), scope: None },
+            SkylineOp::AppendChild { parent: "root".into(), child: "c".into() },
+            SkylineOp::AppendChild { parent: "root".into(), child: "p".into() },
+            SkylineOp::AppendChild { parent: "root".into(), child: "o".into() },
+        ]);
+        // Deliberately commit BEFORE layout (matching Flutter live performLayout flow).
+        let ops = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("pre-layout ops");
+        let cid = page.numeric_id("c").unwrap();
+        let pid = page.numeric_id("p").unwrap();
+        let oid = page.numeric_id("o").unwrap();
+        assert!(ops.iter().any(|op| matches!(
+            op,
+            RenderOp::SetBorderRadius { node_id, radii } if *node_id == cid && (radii[0] - 16.0).abs() < 0.01
+        )), "16px radius must not clamp to 0.5px before layout: {ops:?}");
+        assert!(ops.iter().any(|op| matches!(
+            op,
+            RenderOp::SetBorderRadius { node_id, radii } if *node_id == pid && (radii[0] - 999.0).abs() < 0.01
+        )), "999px pill radius must be preserved for Dart paint-time clamping: {ops:?}");
+        assert!(ops.iter().any(|op| matches!(
+            op,
+            RenderOp::SetBorderRadius { node_id, radii } if *node_id == oid && (radii[0] + 0.5).abs() < 0.01
+        )), "50% radius must be negative-ratio encoded (-0.5) before layout: {ops:?}");
+    }
+
+    #[test]
+    fn input_emits_resolved_padding_and_placeholder_color() {
+        let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+        page.append_style_sheet(StyleSheetInput {
+            path: "test.wxss".into(),
+            content: ".inp { padding: 10px 12px; border: 1px solid #ccc; } .ph-red { color: #fa5151; }".into(),
+            scope_id: None,
+        });
+        page.apply_ops(&[
+            SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+            SkylineOp::SetRoot { id: "root".into() },
+            SkylineOp::CreateElement { id: "i1".into(), tag: "input".into(), styling_name: Some("input".into()) },
+            SkylineOp::AddClass { id: "i1".into(), value: "inp".into(), scope: None },
+            SkylineOp::SetAttribute { id: "i1".into(), name: "placeholder".into(), value: json!("Red hint") },
+            SkylineOp::SetAttribute { id: "i1".into(), name: "placeholder-class".into(), value: json!("ph-red") },
+            SkylineOp::AppendChild { parent: "root".into(), child: "i1".into() },
+            SkylineOp::CreateElement { id: "i2".into(), tag: "textarea".into(), styling_name: Some("textarea".into()) },
+            SkylineOp::AddClass { id: "i2".into(), value: "inp".into(), scope: None },
+            SkylineOp::SetAttribute { id: "i2".into(), name: "placeholder".into(), value: json!("Blue hint") },
+            SkylineOp::SetAttribute { id: "i2".into(), name: "placeholder-style".into(), value: json!("color: #1677ff;") },
+            SkylineOp::AppendChild { parent: "root".into(), child: "i2".into() },
+        ]);
+        let ops = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("ops");
+        let i1_id = page.numeric_id("i1").unwrap();
+        let i2_id = page.numeric_id("i2").unwrap();
+        assert!(ops.iter().any(|op| matches!(
+            op,
+            RenderOp::SetInputProps {
+                node_id,
+                placeholder_color,
+                padding_left,
+                padding_top,
+                padding_right,
+                padding_bottom,
+                ..
+            } if *node_id == i1_id
+                && *placeholder_color == [250, 81, 81, 255]
+                && (*padding_left - 13.0).abs() < 0.01
+                && (*padding_top - 11.0).abs() < 0.01
+                && (*padding_right - 13.0).abs() < 0.01
+                && (*padding_bottom - 11.0).abs() < 0.01
+        )), "input with placeholder-class must emit resolved padding+border and red placeholder_color: {ops:?}");
+        assert!(ops.iter().any(|op| matches!(
+            op,
+            RenderOp::SetInputProps {
+                node_id,
+                placeholder_color,
+                ..
+            } if *node_id == i2_id && *placeholder_color == [22, 119, 255, 255]
+        )), "textarea with placeholder-style must emit blue placeholder_color: {ops:?}");
+    }
+
+    #[test]
+    fn grid_view_aligned_and_masonry_respect_padded_container_width() {
+        let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+        page.append_style_sheet(StyleSheetInput {
+            path: "test.wxss".into(),
+            content: ".card { width: 320px; } .tile { height: 80px; }".into(),
+            scope_id: None,
+        });
+        page.apply_ops(&[
+            SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+            SkylineOp::SetRoot { id: "root".into() },
+            SkylineOp::CreateElement { id: "card".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::AddClass { id: "card".into(), value: "card".into(), scope: None },
+            SkylineOp::AppendChild { parent: "root".into(), child: "card".into() },
+            SkylineOp::CreateElement { id: "gv".into(), tag: "grid-view".into(), styling_name: Some("grid-view".into()) },
+            SkylineOp::SetAttribute { id: "gv".into(), name: "type".into(), value: json!("aligned") },
+            SkylineOp::SetAttribute { id: "gv".into(), name: "cross-axis-count".into(), value: json!(2) },
+            SkylineOp::SetAttribute { id: "gv".into(), name: "cross-axis-gap".into(), value: json!(8) },
+            SkylineOp::SetAttribute { id: "gv".into(), name: "main-axis-gap".into(), value: json!(8) },
+            SkylineOp::AppendChild { parent: "card".into(), child: "gv".into() },
+            SkylineOp::CreateElement { id: "t1".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::AddClass { id: "t1".into(), value: "tile".into(), scope: None },
+            SkylineOp::CreateElement { id: "t2".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::AddClass { id: "t2".into(), value: "tile".into(), scope: None },
+            SkylineOp::CreateElement { id: "t3".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::AddClass { id: "t3".into(), value: "tile".into(), scope: None },
+            SkylineOp::AppendChild { parent: "gv".into(), child: "t1".into() },
+            SkylineOp::AppendChild { parent: "gv".into(), child: "t2".into() },
+            SkylineOp::AppendChild { parent: "gv".into(), child: "t3".into() },
+        ]);
+        page.ensure_layout();
+        let r = page.measure(&["t1".into(), "t2".into(), "t3".into()]);
+        let r1 = &r["t1"];
+        let r2 = &r["t2"];
+        let r3 = &r["t3"];
+        // col_w = (320 - 8) / 2 = 156
+        assert!((r1.width - 156.0).abs() < 0.5, "t1 width should be 156, got {}", r1.width);
+        assert!((r2.left - 164.0).abs() < 0.5, "t2 should be in col 2 at x=164, got {}", r2.left);
+        assert!((r2.top - r1.top).abs() < 0.5, "t1 and t2 should be in same row");
+        assert!((r3.top - (r1.top + 88.0)).abs() < 0.5, "t3 should be in row 2 with 8px gap, got {}", r3.top);
     }
 }

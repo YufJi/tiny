@@ -62,11 +62,11 @@ class SkylineParagraphHolder {
     final paragraph = _buildParagraph();
     paragraph.layout(ui.ParagraphConstraints(width: constraintWidth));
 
-    final double naturalW = paragraph.maxIntrinsicWidth;
+    final double naturalW = paragraph.maxIntrinsicWidth.ceilToDouble();
     final double width = constraintWidth.isFinite
         ? (naturalW < constraintWidth ? naturalW : constraintWidth)
         : naturalW;
-    final double height = paragraph.height;
+    final double height = paragraph.height.ceilToDouble();
     final double baseline = paragraph.alphabeticBaseline;
 
     _cachedParagraph = paragraph;
@@ -84,7 +84,10 @@ class SkylineParagraphHolder {
 
   void paint(ui.Canvas canvas, ui.Offset offset, ui.Size boxSize) {
     if (!hasContent) return;
-    final double layoutWidth = boxSize.width > 0 ? boxSize.width : double.infinity;
+    // Guard against f64 -> f32 -> f64 layout rounding where `boxSize.width` can be
+    // a fraction of a pixel narrower than `paragraph.maxIntrinsicWidth`, causing
+    // single-line labels with spaces (e.g. "Tap +1") to spuriously wrap on paint.
+    final double layoutWidth = boxSize.width > 0 ? boxSize.width + 0.5 : double.infinity;
     final bool nowrap = _plain?.nowrap ?? _rich?.nowrap ?? false;
     final double targetWidth = nowrap ? double.infinity : layoutWidth;
 
@@ -109,6 +112,10 @@ class SkylineParagraphHolder {
     canvas.drawParagraph(paragraph, ui.Offset(dx, offset.dy));
   }
 
+  static const ui.TextHeightBehavior _cssTextHeightBehavior = ui.TextHeightBehavior(
+    leadingDistribution: ui.TextLeadingDistribution.even,
+  );
+
   ui.Paragraph _buildParagraph() {
     if (_plain != null) {
       final p = _plain!;
@@ -122,6 +129,7 @@ class SkylineParagraphHolder {
           ellipsis: p.ellipsis ? '…' : null,
           fontSize: fontSize,
           height: heightFactor,
+          textHeightBehavior: _cssTextHeightBehavior,
         ),
       );
       builder.pushStyle(
@@ -134,6 +142,7 @@ class SkylineParagraphHolder {
               : ui.FontStyle.normal,
           fontFamily: _resolveFontFamily(p.fontFamily),
           height: heightFactor,
+          leadingDistribution: ui.TextLeadingDistribution.even,
         ),
       );
       builder.addText(p.text);
@@ -154,6 +163,7 @@ class SkylineParagraphHolder {
         ellipsis: r.ellipsis ? '…' : null,
         fontSize: firstFontSize,
         height: paraHeightFactor,
+        textHeightBehavior: _cssTextHeightBehavior,
       ),
     );
     for (final run in r.runs) {
@@ -168,6 +178,7 @@ class SkylineParagraphHolder {
               : ui.FontStyle.normal,
           fontFamily: _resolveFontFamily(run.fontFamily),
           height: r.lineHeight > 0 ? (r.lineHeight / fs) : 1.35,
+          leadingDistribution: ui.TextLeadingDistribution.even,
         ),
       );
       builder.addText(run.text);

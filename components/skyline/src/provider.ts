@@ -33,6 +33,75 @@ const SKYLINE_GESTURE_PROPS = [
   'force',
 ] as const
 
+const WORKLET_NATIVE_HOST_SYMBOL = Symbol.for('tiny.worklet.nativeHost')
+
+type NativeWorkletEventHost = {
+  registerEventBinding?(params: {
+    pageId: string
+    nodeId: string
+    eventName: string
+    workletHash: number
+    asString: string
+    closureJson: string
+  }): void
+  unregisterEventBinding?(params: {
+    pageId: string
+    nodeId: string
+    eventName: string
+  }): void
+}
+
+function serializeWorkletEventClosure(closure: Record<string, unknown> | undefined): string {
+  if (!closure) return '{}'
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(closure)) {
+    if (v && typeof v === 'object' && typeof (v as { __tinySharedId?: unknown }).__tinySharedId === 'number') {
+      out[k] = { __tinySharedId: (v as { __tinySharedId: number }).__tinySharedId }
+    } else if (typeof v !== 'function') {
+      out[k] = v
+    }
+  }
+  return JSON.stringify(out)
+}
+
+function registerNativeWorkletEventIfCompiled(
+  element: glassEasel.GeneralComponent,
+  eventName: string,
+  value: unknown,
+): void {
+  const host = (globalThis as Record<symbol, unknown>)[WORKLET_NATIVE_HOST_SYMBOL] as
+    | NativeWorkletEventHost
+    | undefined
+  if (!host?.registerEventBinding) return
+  const backend = element.getBackendElement?.() as { viewId?: string; pageId?: string } | null
+  if (!backend?.viewId) return
+  const normalized = eventName.replace(/^on-/, 'on').replace(/-/g, '').toLowerCase()
+  const canonicalEvent = normalized.includes('gesture') ? 'ongesture' : normalized
+  const fn = value as (((...args: unknown[]) => unknown) & {
+    __worklet?: boolean
+    __workletHash?: number
+    asString?: string
+    _closure?: Record<string, unknown>
+  }) | null
+  const pageId = backend.pageId ?? 'page-1'
+  if (fn && typeof fn === 'function' && fn.__worklet && typeof fn.asString === 'string') {
+    host.registerEventBinding({
+      pageId,
+      nodeId: backend.viewId,
+      eventName: canonicalEvent,
+      workletHash: fn.__workletHash ?? 0,
+      asString: fn.asString,
+      closureJson: serializeWorkletEventClosure(fn._closure),
+    })
+  } else if (value == null) {
+    host.unregisterEventBinding?.({
+      pageId,
+      nodeId: backend.viewId,
+      eventName: canonicalEvent,
+    })
+  }
+}
+
 function camelToKebab(name: string): string {
   return name.replace(/[A-Z]/g, (ch) => `-${ch.toLowerCase()}`)
 }
@@ -78,8 +147,41 @@ function ensureSkylineBuiltins(
         setAttribute?: (attr: string, val: unknown) => void
       } | null
       backend?.setAttribute?.(`worklet:${name}`, value)
+      registerNativeWorkletEventIfCompiled(this, name, value)
     })
     register(tag, builder.registerComponent() as glassEasel.GeneralComponentDefinition)
+  }
+
+  for (const tag of ['list-builder', 'grid-builder'] as const) {
+    register(
+      tag,
+      componentSpace
+        .defineWithMethodCaller(skylineBuiltinTag(tag))
+        .template(createSkylineTemplate((ctx) => ctx.slot()) as never)
+        .options({ multipleSlots: false, writeIdToDOM: true })
+        .property('list', { type: Array, value: [] })
+        .property('childCount', {
+          type: Number,
+          value: 0,
+          observer(this: glassEasel.GeneralComponent, v: number) {
+            const backend = this.getBackendElement?.() as {
+              setAttribute?: (k: string, val: unknown) => void
+            } | null
+            backend?.setAttribute?.('child-count', v)
+          },
+        })
+        .property('childHeight', {
+          type: Number,
+          value: 64,
+          observer(this: glassEasel.GeneralComponent, v: number) {
+            const backend = this.getBackendElement?.() as {
+              setAttribute?: (k: string, val: unknown) => void
+            } | null
+            backend?.setAttribute?.('child-height', v)
+          },
+        })
+        .registerComponent() as glassEasel.GeneralComponentDefinition,
+    )
   }
 
   registerSkylineFormControlComponents(componentSpace, register)
@@ -143,7 +245,15 @@ export function createSkylineBuiltinComponentProvider(): BuiltinComponentProvide
       ) {
         attributes.set('value', (detail as Record<string, unknown>).value)
       }
-      // 2. Invoke Skyline `worklet:ongesture` / `on-gesture-event` handlers on gesture nodes.
+      // 2. Forward `<list-builder>` / `<grid-builder>` Sliver mount/unmount callbacks.
+      if (name === 'slivermount' || name === 'sliverunmount') {
+        const comp = element as unknown as {
+          triggerEvent?: (ev: string, detail?: unknown) => void
+        }
+        const evName = name === 'slivermount' ? 'itemmount' : 'itemunmount'
+        comp.triggerEvent?.(evName, detail)
+      }
+      // 3. Invoke Skyline `worklet:ongesture` / `on-gesture-event` handlers on gesture nodes.
       if (name === 'ongesture') {
         const handlerName = attributes.get('worklet:ongesture')
           ?? attributes.get('worklet:on-gesture-event')

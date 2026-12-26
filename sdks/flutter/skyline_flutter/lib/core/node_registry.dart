@@ -18,6 +18,7 @@ class SkylineNodeRegistry {
     this.onInspectorHighlightChanged,
     this.onLayoutDirty,
     this.onListBuilderUpdated,
+    this.onScrollPropsUpdated,
     this.onTakeSnapshot,
   });
 
@@ -27,6 +28,13 @@ class SkylineNodeRegistry {
   final void Function(int? highlightedNodeId)? onInspectorHighlightChanged;
   final VoidCallback? onLayoutDirty;
   final void Function(int containerId, SetListBuilderPropsOp props)? onListBuilderUpdated;
+  final void Function(
+    RenderSkylineBox box,
+    SetScrollPropsOp? prev,
+    SetScrollPropsOp next, {
+    required bool programmaticChanged,
+    required bool refresherChanged,
+  })? onScrollPropsUpdated;
   final void Function(int nodeId, int requestId, RenderSkylineBox box)? onTakeSnapshot;
 
   final Map<int, RenderSkylineBox> _nodes = <int, RenderSkylineBox>{};
@@ -257,8 +265,47 @@ class SkylineNodeRegistry {
         case SetScrollPropsOp():
           final node = _nodes[op.nodeId];
           if (node != null) {
+            final prev = node.scrollProps;
             node.scrollProps = op;
-            node.setScrollOffset(op.scrollLeft, op.scrollTop);
+            if (prev == null) {
+              node.lastProgrammaticScrollSeq = op.programmaticScrollSeq;
+              node.lastRefresherTriggeredSeq = op.refresherTriggeredSeq;
+              node.setScrollOffset(op.scrollLeft, op.scrollTop);
+              if (op.refresherEnabled && op.refresherTriggered) {
+                onScrollPropsUpdated?.call(
+                  node,
+                  null,
+                  op,
+                  programmaticChanged: false,
+                  refresherChanged: true,
+                );
+              }
+            } else {
+              final bool programmaticChanged =
+                  op.programmaticScrollSeq != node.lastProgrammaticScrollSeq;
+              final bool refresherChanged =
+                  op.refresherTriggeredSeq != node.lastRefresherTriggeredSeq;
+              if (programmaticChanged) {
+                node.lastProgrammaticScrollSeq = op.programmaticScrollSeq;
+              }
+              if (refresherChanged) {
+                node.lastRefresherTriggeredSeq = op.refresherTriggeredSeq;
+              }
+              if (programmaticChanged || refresherChanged) {
+                if (onScrollPropsUpdated != null) {
+                  onScrollPropsUpdated!(
+                    node,
+                    prev,
+                    op,
+                    programmaticChanged: programmaticChanged,
+                    refresherChanged: refresherChanged,
+                  );
+                } else if (programmaticChanged) {
+                  node.setScrollOffset(op.scrollLeft, op.scrollTop);
+                }
+              }
+            }
+            node.markNeedsPaint();
           }
 
         case SetListBuilderPropsOp():

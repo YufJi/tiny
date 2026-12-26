@@ -1,5 +1,5 @@
 import type { SimulatorRuntimePort, SimulatorSurfaceLayout } from '@tiny/devtool-simulator'
-import type { DesktopRendererKind, TinyDesktopBridge } from '../shared/protocol'
+import type { DesktopRendererKind, TinyDesktopBridge } from '../shared/protocol.js'
 
 export interface SkylineSurfaceController {
   setSharedMemoryTarget(shmPath: string, slotCapacityBytes: number): void

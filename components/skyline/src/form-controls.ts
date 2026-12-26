@@ -75,10 +75,29 @@ function triggerFormReset(formComp: glassEasel.GeneralComponent): void {
 
 const TEMP_EXTRA_STYLE_SEGMENT = 3
 
+const BUTTON_OPEN_TYPE_EVENTS: Record<string, string> = {
+  contact: 'contact',
+  share: 'share',
+  getPhoneNumber: 'getphonenumber',
+  getRealtimePhoneNumber: 'getrealtimephonenumber',
+  getUserInfo: 'getuserinfo',
+  openSetting: 'opensetting',
+  launchApp: 'launchapp',
+  chooseAvatar: 'chooseavatar',
+  agreePrivacyAuthorization: 'agreeprivacyauthorization',
+  subscribe: 'subscribe',
+  realnameAuth: 'realnameauth',
+  getRealnameAuthInfo: 'getrealnameauthinfo',
+  feedback: 'feedback',
+}
+
 type ButtonElement = glassEasel.GeneralComponent & {
   _buttonType?: string
   _buttonSize?: string
+  _longTapFired?: boolean
   toggleNodeClass?: (classNames: string, force?: boolean, index?: number) => void
+  setAttribute?: (name: string, value: unknown) => void
+  removeAttribute?: (name: string) => void
 }
 
 function buttonTypeClass(type: string): string {
@@ -93,6 +112,23 @@ function buttonTypeClass(type: string): string {
 function toggleButtonClass(component: glassEasel.GeneralComponent, className: string, force: boolean): void {
   const el = component as ButtonElement
   el.toggleNodeClass?.(className, force, TEMP_EXTRA_STYLE_SEGMENT)
+}
+
+function mirrorBoolAttr(component: glassEasel.GeneralComponent, name: string, active: boolean): void {
+  const el = component as ButtonElement
+  if (active) el.setAttribute?.(name, 'true')
+  else el.removeAttribute?.(name)
+}
+
+function syncButtonHoverAttrs(component: glassEasel.GeneralComponent): void {
+  const el = component as ButtonElement
+  const data = component.data as Record<string, unknown>
+  const disabled = Boolean(data.disabled)
+  const rawHoverClass = String(data.hoverClass ?? 'button-hover')
+  el.setAttribute?.('hover-class', disabled ? 'none' : (rawHoverClass || 'button-hover'))
+  el.setAttribute?.('hover-start-time', String(data.hoverStartTime ?? 20))
+  el.setAttribute?.('hover-stay-time', String(data.hoverStayTime ?? 70))
+  mirrorBoolAttr(component, 'hover-stop-propagation', Boolean(data.hoverStopPropagation))
 }
 
 function replaceButtonClass(
@@ -148,21 +184,28 @@ export function registerSkylineFormControlComponents(
         type: Boolean,
         value: false,
         observer(this: glassEasel.GeneralComponent, nextVal: boolean) {
-          toggleButtonClass(this, 'wx-button-plain', Boolean(nextVal))
+          const active = Boolean(nextVal)
+          toggleButtonClass(this, 'wx-button-plain', active)
+          mirrorBoolAttr(this, 'plain', active)
         },
       })
       .property('disabled', {
         type: Boolean,
         value: false,
         observer(this: glassEasel.GeneralComponent, nextVal: boolean) {
-          toggleButtonClass(this, 'wx-button-disabled', Boolean(nextVal))
+          const active = Boolean(nextVal)
+          toggleButtonClass(this, 'wx-button-disabled', active)
+          mirrorBoolAttr(this, 'disabled', active)
+          syncButtonHoverAttrs(this)
         },
       })
       .property('loading', {
         type: Boolean,
         value: false,
         observer(this: glassEasel.GeneralComponent, nextVal: boolean) {
-          toggleButtonClass(this, 'wx-button-loading', Boolean(nextVal))
+          const active = Boolean(nextVal)
+          toggleButtonClass(this, 'wx-button-loading', active)
+          mirrorBoolAttr(this, 'loading', active)
         },
       })
       .property('formType', { type: String, value: '' })
@@ -171,9 +214,34 @@ export function registerSkylineFormControlComponents(
       .property('launchAppid', { type: String, value: '' })
       .property('withCredentials', { type: Boolean, value: true })
       .property('lang', { type: String, value: 'en' })
-      .property('hoverClass', { type: String, value: 'button-hover' })
-      .property('hoverStartTime', { type: Number, value: 20 })
-      .property('hoverStayTime', { type: Number, value: 70 })
+      .property('hoverClass', {
+        type: String,
+        value: 'button-hover',
+        observer(this: glassEasel.GeneralComponent) {
+          syncButtonHoverAttrs(this)
+        },
+      })
+      .property('hoverStartTime', {
+        type: Number,
+        value: 20,
+        observer(this: glassEasel.GeneralComponent) {
+          syncButtonHoverAttrs(this)
+        },
+      })
+      .property('hoverStayTime', {
+        type: Number,
+        value: 70,
+        observer(this: glassEasel.GeneralComponent) {
+          syncButtonHoverAttrs(this)
+        },
+      })
+      .property('hoverStopPropagation', {
+        type: Boolean,
+        value: false,
+        observer(this: glassEasel.GeneralComponent) {
+          syncButtonHoverAttrs(this)
+        },
+      })
       .property('sessionFrom', { type: String, value: 'wxapp' })
       .property('businessId', { type: String, value: '' })
       .property('sendMessageTitle', { type: String, value: '' })
@@ -195,19 +263,38 @@ export function registerSkylineFormControlComponents(
         }
         toggleButtonClass(this, el._buttonType, true)
         toggleButtonClass(this, el._buttonSize, true)
-        // WeChat's button hover behavior lives on the <button> host (hover-class is
-        // button-hover by default); the .button-hover.wx-button-* CSS needs both
-        // classes on the same node. Put the hover attrs on the host, not the wrapper.
-        const anyThis = this as unknown as { setAttribute?: (name: string, value: unknown) => void }
-        anyThis.setAttribute?.('hover-class', String(data.hoverClass ?? 'button-hover'))
-        anyThis.setAttribute?.('hover-start-time', String(data.hoverStartTime ?? 20))
-        anyThis.setAttribute?.('hover-stay-time', String(data.hoverStayTime ?? 70))
-        this.addListener('tap', () => {
-          ;(this.getMethodCaller?.() as unknown as { _onTap?: () => void })?._onTap?.()
+        mirrorBoolAttr(this, 'plain', Boolean(data.plain))
+        mirrorBoolAttr(this, 'disabled', Boolean(data.disabled))
+        mirrorBoolAttr(this, 'loading', Boolean(data.loading))
+        syncButtonHoverAttrs(this)
+        ;(this as unknown as { _setAria?: (role: string) => void })._setAria?.('button')
+        this.addListener('tap', (event: glassEasel.ShadowedEvent<unknown>) => {
+          const d = this.data as Record<string, unknown>
+          if (d.disabled) {
+            event?.stopPropagation?.()
+            return
+          }
+          ;(this.getMethodCaller?.() as unknown as { _onTap?: (evt?: unknown) => void })?._onTap?.(event)
+        })
+        this.addListener('longpress', (event: glassEasel.ShadowedEvent<unknown>) => {
+          const d = this.data as Record<string, unknown>
+          if (d.disabled) return
+          el._longTapFired = true
+          const detail = (event?.detail ?? {}) as { x?: unknown; y?: unknown }
+          this.triggerEvent(
+            'longtap',
+            { x: Number(detail.x ?? 0), y: Number(detail.y ?? 0) },
+            { bubbles: true, composed: true },
+          )
         })
       })
       .methods({
         _onTap(this: glassEasel.GeneralComponent) {
+          const el = this as ButtonElement
+          if (el._longTapFired) {
+            el._longTapFired = false
+            return
+          }
           const data = this.data as Record<string, unknown>
           if (data.disabled) return
           const formType = String(data.formType ?? '')
@@ -218,10 +305,24 @@ export function registerSkylineFormControlComponents(
               else triggerFormReset(form)
             }
           }
+          const openType = String(data.openType ?? '')
+          if (openType !== '') {
+            const errMsg = `${openType}:fail not supported by the Tiny runtime`
+            const eventName = BUTTON_OPEN_TYPE_EVENTS[openType]
+            if (eventName) {
+              this.triggerEvent(eventName, { errMsg }, { bubbles: true, composed: true })
+            }
+            this.triggerEvent('error', { errMsg }, { bubbles: true, composed: true })
+          }
+        },
+        handleLabelTap(this: glassEasel.GeneralComponent) {
+          const data = this.data as Record<string, unknown>
+          if (data.disabled) return
+          ;(this.getMethodCaller?.() as unknown as { _onTap?: () => void })?._onTap?.()
+          this.triggerEvent('tap', {}, { bubbles: true, composed: true })
         },
         _activateFromLabel(this: glassEasel.GeneralComponent) {
-          ;(this.getMethodCaller?.() as unknown as { _onTap?: () => void })?._onTap?.()
-          this.triggerEvent('tap', {})
+          ;(this.getMethodCaller?.() as unknown as { handleLabelTap?: () => void })?.handleLabelTap?.()
         },
       })
       // Shared WeChat-style behaviors (same factories WebView built-ins use):
@@ -251,6 +352,7 @@ export function registerSkylineFormControlComponents(
                 'view',
                 {
                   class: checked ? 'sky-check-box sky-check-box-checked' : 'sky-check-box',
+                  style: disabled ? 'opacity: 0.3;' : '',
                   on: { tap: '_toggle' },
                 },
                 (c) => {
@@ -272,9 +374,7 @@ export function registerSkylineFormControlComponents(
                       class: checked
                         ? 'sky-switch-input sky-switch-input-checked'
                         : 'sky-switch-input',
-                      style: checked
-                        ? `background-color: ${color}; border-color: ${color};`
-                        : (disabled ? 'opacity: 0.45;' : ''),
+                      style: `${checked ? `background-color: ${color}; border-color: ${color};` : ''}${disabled ? ' opacity: 0.3;' : ''}`.trim(),
                       on: { tap: '_toggle' },
                     },
                     (track) => {
@@ -472,7 +572,7 @@ export function registerSkylineFormControlComponents(
                 {
                   class: checked ? 'sky-radio-box sky-radio-box-checked' : 'sky-radio-box',
                   style: checked
-                    ? `background-color: ${color}; border-color: ${color};`
+                    ? `background-color: ${color}; border-color: ${color};${disabled ? ' opacity: 0.35;' : ''}`
                     : (disabled ? 'background-color: #e1e1e1;' : ''),
                 },
                 (inner) => {

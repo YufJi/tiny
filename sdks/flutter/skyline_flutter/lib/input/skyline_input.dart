@@ -82,7 +82,12 @@ class _SkylineInputOverlayState extends State<SkylineInputOverlay> {
       width: widget.rect.width,
       height: widget.rect.height,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        padding: EdgeInsets.fromLTRB(
+          p.paddingLeft,
+          p.paddingTop,
+          p.paddingRight,
+          p.paddingBottom,
+        ),
         child: Align(
           alignment: p.multiline ? Alignment.topLeft : Alignment.centerLeft,
           child: EditableText(

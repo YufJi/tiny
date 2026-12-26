@@ -45,6 +45,7 @@ describe('Skyline built-in component provider (host glue layer)', () => {
         '  <progress percent="65" show-info="{{true}}" />',
         '  <rich-text nodes="<b>Bold</b> text" />',
         '  <swiper indicator-dots="{{true}}"><swiper-item><view>S1</view></swiper-item><swiper-item><view>S2</view></swiper-item></swiper>',
+        '  <list-builder id="lb" child-count="{{50}}" child-height="{{64}}" binditemmount="onItemMount" binditemunmount="onItemUnmount" />',
         '  <button id="submit-btn" type="primary" form-type="submit">Save</button>',
         '</form>',
       ].join(''),
@@ -91,6 +92,8 @@ describe('Skyline built-in component provider (host glue layer)', () => {
 
     const submitted: unknown[] = []
     const switches: unknown[] = []
+    const mountedItems: unknown[] = []
+    const unmountedItems: unknown[] = []
     const runtime = bootServiceThread({
       connection,
       apiHost: {},
@@ -103,6 +106,8 @@ describe('Skyline built-in component provider (host glue layer)', () => {
         ;(globalThis as Record<string, (o: unknown) => void>).Page?.({
           onSubmit(e: { detail: unknown }) { submitted.push(e.detail) },
           onSwitch(e: { detail: unknown }) { switches.push(e.detail) },
+          onItemMount(e: { detail: unknown }) { mountedItems.push(e.detail) },
+          onItemUnmount(e: { detail: unknown }) { unmountedItems.push(e.detail) },
         })
       },
     })
@@ -140,7 +145,8 @@ describe('Skyline built-in component provider (host glue layer)', () => {
     )
     expect(hasText('65%')).toBe(true)
     expect(hasText('✓')).toBe(true)
-    expect(hasText('Bold text')).toBe(true)
+    expect(hasText('Bold')).toBe(true)
+    expect(hasText(' text')).toBe(true)
 
     const sendEvent = (viewId: string, name: string, detail: Record<string, unknown> = {}) => {
       onFrame?.({
@@ -163,16 +169,22 @@ describe('Skyline built-in component provider (host glue layer)', () => {
     }
 
     const inpId = String(ops.find((op) => op.op === 'setId' && op.value === 'inp')?.id ?? '')
+    const lbId = String(ops.find((op) => op.op === 'setId' && op.value === 'lb')?.id ?? '')
     const swTrackId = String(ops.find((op) => op.op === 'addClass' && op.value === 'sky-switch-input')?.id ?? '')
     const btnHostId = String(ops.find((op) => op.op === 'setId' && op.value === 'submit-btn')?.id ?? '')
     expect(ops.some((op) => op.op === 'addClass' && op.value === 'sky-btn-inner')).toBe(false)
     expect(btnHostId).not.toBe('')
+    expect(lbId).not.toBe('')
 
     sendEvent(inpId, 'input', { value: 'Skyline Form' })
+    sendEvent(lbId, 'slivermount', { index: 3 })
+    sendEvent(lbId, 'sliverunmount', { index: 0 })
     sendEvent(swTrackId, 'tap')
     sendEvent(btnHostId, 'tap')
     await new Promise((r) => setTimeout(r, 20))
 
+    expect(mountedItems).toEqual([{ index: 3 }])
+    expect(unmountedItems).toEqual([{ index: 0 }])
     expect(switches).toEqual([{ value: false }])
     expect(submitted).toEqual([
       {

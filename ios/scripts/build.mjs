@@ -45,6 +45,15 @@ if (fs.existsSync(path.join(skylineDemoDir, 'app.json'))) {
     title: 'Skyline Demo',
   })
 }
+const parityDemoDir = path.join(rootDir, 'tests/parity-demo')
+if (fs.existsSync(path.join(parityDemoDir, 'app.json'))) {
+  APP_DEFS.unshift({
+    id: 'parity-demo',
+    source: parityDemoDir,
+    label: 'Parity Demo (Dual)',
+    title: 'Tiny 双渲染对拍基准',
+  })
+}
 
 // Skyline WeChat component-alignment demo: compile a Skyline copy of the
 // official wechat-demo (the 10 pages used by the oracle parity checks) without

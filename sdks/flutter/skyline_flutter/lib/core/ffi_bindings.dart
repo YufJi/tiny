@@ -32,6 +32,14 @@ const int tinySkylineEvtSwiperChange = 16;
 const int tinySkylineEvtSheetSizeChange = 17;
 const int tinySkylineEvtRefresherRefresh = 18;
 const int tinySkylineEvtSnapshotReady = 19;
+const int tinySkylineEvtRefresherPulling = 20;
+const int tinySkylineEvtRefresherRestore = 21;
+const int tinySkylineEvtRefresherAbort = 22;
+const int tinySkylineEvtScrollStart = 23;
+const int tinySkylineEvtScrollEnd = 24;
+const int tinySkylineEvtDragStart = 25;
+const int tinySkylineEvtDragging = 26;
+const int tinySkylineEvtDragEnd = 27;
 
 typedef SkylineApplyRenderOpsNative = ffi.Void Function(
   ffi.Uint32 windowId,
