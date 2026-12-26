@@ -1,0 +1,6 @@
+<page-meta background-color="#f5f6f8">
+  <navigation-bar title="{{nbTitle}}" loading="{{nbLoading}}" />
+</page-meta>
+<view class="shell-webview">
+  <case-view renderer="webview" nbTitle="{{nbTitle}}" nbLoading="{{nbLoading}}" bind:toggletitle="onToggleTitle" bind:toggleloading="onToggleLoading" />
+</view>

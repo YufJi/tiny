@@ -1,0 +1,5 @@
+@import "../../../common/case.wxss";
+
+.sheet { padding: 20px 16px 28px; display: flex; flex-direction: column; align-items: center; }
+.sheet__title { font-size: 16px; font-weight: 700; color: #1f2329; }
+.sheet__desc { margin: 8px 0 16px; font-size: 13px; color: #646a73; }

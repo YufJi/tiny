@@ -1,0 +1,6 @@
+.shell-webview {
+  min-height: 100vh;
+  background-color: #f5f6f8;
+  padding-bottom: 32px;
+  box-sizing: border-box;
+}

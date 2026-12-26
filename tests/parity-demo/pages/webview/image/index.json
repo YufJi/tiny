@@ -1,0 +1,7 @@
+{
+  "renderer": "webview",
+  "navigationBarTitleText": "image · WebView",
+  "usingComponents": {
+    "case-view": "/components/cases/image/index"
+  }
+}

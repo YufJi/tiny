@@ -1,0 +1,18 @@
+
+<case-frame
+  title="audio"
+  desc="验证音频组件布局尺寸与基础元数据展示。"
+  renderer="{{renderer}}"
+>
+  <view class="card">
+    <text class="card__title">1. audio 控件</text>
+    <audio
+      class="aud"
+      poster="/assets/sample-photo.png"
+      name="Tiny Parity Sample"
+      author="Tiny Engine"
+      controls="{{true}}"
+    />
+    <text class="card__note">注：WeChat 新版已推荐 wx.createInnerAudioContext，此处保留标签兼容对拍。</text>
+  </view>
+</case-frame>

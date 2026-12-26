@@ -1,0 +1,8 @@
+@import "../../../common/case.wxss";
+
+.pick-row { display: flex; flex-direction: row; align-items: center; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid #f0f2f5; }
+.pick-row--last { border-bottom-width: 0; }
+.pick-label { font-size: 14px; color: #1f2329; }
+.pick-label--disabled { color: #9aa0a6; }
+.pick-val { font-size: 14px; color: #1677ff; font-weight: 500; }
+.pick-val--disabled { color: #b5bac2; }

@@ -1,0 +1,15 @@
+<case-frame
+  title="canvas (type=2d)"
+  desc="严格超集 wechat-demo canvas-2d：通过 SelectorQuery 获取 2D 上下文，绘制矩形、圆形、折线、渐变与文本，支持重绘与清空。"
+  renderer="{{renderer}}"
+  statusText="{{statusText}}"
+>
+  <view class="card">
+    <text class="card__title">1. Canvas 2D 矢量图元（300×160）</text>
+    <canvas id="parity-canvas" type="2d" class="cv"></canvas>
+    <view class="btn-row">
+      <view class="action-chip action-chip--primary" bindtap="onRedraw"><text class="action-chip__text action-chip__text--primary">重绘 ({{drawCount}})</text></view>
+      <view class="action-chip" bindtap="onClear"><text class="action-chip__text">清空画布</text></view>
+    </view>
+  </view>
+</case-frame>

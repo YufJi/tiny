@@ -1,0 +1,8 @@
+<view class="shell-skyline">
+  <nav-bar title="match-media · Skyline" back="{{true}}" />
+  <scroll-view class="shell-scroll" scroll-y="{{true}}">
+    <view class="shell-body">
+      <case-view renderer="skyline" />
+    </view>
+  </scroll-view>
+</view>

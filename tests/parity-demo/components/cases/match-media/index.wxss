@@ -1,0 +1,9 @@
+@import "../../../common/case.wxss";
+
+.mm-box { padding: 12px 14px; border-radius: 8px; margin-bottom: 8px; }
+.mm-box--green { background-color: #07c160; }
+.mm-box--blue { background-color: #1677ff; }
+.mm-box--orange { background-color: #fa8c16; }
+.mm-box--gray { background-color: #f0f2f5; }
+.mm-text { font-size: 13px; color: #ffffff; font-weight: 500; }
+.mm-text--dark { color: #1f2329; }

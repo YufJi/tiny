@@ -1,0 +1,37 @@
+
+<case-frame
+  title="icon"
+  desc="严格超集 wechat-demo：全部 11 种内置图标类型（含 circle / info_circle）、大/中/小尺寸阶梯（64/23/14）与自定义颜色。"
+  renderer="{{renderer}}"
+>
+  <view class="card">
+    <text class="card__title">1. 全量内置图标类型（size=32）</text>
+    <view class="icon-grid">
+      <view class="icon-cell" wx:for="{{types}}" wx:key="*this">
+        <icon type="{{item}}" size="32" />
+        <text class="icon-name">{{item}}</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="card__title">2. 大图标与普通警告配色（对齐 wechat-demo）</text>
+    <view class="size-row">
+      <view class="icon-demo"><icon type="success" size="56" /><text class="icon-name">success 56</text></view>
+      <view class="icon-demo"><icon type="info" size="56" /><text class="icon-name">info 56</text></view>
+      <view class="icon-demo"><icon type="warn" size="56" color="#C9C9C9" /><text class="icon-name">普通警告</text></view>
+      <view class="icon-demo"><icon type="warn" size="56" /><text class="icon-name">强烈警告</text></view>
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="card__title">3. 小尺寸阶梯（14 / 23 / 36）与自定义颜色</text>
+    <view class="size-row">
+      <icon type="search" size="14" />
+      <icon type="success_no_circle" size="23" />
+      <icon type="info_circle" size="23" />
+      <icon type="success" size="36" color="#1677ff" />
+      <icon type="waiting" size="36" color="#f59f00" />
+    </view>
+  </view>
+</case-frame>

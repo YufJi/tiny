@@ -1,0 +1,11 @@
+<page-meta background-color="#f5f6f8">
+  <navigation-bar title="{{nbTitle}}" loading="{{nbLoading}}" />
+</page-meta>
+<view class="shell-skyline">
+  <nav-bar title="{{nbTitle}}" back="{{true}}" />
+  <scroll-view class="shell-scroll" scroll-y="{{true}}">
+    <view class="shell-body">
+      <case-view renderer="skyline" nbTitle="{{nbTitle}}" nbLoading="{{nbLoading}}" bind:toggletitle="onToggleTitle" bind:toggleloading="onToggleLoading" />
+    </view>
+  </scroll-view>
+</view>

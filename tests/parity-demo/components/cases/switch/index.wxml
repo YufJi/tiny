@@ -1,0 +1,35 @@
+
+<case-frame
+  title="switch"
+  desc="严格超集 wechat-demo：默认行内样式、列表推荐样式、自定义颜色、disabled 以及 type=checkbox 形态。"
+  renderer="{{renderer}}"
+  statusText="{{statusText}}"
+>
+  <view class="card">
+    <text class="card__title">1. 默认行内样式（对齐 wechat-demo）</text>
+    <view class="inline-row">
+      <switch class="sw-gap" checked="{{s0}}" data-key="s0" bindchange="onSwitchChange" />
+      <switch checked="{{s1}}" data-key="s1" bindchange="onSwitchChange" />
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="card__title">2. 列表展示、自定义色值与禁用态</text>
+    <view class="line">
+      <text class="line__label">开启中</text>
+      <switch checked="{{s2}}" data-key="s2" bindchange="onSwitchChange" />
+    </view>
+    <view class="line">
+      <text class="line__label">自定义蓝色 (#1677ff)</text>
+      <switch checked="{{s3}}" color="#1677ff" data-key="s3" bindchange="onSwitchChange" />
+    </view>
+    <view class="line">
+      <text class="line__label">禁用开启态</text>
+      <switch checked="{{true}}" disabled="{{true}}" data-key="disabled-on" bindchange="onSwitchChange" />
+    </view>
+    <view class="line line--last">
+      <text class="line__label">type="checkbox" 形态</text>
+      <switch type="checkbox" checked="{{s4}}" data-key="s4" bindchange="onSwitchChange" />
+    </view>
+  </view>
+</case-frame>

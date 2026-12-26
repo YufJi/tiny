@@ -183,7 +183,6 @@
   "sitemapLocation": "sitemap.json",
   "themeLocation": "demo.theme.json",
   "resizable": true,
-  "frameset": true,
   "requiredBackgroundModes": [
     "audio",
     "location"
@@ -193,8 +192,9 @@
     "chooseLocation",
     "chooseAddress"
   ],
+  "style": "v2",
+  "lazyCodeLoading": "requiredComponents",
   "renderer": "webview",
   "componentFramework": "glass-easel",
-  "appBar": {},
   "glassEaselWebview": true
 }

@@ -1,0 +1,25 @@
+
+<case-frame
+  title="radio & radio-group"
+  desc="严格超集 wechat-demo：行内默认 radio、radio-group 互斥列表、自定义颜色与禁用项。"
+  renderer="{{renderer}}"
+  statusText="{{statusText}}"
+>
+  <view class="card">
+    <text class="card__title">1. 默认行内样式（对齐 wechat-demo）</text>
+    <view class="inline-row">
+      <label class="inline-opt"><radio value="r1" checked="{{true}}" /><text class="opt__text">选中</text></label>
+      <label class="inline-opt"><radio value="r2" /><text class="opt__text">未选中</text></label>
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="card__title">2. 推荐列表样式（radio-group 互斥单选）</text>
+    <radio-group bindchange="onGroupChange">
+      <label class="opt" wx:for="{{items}}" wx:key="value">
+        <radio value="{{item.value}}" checked="{{item.checked}}" disabled="{{item.disabled}}" color="{{item.color}}" />
+        <text class="opt__text {{item.disabled ? 'opt__text--disabled' : ''}}">{{item.name}}</text>
+      </label>
+    </radio-group>
+  </view>
+</case-frame>

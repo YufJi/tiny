@@ -1,0 +1,71 @@
+@import "../../../common/case.wxss";
+
+.mode-grid {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.mode-cell {
+  width: 48%;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.mode-img {
+  width: 140px;
+  height: 110px;
+  background-color: #e9ecf0;
+  border: 1px solid #d0d7de;
+}
+
+.mode-label {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #4e5969;
+  line-height: 16px;
+}
+
+.img-width-fix {
+  width: 100%;
+  border-radius: 8px;
+  background-color: #e9ecf0;
+}
+
+.height-fix-wrap {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.img-height-fix {
+  height: 72px;
+  border-radius: 6px;
+  background-color: #e9ecf0;
+}
+
+.img-round {
+  width: 110px;
+  height: 80px;
+  border-radius: 14px;
+  margin-right: 16px;
+  background-color: #e9ecf0;
+}
+
+.img-circle {
+  width: 80px;
+  height: 80px;
+  border-radius: 40px;
+  background-color: #e9ecf0;
+}
+
+.img-broken {
+  width: 140px;
+  height: 36px;
+  background-color: #ffe8e8;
+  border: 1px dashed #fa5151;
+}

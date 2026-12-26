@@ -1,0 +1,7 @@
+{
+  "renderer": "webview",
+  "navigationBarTitleText": "movable-view · WebView",
+  "usingComponents": {
+    "case-view": "/components/cases/movable-view/index"
+  }
+}

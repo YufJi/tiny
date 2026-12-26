@@ -1,0 +1,3 @@
+<view class="shell-webview">
+  <case-view renderer="webview" />
+</view>

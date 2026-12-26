@@ -7,6 +7,7 @@ dist/
 tests/host/generated/
 tests/apps/**/project.private.config.json
 tests/e2e/**/project.private.config.json
+tests/parity-demo/project.private.config.json
 components/web/src/generated/
 sdks/*/src/generated/
 examples/*/public/miniprogram/
@@ -17,6 +18,7 @@ ios/Generated/
 ios/.build/
 ios/.derived/
 ios/.derived-**
+ios/.derivedData/
 ios/.artifacts/
 ios/TinyHost.xcodeproj/xcuserdata/
 ios/TinyHost.xcodeproj/project.xcworkspace/xcuserdata/

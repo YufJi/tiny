@@ -1,0 +1,3 @@
+@import "../../../common/case.wxss";
+
+.vid { width: 100%; height: 190px; border-radius: 8px; overflow: hidden; background-color: #111827; }

@@ -1,0 +1,10 @@
+{
+  "renderer": "skyline",
+  "componentFramework": "glass-easel",
+  "navigationStyle": "custom",
+  "disableScroll": true,
+  "usingComponents": {
+    "nav-bar": "/components/nav-bar/index",
+    "case-view": "/components/cases/cover-view/index"
+  }
+}

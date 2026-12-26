@@ -1,0 +1,41 @@
+
+<case-frame
+  title="textarea"
+  desc="严格超集 wechat-demo：auto-height 自适应高度、受控聚焦、固定高度 maxlength=80、bindblur/bindlinechange 与禁用态。"
+  renderer="{{renderer}}"
+  statusText="{{statusText}}"
+>
+  <view class="card">
+    <text class="card__title">1. auto-height 自适应高度（对齐 wechat-demo）</text>
+    <textarea
+      class="area area--auto"
+      auto-height="{{true}}"
+      placeholder="输入区域高度自适应，不会出现滚动条"
+      bindinput="onAutoInput"
+      bindblur="onBlur"
+      bindlinechange="onLineChange"
+    />
+  </view>
+
+  <view class="card">
+    <text class="card__title">2. 固定高度多行文本（maxlength=80）与受控聚焦</text>
+    <textarea
+      class="area"
+      value="{{content}}"
+      focus="{{focusFlag}}"
+      placeholder="请输入多行内容..."
+      maxlength="80"
+      bindinput="onInput"
+      bindblur="onBlur"
+    />
+    <text class="card__note">字数：{{content.length}} / 80</text>
+    <view class="btn-row">
+      <view class="action-chip" bindtap="onToggleFocus"><text class="action-chip__text">focus={{focusFlag ? 'true' : 'false'}}</text></view>
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="card__title">3. 禁用状态（disabled=true）</text>
+    <textarea class="area area--disabled" disabled="{{true}}" value="禁用状态下的多行文本展示，不可编辑。" />
+  </view>
+</case-frame>

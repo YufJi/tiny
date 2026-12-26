@@ -1,0 +1,6 @@
+@import "../../../common/case.wxss";
+
+.gv-scroll { width: 100%; height: 220px; }
+.gv-scroll--tall { height: 260px; }
+.gv-tile { height: 84px; border-radius: 8px; display: flex; flex-direction: row; align-items: center; justify-content: center; }
+.gv-title { color: #ffffff; font-size: 13px; font-weight: 700; }

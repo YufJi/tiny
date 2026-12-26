@@ -1,0 +1,70 @@
+.card {
+  background-color: #ffffff;
+  border-radius: 10px;
+  padding: 14px;
+  margin-bottom: 12px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+}
+
+.card__title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #1f2329;
+  line-height: 20px;
+  margin-bottom: 10px;
+}
+
+.card__note {
+  font-size: 12px;
+  color: #8f959e;
+  line-height: 18px;
+  margin-top: 8px;
+}
+
+.row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+
+.col {
+  display: flex;
+  flex-direction: column;
+}
+
+.btn-row {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 10px;
+}
+
+.action-chip {
+  padding: 6px 12px;
+  margin-right: 8px;
+  margin-bottom: 6px;
+  border-radius: 6px;
+  background-color: #f0f2f5;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.action-chip--primary {
+  background-color: #07c160;
+}
+
+.action-chip__text {
+  font-size: 12px;
+  font-weight: 600;
+  color: #1f2329;
+  line-height: 16px;
+}
+
+.action-chip__text--primary {
+  color: #ffffff;
+}

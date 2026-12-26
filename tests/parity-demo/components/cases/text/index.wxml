@@ -1,0 +1,60 @@
+<case-frame
+  title="text"
+  desc="覆盖 wechat-demo 动态增删行、字号字重、行高垂直居中标尺、嵌套内联 text、多行省略、space 与 user-select。"
+  renderer="{{renderer}}"
+  statusText="{{statusText}}"
+>
+  <view class="card">
+    <text class="card__title">1. 动态增删文本行（对齐 wechat-demo）</text>
+    <scroll-view class="text-box" scroll-y="{{true}}" scroll-top="{{scrollTop}}">
+      <view class="text-box__inner">
+        <text wx:if="{{extraLine.length === 0}}" class="text-placeholder">点击下方 add line 追加文本</text>
+        <block wx:for="{{extraLine}}" wx:key="*this">
+          <text class="text-line">{{item}}</text>
+        </block>
+      </view>
+    </scroll-view>
+    <view class="btn-row">
+      <button class="line-btn" type="primary" size="mini" disabled="{{!canAdd}}" bindtap="onAddLine">add line</button>
+      <button class="line-btn" type="default" size="mini" disabled="{{!canRemove}}" bindtap="onRemoveLine">remove line</button>
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="card__title">2. 字号与字重阶梯</text>
+    <view class="col">
+      <text class="t-12">12px Regular · 小号说明文字 Abc 123</text>
+      <text class="t-14">14px Regular · 正文标准文字 Abc 123</text>
+      <text class="t-16-bold">16px Bold · 标题加粗文字 Abc 123</text>
+      <text class="t-22-bold">22px Bold · 大标题文字 Abc 123</text>
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="card__title">3. 行高垂直居中标尺（红线为几何中线）</text>
+    <view class="ruler-box">
+      <view class="ruler-line"></view>
+      <text class="ruler-text-40">line-height: 40px · 中英文居中基线 Agy</text>
+    </view>
+    <view class="ruler-box ruler-box--tall">
+      <view class="ruler-line"></view>
+      <text class="ruler-text-52">line-height: 52px · 按钮等效行高 Agy</text>
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="card__title">4. 嵌套内联 text、\n 换行与点击事件</text>
+    <text class="inline-paragraph">普通正文包含 <text class="inline-link" bindtap="onTapLink">蓝色可点链接</text>、以及 <text class="inline-strong">加粗强调片段</text> 和 <text class="inline-warn">红色告警文案</text>。</text>
+    <text class="newline-text">{{newlineSample}}</text>
+  </view>
+
+  <view class="card">
+    <text class="card__title">5. 单行/两行省略、space 与 user-select</text>
+    <text class="clamp-1">单行超长文本截断测试：这是一段故意写得很长用来验证单行省略号在 WebView 和 Skyline 下是否一致的测试文本内容。</text>
+    <text class="clamp-2">两行超长文本截断测试：这是一段故意写得很长用来验证两行省略号（-webkit-line-clamp: 2）在 WebView 与 Skyline 渲染模式下换行与省略是否一致的测试文本内容。</text>
+    <text class="space-demo" space="nbsp">nbsp 空格：A   B   C</text>
+    <text class="space-demo" space="ensp">ensp 空格：A B C</text>
+    <text class="space-demo" space="emsp">emsp 空格：A B C</text>
+    <text class="space-demo" user-select="{{true}}">user-select=true：长按可选择此段文本</text>
+  </view>
+</case-frame>

@@ -1,0 +1,63 @@
+<view class="home">
+  <view class="hero">
+    <view class="hero__top">
+      <text class="hero__title">Tiny Parity Demo</text>
+      <text class="hero__meta">39 Tags · 30 Cases</text>
+    </view>
+    <text class="hero__desc">同一组件源码同时运行于 WebView 与 Skyline 壳页，支持微信 IDE 与 Tiny 双渲染模式直连对拍。</text>
+    <view class="hero__env">
+      <text class="hero__env-text">SDK {{sdkVersion}} · {{platform}} · {{windowSize}}</text>
+    </view>
+  </view>
+
+  <view class="filter-bar">
+    <view
+      wx:for="{{filters}}"
+      wx:key="*this"
+      class="filter-pill {{activePriority === item ? 'filter-pill--active' : ''}}"
+      data-priority="{{item}}"
+      bindtap="onSelectPriority"
+    >
+      <text class="filter-pill__text {{activePriority === item ? 'filter-pill__text--active' : ''}}">{{item}}</text>
+    </view>
+  </view>
+
+  <view class="group" wx:for="{{visibleGroups}}" wx:key="priority">
+    <view class="group__header">
+      <text class="group__title">{{item.title}}</text>
+      <text class="group__sub">{{item.subtitle}}</text>
+    </view>
+
+    <view class="card-list">
+      <view class="case-row" wx:for="{{item.items}}" wx:for-item="entry" wx:key="id">
+        <view class="case-row__info">
+          <view class="case-row__name-line">
+            <text class="case-row__priority case-row__priority--{{item.priority}}">{{item.priority}}</text>
+            <text class="case-row__name">{{entry.name}}</text>
+          </view>
+          <text class="case-row__desc">{{entry.desc}}</text>
+        </view>
+        <view class="case-row__actions">
+          <view
+            class="launch-btn launch-btn--webview"
+            hover-class="launch-btn--hover"
+            data-id="{{entry.id}}"
+            data-renderer="webview"
+            bindtap="onOpenCase"
+          >
+            <text class="launch-btn__text launch-btn__text--webview">WebView</text>
+          </view>
+          <view
+            class="launch-btn launch-btn--skyline"
+            hover-class="launch-btn--hover"
+            data-id="{{entry.id}}"
+            data-renderer="skyline"
+            bindtap="onOpenCase"
+          >
+            <text class="launch-btn__text launch-btn__text--skyline">Skyline</text>
+          </view>
+        </view>
+      </view>
+    </view>
+  </view>
+</view>

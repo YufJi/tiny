@@ -1,0 +1,12 @@
+@import "../../../common/case.wxss";
+
+.stage { position: relative; width: 100%; height: 150px; border-radius: 10px; overflow: hidden; }
+.stage__bg { width: 100%; height: 100%; }
+.overlay { position: absolute; left: 12px; right: 12px; bottom: 12px; background-color: rgba(17, 24, 39, 0.78); border-radius: 8px; padding: 8px 12px; display: flex; flex-direction: row; align-items: center; }
+.overlay__icon { width: 24px; height: 24px; border-radius: 4px; margin-right: 8px; flex-shrink: 0; }
+.overlay__text { color: #ffffff; font-size: 13px; }
+.cv-row { display: flex; flex-direction: row; width: 100%; height: 64px; border-radius: 8px; overflow: hidden; }
+.cv-bar { flex: 1; height: 64px; display: flex; flex-direction: row; align-items: center; justify-content: center; color: #ffffff; font-size: 15px; font-weight: 700; text-align: center; line-height: 64px; }
+.cv-bar--1 { background-color: #07c160; }
+.cv-bar--2 { background-color: #1677ff; }
+.cv-bar--3 { background-color: #fa8c16; }

@@ -1,0 +1,17 @@
+@import "../../../common/case.wxss";
+
+
+.field-block { margin-bottom: 12px; display: flex; flex-direction: column; }
+.field-block--last { margin-bottom: 0; }
+.field-row { margin-bottom: 12px; display: flex; flex-direction: row; align-items: center; justify-content: space-between; }
+.field-label { font-size: 13px; color: #4e5969; margin-bottom: 6px; }
+.inline-row { display: flex; flex-direction: row; align-items: center; flex-wrap: wrap; }
+.inline-opt { display: flex; flex-direction: row; align-items: center; margin-right: 16px; }
+.opt-txt { margin-left: 6px; font-size: 13px; color: #1f2329; }
+.opt-txt--mr { margin-right: 14px; }
+.field-input { width: 100%; height: 38px; padding: 0 10px; border: 1px solid #d0d7de; border-radius: 6px; box-sizing: border-box; font-size: 14px; }
+.for-label { margin-left: 6px; font-size: 13px; color: #1677ff; }
+.for-label--mt { margin-left: 0; margin-top: 6px; }
+.multi-label { display: flex; flex-direction: column; }
+.form-btns { margin-top: 8px; display: flex; flex-direction: row; align-items: center; }
+.form-btn { margin-right: 10px; }

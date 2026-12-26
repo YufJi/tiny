@@ -1,0 +1,18 @@
+<view class="frame">
+  <view class="frame__header">
+    <view class="frame__title-row">
+      <text class="frame__title">{{title}}</text>
+      <view class="frame__badge frame__badge--{{renderer}}">
+        <text class="frame__badge-text">{{renderer === 'skyline' ? 'Skyline' : 'WebView'}}</text>
+      </view>
+    </view>
+    <text wx:if="{{desc}}" class="frame__desc">{{desc}}</text>
+  </view>
+  <view wx:if="{{statusText}}" class="frame__status">
+    <text class="frame__status-label">EVENT</text>
+    <text class="frame__status-text">{{statusText}}</text>
+  </view>
+  <view class="frame__body">
+    <slot />
+  </view>
+</view>

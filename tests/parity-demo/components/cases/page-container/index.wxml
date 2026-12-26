@@ -1,0 +1,43 @@
+<case-frame
+  title="page-container"
+  desc="严格超集 wechat-demo：bottom/center/top/right 四方向、round 圆角开关、overlay 遮罩与 overlay-style 样式切换。"
+  renderer="{{renderer}}"
+  statusText="{{statusText}}"
+>
+  <view class="card">
+    <text class="card__title">1. 弹出方向（对齐 wechat-demo）</text>
+    <view class="btn-row">
+      <view class="action-chip action-chip--primary" data-pos="bottom" bindtap="onOpen"><text class="action-chip__text action-chip__text--primary">底部 Bottom</text></view>
+      <view class="action-chip" data-pos="center" bindtap="onOpen"><text class="action-chip__text">居中 Center</text></view>
+      <view class="action-chip" data-pos="top" bindtap="onOpen"><text class="action-chip__text">顶部 Top</text></view>
+      <view class="action-chip" data-pos="right" bindtap="onOpen"><text class="action-chip__text">右侧 Right</text></view>
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="card__title">2. 圆角与遮罩配置</text>
+    <view class="btn-row">
+      <view class="action-chip" bindtap="onToggleRound"><text class="action-chip__text">round: {{round ? '圆角' : '直角'}}</text></view>
+      <view class="action-chip" bindtap="onToggleOverlay"><text class="action-chip__text">overlay: {{overlay ? '有遮罩' : '无遮罩'}}</text></view>
+      <view class="action-chip" data-style="dark" bindtap="onOverlayTheme"><text class="action-chip__text">深色遮罩</text></view>
+      <view class="action-chip" data-style="light" bindtap="onOverlayTheme"><text class="action-chip__text">浅色遮罩</text></view>
+    </view>
+  </view>
+
+  <page-container
+    show="{{show}}"
+    position="{{position}}"
+    round="{{round}}"
+    overlay="{{overlay}}"
+    overlay-style="{{overlayStyle}}"
+    bind:afterenter="onAfterEnter"
+    bind:afterleave="onAfterLeave"
+    bind:clickoverlay="onClickOverlay"
+  >
+    <view class="sheet">
+      <text class="sheet__title">page-container ({{position}})</text>
+      <text class="sheet__desc">round={{round ? 'true' : 'false'}} · overlay={{overlay ? 'true' : 'false'}}</text>
+      <button type="primary" size="mini" bindtap="onClose">关闭容器</button>
+    </view>
+  </page-container>
+</case-frame>

@@ -1,0 +1,59 @@
+<case-frame
+  title="button"
+  desc="严格超集 wechat-demo：全 type/plain/disabled/loading/mini、全部 open-type 按钮、行高居中标尺与禁用拦截。"
+  renderer="{{renderer}}"
+  statusText="{{statusText}}"
+>
+  <view class="card">
+    <text class="card__title">1. 标准按钮（primary / default / warn 全态）</text>
+    <view class="btn-stack">
+      <button class="demo-btn" type="primary" data-label="primary-normal" bindtap="onTapButton">页面主操作 Normal</button>
+      <button class="demo-btn" type="primary" loading="{{loading}}" data-label="primary-loading" bindtap="onToggleLoading">页面主操作 Loading</button>
+      <button class="demo-btn" type="primary" disabled="{{true}}" data-label="primary-disabled" bindtap="onTapButton">页面主操作 Disabled</button>
+      <button class="demo-btn" type="default" data-label="default-normal" bindtap="onTapButton">页面次要操作 Normal</button>
+      <button class="demo-btn" type="default" loading="{{true}}" data-label="default-loading" bindtap="onTapButton">页面次要操作 Loading</button>
+      <button class="demo-btn" type="default" disabled="{{true}}" data-label="default-disabled" bindtap="onTapButton">页面次要操作 Disabled</button>
+      <button class="demo-btn" type="warn" data-label="warn-normal" bindtap="onTapButton">警告类操作 Normal</button>
+      <button class="demo-btn" type="warn" loading="{{true}}" data-label="warn-loading" bindtap="onTapButton">警告类操作 Loading</button>
+      <button class="demo-btn" type="warn" disabled="{{true}}" data-label="warn-disabled" bindtap="onTapButton">警告类操作 Disabled</button>
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="card__title">2. 镂空按钮（plain & plain+disabled）</text>
+    <view class="btn-stack">
+      <button class="demo-btn" type="primary" plain="{{true}}" data-label="primary-plain" bindtap="onTapButton">按钮</button>
+      <button class="demo-btn" type="primary" plain="{{true}}" disabled="{{true}}" data-label="primary-plain-disabled" bindtap="onTapButton">不可点击的按钮</button>
+      <button class="demo-btn" type="default" plain="{{true}}" data-label="default-plain" bindtap="onTapButton">按钮</button>
+      <button class="demo-btn" type="default" plain="{{true}}" disabled="{{true}}" data-label="default-plain-disabled" bindtap="onTapButton">按钮</button>
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="card__title">3. mini 尺寸横排与文字垂直居中标尺</text>
+    <view class="mini-row">
+      <button class="mini-btn" type="primary" size="mini" data-label="mini-primary" bindtap="onTapButton">按钮</button>
+      <button class="mini-btn" type="default" size="mini" data-label="mini-default" bindtap="onTapButton">按钮</button>
+      <button class="mini-btn" type="warn" size="mini" data-label="mini-warn" bindtap="onTapButton">按钮</button>
+      <button class="mini-btn" type="primary" size="mini" loading="{{true}}" data-label="mini-loading" bindtap="onTapButton">加载</button>
+    </view>
+    <view class="btn-ruler">
+      <button class="ruler-btn" type="primary" data-label="ruler-btn" bindtap="onTapButton">中英文居中基线 Button Agy</button>
+      <view class="btn-ruler__line"></view>
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="card__title">4. 开放能力按钮（open-type，对齐 wechat-demo）</text>
+    <view class="btn-stack">
+      <button class="demo-btn" type="primary" open-type="contact" bindcontact="onOpenTypeEvent" data-label="contact">打开客服会话</button>
+      <button class="demo-btn" type="primary" open-type="share" data-label="share" bindtap="onTapButton">触发用户转发</button>
+      <button class="demo-btn" type="primary" open-type="getPhoneNumber" bindgetphonenumber="onOpenTypeEvent" data-label="getPhoneNumber">获取用户手机号</button>
+      <button class="demo-btn" type="primary" open-type="getRealtimePhoneNumber" bindgetrealtimephonenumber="onOpenTypeEvent" data-label="getRealtimePhoneNumber">用户手机号实时验证</button>
+      <button class="demo-btn" type="primary" open-type="getUserInfo" bindgetuserinfo="onOpenTypeEvent" data-label="getUserInfo">获取用户信息</button>
+      <button class="demo-btn" type="primary" open-type="chooseAvatar" bindchooseavatar="onOpenTypeEvent" data-label="chooseAvatar">获取用户头像</button>
+      <button class="demo-btn" type="primary" open-type="openSetting" bindopensetting="onOpenTypeEvent" data-label="openSetting">打开设置授权页</button>
+      <button class="demo-btn" type="primary" open-type="feedback" data-label="feedback" bindtap="onTapButton">打开意见反馈</button>
+    </view>
+  </view>
+</case-frame>
