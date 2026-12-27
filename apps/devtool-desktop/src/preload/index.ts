@@ -8,7 +8,7 @@ import {
   type DesktopSkylinePointerPayload,
   type TinyDesktopBridge,
 } from '../shared/protocol.js'
-import type { SimulatorSurfaceLayout } from '@tiny/devtool-simulator'
+import type { SimulatorSurfaceLayout } from '@tiny-devkit/devtool-simulator'
 
 /**
  * Copy the newest RGBA8888 frame from the double-buffered `"TSFM"` shared memory

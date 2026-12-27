@@ -4,7 +4,7 @@ import {
   TINY_ENGINE_NAMING,
   type Manifest,
   type PageArtifact,
-} from '@tiny/manifest'
+} from '@tiny-devkit/manifest'
 import { readComponentGenerics } from '../../../component/component-generics'
 import { parsePureDataPattern } from '../../../component/definition/pure-data'
 import type {
@@ -29,7 +29,7 @@ import type { AttributeTransformHook } from '../composed-backend'
 /**
  * Host/glue-supplied built-in component & UA stylesheet provider for a renderer.
  *
- * Keeps `@tiny/runtime` free of concrete UI component implementations: hosts
+ * Keeps `@tiny-devkit/runtime` free of concrete UI component implementations: hosts
  * compose and pass their renderer-specific built-in components into
  * `bootServiceThread({ builtinComponents })`.
  */

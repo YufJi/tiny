@@ -12,7 +12,7 @@ TINY_DEVTOOL_PORT=8090 pnpm dev:devtool
 # http://localhost:8090/（8080 被占用时）
 ```
 
-`dev:devtool` 会先构建 `@tiny/web-sdk`，再扫描 `tests/apps/*` 与 `tests/e2e/*`
+`dev:devtool` 会先构建 `@tiny-devkit/web-sdk`，再扫描 `tests/apps/*` 与 `tests/e2e/*`
 （要求目录内存在 `app.json`），为每个测试应用启动一个 watcher，把产物写到
 `apps/devtool/static/runtime/apps/<app>/generated`，再启动
 Vite dev server。首次打开显示测试小程序列表；点击某个应用启动，列表会自动展示已保活/后台
@@ -85,7 +85,7 @@ pnpm compile:devtool:all
 
 devtool 采用**一页一 iframe** 的 render 方式，而不是所有页面共用一个 render 帧：
 
-- 线程由 `@tiny/web-sdk` 启动：service 只有一个 iframe，每个页面各自创建一个 blob render iframe
+- 线程由 `@tiny-devkit/web-sdk` 启动：service 只有一个 iframe，每个页面各自创建一个 blob render iframe
 - `navigateTo` 为新页面创建独立 iframe，页面拥有自己的 glass-easel 组件树、DOM 和滚动容器
 - 每个页面 iframe 只注册全局 app 样式（如 `app.wxss`）、当前页面样式和递归组件样式，不加载 manifest 中其他页面的样式
 - 旧页面 iframe 不销毁，只隐藏（`data-state="hidden"`）；返回时直接恢复该 iframe，
@@ -148,7 +148,7 @@ src/
 ```
 
 - 每个应用一个 `DevtoolRuntimeClient`；`RuntimePanel` 管理 LRU 会话池和 DOM surface
-- 每个应用通过 `@tiny/web-sdk` 的 `mountTinyProgram` 启动，SDK 负责线程文档、默认宿主 API、
+- 每个应用通过 `@tiny-devkit/web-sdk` 的 `mountTinyProgram` 启动，SDK 负责线程文档、默认宿主 API、
   页面栈和多 render 帧；调试器只提供导航/页面类 API 覆盖
 - 生命周期控制、导航、状态投影和页面状态快照仍在 app 内的 `runtimeClient.ts`
 - 面板只通过 client 订阅状态和发送控制命令

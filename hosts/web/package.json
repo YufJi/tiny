@@ -1,5 +1,5 @@
 {
-  "name": "@tiny/host-web",
+  "name": "@tiny-devkit/host-web",
   "version": "1.0.0",
   "description": "Web host adapters for Tiny (browser iframes, WebView entries, canvas, DOM renderer)",
   "files": ["dist"],
@@ -21,16 +21,16 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@tiny/bridge": "workspace:*",
-    "@tiny/runtime": "workspace:*",
-    "@tiny/api": "workspace:*",
-    "@tiny/css-units": "workspace:*",
-    "@tiny/manifest": "workspace:*",
-    "@tiny/components-web": "workspace:*"
+    "@tiny-devkit/bridge": "workspace:*",
+    "@tiny-devkit/runtime": "workspace:*",
+    "@tiny-devkit/api": "workspace:*",
+    "@tiny-devkit/css-units": "workspace:*",
+    "@tiny-devkit/manifest": "workspace:*",
+    "@tiny-devkit/components-web": "workspace:*"
   },
   "devDependencies": {
     "typescript": "^6.0.3",
-    "@tiny/template-compiler": "workspace:^",
+    "@tiny-devkit/template-compiler": "workspace:^",
     "vitest": "^1.6.1",
     "glass-easel": "1.1.0"
   },

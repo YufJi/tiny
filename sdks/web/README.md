@@ -1,4 +1,4 @@
-# @tiny/web-sdk
+# @tiny-devkit/web-sdk
 
 把小程序的编译产物嵌进 Web 页面。SDK 负责创建 service/render 线程、初始化
 HostCore wasm、组装宿主 API、加载 manifest 与资源；接入方只提供容器和产物目录。
@@ -6,13 +6,13 @@ HostCore wasm、组装宿主 API、加载 manifest 与资源；接入方只提�
 当前不发布公共 npm；该包在 monorepo 内通过 workspace 消费，本地打包与 tarball
 分发见仓库的 `docs/packaging.md`。
 
-包还提供一个把全部依赖打包进单文件的 ESM 入口 `@tiny/web-sdk/browser`，
+包还提供一个把全部依赖打包进单文件的 ESM 入口 `@tiny-devkit/web-sdk/browser`，
 供直接以 `<script type="module">` 引用的静态页面或无需再打包 SDK 的宿主使用。
 本地开发请使用 `tiny dev`，它启动的是随 CLI 分发的完整 devtool。
 
 ## 使用
 
-先用 `@tiny/cli` 编译小程序：
+先用 `@tiny-devkit/cli` 编译小程序：
 
 ```bash
 tiny build ./my-miniprogram --out public/miniprogram
@@ -21,7 +21,7 @@ tiny build ./my-miniprogram --out public/miniprogram
 然后挂载：
 
 ```ts
-import { mountTinyProgram } from '@tiny/web-sdk'
+import { mountTinyProgram } from '@tiny-devkit/web-sdk'
 
 const program = await mountTinyProgram({
   container: document.getElementById('app')!,
@@ -136,7 +136,7 @@ render 内置组件发出的宿主请求（例如模拟器 picker）。快照、
 - `system.info`、`account.info`、`storage.*`
 - DOM 上的 `toast`、`loading`、`modal`、`actionSheet`
 - `request`、文件系统、媒体选择、音频、socket、worker、传感器、扫码等
-  `@tiny/host-web` 已实现的 Web 适配
+  `@tiny-devkit/host-web` 已实现的 Web 适配
 - `page.scrollTo`（基于活动页 iframe 滚动）
 
 `wx.login` 和 `wx.getUserProfile` 默认返回可覆盖的 mock 数据，方便联调；生产接入

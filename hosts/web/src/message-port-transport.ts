@@ -1,7 +1,7 @@
-import { ProtocolError } from '@tiny/bridge'
-import { createTransportFrame } from '@tiny/bridge'
-import type { Transport, TransportFrame } from '@tiny/bridge'
-import { validateTransportFrame } from '@tiny/bridge'
+import { ProtocolError } from '@tiny-devkit/bridge'
+import { createTransportFrame } from '@tiny-devkit/bridge'
+import type { Transport, TransportFrame } from '@tiny-devkit/bridge'
+import { validateTransportFrame } from '@tiny-devkit/bridge'
 
 export type MessagePortLike = {
   postMessage(message: unknown): void;

@@ -1,4 +1,4 @@
-import type { BuiltinHostEventSource } from '@tiny/components-web'
+import type { BuiltinHostEventSource } from '@tiny-devkit/components-web'
 import { BROWSER_RUNTIME_NAMES } from '../naming'
 
 type HostEventListener = (payload: unknown) => void

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { BridgeConnection, createInMemoryTransportPair } from '@tiny/bridge'
+import { BridgeConnection, createInMemoryTransportPair } from '@tiny-devkit/bridge'
 import { bootTreeThread } from '../src/render/thread'
 import {
   COMPONENT_CONTROL,

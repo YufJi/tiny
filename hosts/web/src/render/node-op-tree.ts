@@ -1,4 +1,4 @@
-import type { NodeOperation, NodeOpId } from '@tiny/runtime'
+import type { NodeOperation, NodeOpId } from '@tiny-devkit/runtime'
 
 export type MirrorNodeKind =
   | 'element'

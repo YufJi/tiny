@@ -2,7 +2,7 @@ import type {
   CanvasNodeHandle,
   CanvasNodeRequest,
   ServiceCanvasAdapter,
-} from '@tiny/api'
+} from '@tiny-devkit/api'
 
 /**
  * iOS Canvas 2D adapter.

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import { TmplGroup } from '@tiny/template-compiler'
-import { WECHAT_RUNTIME_COMPATIBILITY, type Manifest } from '@tiny/manifest'
+import { TmplGroup } from '@tiny-devkit/template-compiler'
+import { WECHAT_RUNTIME_COMPATIBILITY, type Manifest } from '@tiny-devkit/manifest'
 import { LogicTreeAdapter } from '../src/service/logic-tree/adapter'
 import { normalizeComponentDefinition } from '../src/component/component-definition'
 import { buildComponentSchemas } from '../src/service/render-bridge/component-schema'

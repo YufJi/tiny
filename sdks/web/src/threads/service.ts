@@ -1,6 +1,6 @@
-import { createApiHost } from '@tiny/api'
-import type { ApiContext, ApiHost, SystemInfo } from '@tiny/api'
-import { bootServiceEntry } from '@tiny/host-web'
+import { createApiHost } from '@tiny-devkit/api'
+import type { ApiContext, ApiHost, SystemInfo } from '@tiny-devkit/api'
+import { bootServiceEntry } from '@tiny-devkit/host-web'
 import { createTinyArtifactLoader } from '../artifacts'
 import { resolveSafeAreaCss } from './safe-area'
 import {

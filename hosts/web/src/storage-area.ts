@@ -1,4 +1,4 @@
-import type { StorageValues } from '@tiny/api'
+import type { StorageValues } from '@tiny-devkit/api'
 
 /**
  * Persistent `wx.*Storage` area for a browser host.

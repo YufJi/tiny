@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import type { InspectNode } from '@tiny/runtime'
+import type { InspectNode } from '@tiny-devkit/runtime'
 import { projectComponentTree } from '../src/componentTree'
 
 type NodeOptions = Partial<Omit<InspectNode, 'children'>> & { children?: InspectNode[] }

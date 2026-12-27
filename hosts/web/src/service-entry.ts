@@ -1,13 +1,13 @@
-import { createApiHost, createGlobalEventHub } from '@tiny/api'
-import { DIAGNOSTIC_CODES } from '@tiny/manifest'
-import type { ApiContext, ApiHost } from '@tiny/api'
-import { connectHostBridge, installHostBridge } from '@tiny/bridge'
-import type { TransportFrame } from '@tiny/bridge'
+import { createApiHost, createGlobalEventHub } from '@tiny-devkit/api'
+import { DIAGNOSTIC_CODES } from '@tiny-devkit/manifest'
+import type { ApiContext, ApiHost } from '@tiny-devkit/api'
+import { connectHostBridge, installHostBridge } from '@tiny-devkit/bridge'
+import type { TransportFrame } from '@tiny-devkit/bridge'
 import {
   bootServiceThread,
   type ServiceThreadOptions,
   type ServiceThreadRuntime,
-} from '@tiny/runtime'
+} from '@tiny-devkit/runtime'
 import { createBrowserCanvasAdapter, installBrowserCanvasCompat } from './canvas-bridge'
 import { listenForRuntimePort } from './runtime-port'
 import { answerSyncFrame } from './sync-frame'

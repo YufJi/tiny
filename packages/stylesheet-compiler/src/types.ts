@@ -1,6 +1,6 @@
 // types.ts — public types for glass-easel-stylesheet-compiler-js
 
-import { TINY_ENGINE_NAMING } from '@tiny/manifest'
+import { TINY_ENGINE_NAMING } from '@tiny-devkit/manifest'
 
 /** Error level, ordered from informational to fatal. */
 export const enum ParseErrorLevel {

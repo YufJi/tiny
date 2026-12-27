@@ -1,4 +1,4 @@
-import type { RuntimeManifest } from '@tiny/runtime'
+import type { RuntimeManifest } from '@tiny-devkit/runtime'
 
 /**
  * One compiled fixture in the shared artifact tree.

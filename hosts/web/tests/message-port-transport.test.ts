@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { BridgeConnection } from '@tiny/bridge'
+import { BridgeConnection } from '@tiny-devkit/bridge'
 import { createHostMessageChannelPair, createMessagePortTransport } from '../src/message-port-transport'
 
 describe('message-port transport glue', () => {

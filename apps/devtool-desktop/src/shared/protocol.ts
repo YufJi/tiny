@@ -1,4 +1,4 @@
-import type { SimulatorSurfaceLayout } from '@tiny/devtool-simulator'
+import type { SimulatorSurfaceLayout } from '@tiny-devkit/devtool-simulator'
 
 export type DesktopRendererKind = 'webview' | 'skyline'
 

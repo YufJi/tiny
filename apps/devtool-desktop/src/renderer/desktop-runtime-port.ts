@@ -1,4 +1,4 @@
-import type { SimulatorRuntimePort, SimulatorSurfaceLayout } from '@tiny/devtool-simulator'
+import type { SimulatorRuntimePort, SimulatorSurfaceLayout } from '@tiny-devkit/devtool-simulator'
 import type { DesktopRendererKind, TinyDesktopBridge } from '../shared/protocol.js'
 
 export interface SkylineSurfaceController {
@@ -16,7 +16,7 @@ export interface SkylineSurfaceController {
  * - Headless Flutter Embedder + WebGL `<canvas>` (`renderer === 'skyline'`).
  *
  * Ensures mixed WebView <-> Skyline navigation stacks share the exact same
- * `@tiny/devtool-simulator` device chrome, safe-area scaling, tabBar, and
+ * `@tiny-devkit/devtool-simulator` device chrome, safe-area scaling, tabBar, and
  * WXML Elements inspection surface.
  */
 export class DesktopHybridRuntimePort implements SimulatorRuntimePort {

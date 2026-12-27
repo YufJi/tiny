@@ -1,4 +1,4 @@
-import { TINY_ENGINE_NAMING } from '@tiny/manifest'
+import { TINY_ENGINE_NAMING } from '@tiny-devkit/manifest'
 
 /**
  * Service-side render update queue.

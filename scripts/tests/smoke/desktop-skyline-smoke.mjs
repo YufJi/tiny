@@ -3,10 +3,10 @@
  * Real Electron + libflutter_engine Desktop Skyline smoke test (ADR-0036 Phase 4).
  *
  * Verifies the complete desktop Skyline pipeline:
- *   1. `@tiny/cli` compiles `tests/parity-demo` (including `.fpcssb` bincode)
+ *   1. `@tiny-devkit/cli` compiles `tests/parity-demo` (including `.fpcssb` bincode)
  *   2. Real Electron `BrowserWindow` + `preload.cjs` + isolated `utilityProcess`
- *   3. `@tiny/desktop-skyline-embedder` N-API `.node` addon dynamically loads real
- *      `libflutter_engine` / `FlutterMacOS` and boots `sdks/flutter/skyline_flutter`
+ *   3. `@tiny-devkit/desktop-skyline-embedder` N-API `.node` addon dynamically loads real
+ *      `libflutter_engine` / `FlutterMacOS` and boots `renderers/skyline-flutter`
  *   4. Rust `skyline-core` + Flutter Skia renders non-blank RGBA pixels into `"TSFM"`
  *      double-buffered shared memory -> Renderer `SkylineWebGLSurface`
  *   5. Hit-test inspection (`inspectPoint`) resolves the rendered Skyline node
@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const rootDir = path.resolve(__dirname, '../../..')
 const desktopDir = path.join(rootDir, 'apps/devtool-desktop')
-const flutterModuleDir = path.join(rootDir, 'sdks/flutter/skyline_flutter')
+const flutterModuleDir = path.join(rootDir, 'renderers/skyline-flutter')
 
 function findFlutterArtifacts() {
   let engineLib = process.env.TINY_FLUTTER_ENGINE_LIB || ''
@@ -74,16 +74,16 @@ async function main() {
   assert.ok(icuData && fs.existsSync(icuData), `icudtl.dat not found (set TINY_FLUTTER_ICU_DATA). Got: ${icuData}`)
   assert.ok(
     fs.existsSync(path.join(assetsDir, 'kernel_blob.bin')),
-    `Flutter assets missing kernel_blob.bin at ${assetsDir}. Run 'flutter build bundle' in sdks/flutter/skyline_flutter.`,
+    `Flutter assets missing kernel_blob.bin at ${assetsDir}. Run 'flutter build bundle' in renderers/skyline-flutter.`,
   )
 
-  // Compile tests/parity-demo using @tiny/cli to obtain real .fpcssb stylesheets.
+  // Compile tests/parity-demo using @tiny-devkit/cli to obtain real .fpcssb stylesheets.
   const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), 'tiny-desktop-smoke-'))
   const smokeReportPath = path.join(tmpOut, 'smoke-report.json')
   const screenshotPath = path.join(rootDir, '.cache/desktop-skyline-smoke.png')
   fs.mkdirSync(path.dirname(screenshotPath), { recursive: true })
 
-  const { compileMiniProgram } = await import('../../../tools/cli/dist/index.js')
+  const { compileMiniProgram } = await import('../../../packages/compiler/dist/index.js')
   const buildResult = await compileMiniProgram({
     sourceDir: path.join(rootDir, 'tests/parity-demo'),
     outputDir: tmpOut,

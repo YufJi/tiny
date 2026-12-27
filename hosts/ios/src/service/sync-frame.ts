@@ -4,8 +4,8 @@ import {
   createTransportFrame,
   toProtocolErrorPayload,
   validateTransportFrame,
-} from '@tiny/bridge'
-import type { ProtocolMessage, ProtocolReplyPayload, TransportFrame } from '@tiny/bridge'
+} from '@tiny-devkit/bridge'
+import type { ProtocolMessage, ProtocolReplyPayload, TransportFrame } from '@tiny-devkit/bridge'
 
 /**
  * Answer one synchronous request frame.

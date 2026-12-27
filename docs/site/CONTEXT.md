@@ -120,4 +120,4 @@ pnpm site:check    # build + validate the published output
 ```
 
 `website/tests/parse.test.mjs` covers the parser contract; run it with
-`pnpm --filter @tiny/website test`.
+`pnpm --filter @tiny-devkit/website test`.

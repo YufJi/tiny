@@ -1,5 +1,5 @@
 {
-  "name": "@tiny/desktop-skyline-embedder",
+  "name": "@tiny-devkit/desktop-skyline-embedder",
   "version": "0.1.0",
   "private": true,
   "description": "Node-API (.node) bindings for Tiny Skyline CSS bincode compiler and Desktop Headless Flutter Embedder",

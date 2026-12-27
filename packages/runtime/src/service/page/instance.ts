@@ -9,7 +9,7 @@ import type {
   ComponentLifecycleName,
   NormalizedComponentDefinition,
 } from '../../component/definition/types'
-import { DIAGNOSTIC_CODES } from '@tiny/manifest'
+import { DIAGNOSTIC_CODES } from '@tiny-devkit/manifest'
 import type { MiniProgramPropertyType } from '../../component/schema'
 import type { RuntimePageLifecyclePhase } from '../../shared/diagnostics'
 import type { MiniProgramRouter } from './router'

@@ -1,5 +1,5 @@
-import { WasmHostCore, initSync } from '@tiny/host-core-wasm'
-import type { WasmHostCoreFactory } from '@tiny/host-web'
+import { WasmHostCore, initSync } from '@tiny-devkit/host-core-wasm'
+import type { WasmHostCoreFactory } from '@tiny-devkit/host-web'
 import { TinyWebSdkError, describeError } from './errors'
 import { hostCoreWasmBase64 } from './generated/host-core-wasm'
 

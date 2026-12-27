@@ -1,4 +1,4 @@
-declare module '@tiny/devtool-simulator' {
+declare module '@tiny-devkit/devtool-simulator' {
   export type SimulatorRect = {
     x: number
     y: number

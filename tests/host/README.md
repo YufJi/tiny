@@ -20,7 +20,7 @@ pnpm dev:glass-easel                     # compile demo + Vite on :5173
 pnpm dev:wechat-demo                     # compile the WeChat subset + Vite on :5174
 ```
 
-- `src/host.ts` mounts each fixture through `@tiny/web-sdk` and exposes
+- `src/host.ts` mounts each fixture through `@tiny-devkit/web-sdk` and exposes
   `window.__tinyRuntime` with the diagnostics/storage surfaces Playwright reads.
 - `src/test-app.ts` reads `generated/apps.json`, resolves `?app=` (default: the
   first registry entry) and loads that fixture's manifest.

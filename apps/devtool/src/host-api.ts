@@ -1,4 +1,4 @@
-import type { HostApiHandlers, SyncApiHandlers } from '@tiny/api'
+import type { HostApiHandlers, SyncApiHandlers } from '@tiny-devkit/api'
 
 export type DevtoolNavigationAction =
   | 'title'
@@ -28,7 +28,7 @@ export type DevtoolApiHost = {
  * Debugger-specific host API overrides.
  *
  * General browser APIs (storage, network, media, filesystem, workers, overlays,
- * system facts, …) come from `@tiny/web-sdk`. This module only adds the chrome
+ * system facts, …) come from `@tiny-devkit/web-sdk`. This module only adds the chrome
  * and page capabilities the debugger visualises in its host UI.
  */
 export function createDevtoolApiHost(options: DevtoolApiOptions = {}): DevtoolApiHost {

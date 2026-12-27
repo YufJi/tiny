@@ -1,5 +1,5 @@
 {
-  "name": "@tiny/host-ios",
+  "name": "@tiny-devkit/host-ios",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -12,11 +12,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@tiny/bridge": "workspace:*",
-    "@tiny/runtime": "workspace:*",
-    "@tiny/api": "workspace:*",
-    "@tiny/host-web": "workspace:*",
-    "@tiny/components-skyline": "workspace:*",
+    "@tiny-devkit/bridge": "workspace:*",
+    "@tiny-devkit/runtime": "workspace:*",
+    "@tiny-devkit/api": "workspace:*",
+    "@tiny-devkit/host-web": "workspace:*",
+    "@tiny-devkit/components-skyline": "workspace:*",
     "glass-easel": "1.1.0"
   },
   "devDependencies": {

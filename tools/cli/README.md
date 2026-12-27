@@ -1,4 +1,4 @@
-# @tiny/cli
+# @tiny-devkit/cli
 
 Mini-program compiler: source directory → glass-easel runtime artifacts and a
 versioned manifest.
@@ -21,7 +21,7 @@ are supported.
 ## Usage
 
 ```ts
-import { compileMiniProgram } from '@tiny/cli'
+import { compileMiniProgram } from '@tiny-devkit/cli'
 
 const result = await compileMiniProgram({
   sourceDir: 'tests/apps/mini',
@@ -50,15 +50,15 @@ The compiler writes:
 - `styles/` — compiled WXSS (+ source maps)
 - `scripts/` — transpiled scripts (+ source maps)
 
-Manifest and artifact types live in `@tiny/manifest`, so runtime and tooling
+Manifest and artifact types live in `@tiny-devkit/manifest`, so runtime and tooling
 share one contract.
 
 ## Development
 
 ```bash
-pnpm --filter @tiny/cli build
-pnpm --filter @tiny/cli test
-pnpm --filter @tiny/cli typecheck
+pnpm --filter @tiny-devkit/cli build
+pnpm --filter @tiny-devkit/cli test
+pnpm --filter @tiny-devkit/cli typecheck
 ```
 
 The source repository also needs the devtool shell for `tiny dev`:
@@ -82,5 +82,5 @@ Source layout:
 - `src/compiler/template-source.ts` — WXML pre-passes (image inlining, `animation`, scope markers)
 - `src/compiler/module-specifiers.ts` — extensionless import rewriting for ESM hosts
 - `src/compiler/extensions.ts` — extension matching helpers
-- `src/types.ts` — compiler options/results; re-exports `@tiny/manifest`
+- `src/types.ts` — compiler options/results; re-exports `@tiny-devkit/manifest`
 - `src/utils.ts` — path/JSON helpers

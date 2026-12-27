@@ -8,7 +8,7 @@ devtool. Android is deferred; its adapter will use the same FFI contract.
 
 The protocol layer now includes the host-side `BridgeConnection` state machine
 (handshake, call/control/reply, events and timeouts) plus a golden frame emitted
-by the JavaScript `@tiny/bridge` implementation.
+by the JavaScript `@tiny-devkit/bridge` implementation.
 
 `HostCore` now performs service bootstrap, creates and binds a page render
 connection, sends `page.ready`, and parks/replays page tree events until the
@@ -33,7 +33,7 @@ static libraries.
 ```bash
 cargo test --manifest-path native/Cargo.toml --workspace
 cargo build --manifest-path native/host-core-wasm/Cargo.toml --target wasm32-unknown-unknown
-pnpm --filter @tiny/host-core-wasm build   # generates committed wasm-bindgen bindings (requires wasm-pack)
+pnpm --filter @tiny-devkit/host-core-wasm build   # generates committed wasm-bindgen bindings (requires wasm-pack)
 pnpm host-core:wasm:build                             # root alias
 pnpm host-core:wasm:dev                               # dev bindings
 ```
@@ -51,13 +51,13 @@ native/host-core-ffi/   # UniFFI for Swift (and future Kotlin)
 Generate the bindings once:
 
 ```bash
-pnpm --filter @tiny/host-core-wasm build
+pnpm --filter @tiny-devkit/host-core-wasm build
 ```
 
-The devtool always loads `@tiny/host-core-wasm`; the generated bindings and
+The devtool always loads `@tiny-devkit/host-core-wasm`; the generated bindings and
 wasm binary are committed under `native/host-core-wasm/pkg` and bundled by Vite.
-Rebuild them with `pnpm --filter @tiny/host-core-wasm build` after changing Rust.
-For unoptimized development bindings use `pnpm --filter @tiny/host-core-wasm dev`.
+Rebuild them with `pnpm --filter @tiny-devkit/host-core-wasm build` after changing Rust.
+For unoptimized development bindings use `pnpm --filter @tiny-devkit/host-core-wasm dev`.
 Run the normal gate:
 
 ```bash

@@ -55,10 +55,10 @@ Canvas 和系统 API。
   └─ render 线程：无模板 TreeRenderer 契约，节点镜像与内置组件由宿主注入
                             │ 只依赖
                             ▼
-  @tiny/manifest / @tiny/bridge / @tiny/wxs-runtime / glass-easel
+  @tiny-devkit/manifest / @tiny-devkit/bridge / @tiny-devkit/wxs-runtime / glass-easel
 ```
 
-`pnpm check:runtime-purity` 从内核入口遍历依赖图，出现 window、document、fetch、MessageChannel 或 `@tiny/host-*` 导入就失败。`apps/devtool` 和 `tests/host` 是这套内核的消费者：前者通过 `DevtoolRuntimeClient`、后者通过 `@tiny/web-sdk` 控制线程、读取诊断和元素树，不进入内核。
+`pnpm check:runtime-purity` 从内核入口遍历依赖图，出现 window、document、fetch、MessageChannel 或 `@tiny-devkit/host-*` 导入就失败。`apps/devtool` 和 `tests/host` 是这套内核的消费者：前者通过 `DevtoolRuntimeClient`、后者通过 `@tiny-devkit/web-sdk` 控制线程、读取诊断和元素树，不进入内核。
 
 ## 工作区分层
 
@@ -88,7 +88,7 @@ Canvas 和系统 API。
 | `apps/devtool` | 浏览器调试器 |
 | `hosts/web` | 通用 Web 宿主：iframe、MessageChannel、DOM 渲染树、Canvas、资源与生命周期桥 |
 | `components/web` | 内置组件的 Web/DOM 实现（view/text/input/swiper/canvas 等）与默认样式 |
-| `sdks/web` | `@tiny/web-sdk`：Web 嵌入 SDK，封装线程装配、默认宿主 API、产物加载与能力查询 |
+| `sdks/web` | `@tiny-devkit/web-sdk`：Web 嵌入 SDK，封装线程装配、默认宿主 API、产物加载与能力查询 |
 | `ios/TinyKit` | iOS 嵌入 SDK（Swift Package）：JSCore service、每页 WKWebView render、默认原生 chrome 与 `TinyProgram` |
 | `ios/TinyHost` | TinyKit 的示例 App：Launcher、fixture 注册表和原生 smoke |
 
@@ -107,7 +107,7 @@ Canvas 和系统 API。
 | `tests/apps/vant` | Vant Weapp 组件库示例（`miniprogram_npm` 预构建包） |
 | `tests/apps/weui` | WeUI 官方样式库示例（54 个页面，无自定义组件） |
 
-`tests/host` 与 `apps/devtool` 都通过 `@tiny/web-sdk` 使用 `@tiny/host-web` 的 `WasmBrowserHost`（Rust HostCore + wasm），浏览器宿主固定为每页一个 render iframe。前者是无 UI 的测试宿主，通过 SDK 挂载产物（按 fixture 存放在 `tests/host/generated/apps/<id>`，用 `?app=<id>` 切换）；后者通过 `DevtoolRuntimeClient` 提供测试应用列表、最近 3 个应用保活/LRU、面板、诊断、生命周期时间线、元素树和内置 tabBar。每个应用页面栈默认最多 10 层，宿主可通过 `maxPageStack` 配置。network/clipboard/toast/modal 等宿主 API handler 默认来自 SDK，devtool 只覆盖导航/页面类 API；两者都不在 `host-web` 内实现。
+`tests/host` 与 `apps/devtool` 都通过 `@tiny-devkit/web-sdk` 使用 `@tiny-devkit/host-web` 的 `WasmBrowserHost`（Rust HostCore + wasm），浏览器宿主固定为每页一个 render iframe。前者是无 UI 的测试宿主，通过 SDK 挂载产物（按 fixture 存放在 `tests/host/generated/apps/<id>`，用 `?app=<id>` 切换）；后者通过 `DevtoolRuntimeClient` 提供测试应用列表、最近 3 个应用保活/LRU、面板、诊断、生命周期时间线、元素树和内置 tabBar。每个应用页面栈默认最多 10 层，宿主可通过 `maxPageStack` 配置。network/clipboard/toast/modal 等宿主 API handler 默认来自 SDK，devtool 只覆盖导航/页面类 API；两者都不在 `host-web` 内实现。
 
 ## 快速开始
 
@@ -128,7 +128,7 @@ pnpm dev:devtool             # 调试器：http://localhost:8080（可切换两�
 node tools/cli/bin/tiny.js dev tests/e2e/demo  # 完整 devtool 单项目模式：http://localhost:5189
 ```
 
-`tiny dev <project>` 编译项目并启动随 `@tiny/cli` 分发的完整 Tiny devtool，自动打开当前
+`tiny dev <project>` 编译项目并启动随 `@tiny-devkit/cli` 分发的完整 Tiny devtool，自动打开当前
 项目的单项目调试会话；保存后自动重建并刷新当前调试会话。
 
 调试器会扫描 `tests/apps/*` 与 `tests/e2e/*` 的全部测试应用并为每个应用生成产物与 watcher；
@@ -136,7 +136,7 @@ node tools/cli/bin/tiny.js dev tests/e2e/demo  # 完整 devtool 单项目模式�
 
 ### 嵌入 Web 页面（SDK）
 
-`@tiny/web-sdk` 把编译产物加载、两个运行时线程、HostCore wasm 和默认宿主 API 收成一个入口；`tests/host` 已经由它挂载测试应用：
+`@tiny-devkit/web-sdk` 把编译产物加载、两个运行时线程、HostCore wasm 和默认宿主 API 收成一个入口；`tests/host` 已经由它挂载测试应用：
 
 ```bash
 pnpm build
@@ -144,7 +144,7 @@ node tools/cli/bin/tiny.js build ./my-miniprogram --out public/miniprogram
 ```
 
 ```ts
-import { mountTinyProgram } from '@tiny/web-sdk'
+import { mountTinyProgram } from '@tiny-devkit/web-sdk'
 
 const program = await mountTinyProgram({
   container: document.getElementById('app')!,
@@ -238,7 +238,7 @@ Rust HostCore 会被打包为 `TinyHostCoreFFI.xcframework` 并由 Swift Package
 | 内置 behavior | `tiny-base`、`tiny-item` 等 |
 | 内置 behavior scheme | `tiny://` |
 
-编译器会把运行时仍需要的兼容信息写入 `manifest.json` 的 `runtimeCompatibility`；内部 Tiny 名称由 `@tiny/manifest` 的 `TINY_ENGINE_NAMING` 统一提供。当前 manifest schema 为 `2`。`compileMiniProgram({ compatibility })` 可覆盖配置文件中的同名字段。
+编译器会把运行时仍需要的兼容信息写入 `manifest.json` 的 `runtimeCompatibility`；内部 Tiny 名称由 `@tiny-devkit/manifest` 的 `TINY_ENGINE_NAMING` 统一提供。当前 manifest schema 为 `2`。`compileMiniProgram({ compatibility })` 可覆盖配置文件中的同名字段。
 
 `glass-easel@1.1.0` 没有公开配置 host/style scope 属性名的 API。当前不使用 patch，也不在 runtime 观察或改写 DOM，而是让 `TINY_ENGINE_NAMING.hostAttribute` / `styleScopeAttribute` 暂时同步为 `wx-host` / `wx-style-scope`。后续处理见 [known issue](docs/known-issues/glass-easel-naming.md)。
 
@@ -261,10 +261,10 @@ pnpm check:runtime-purity    # 校验 runtime 内核无宿主全局依赖
 pnpm check:runtime-layers    # 校验 runtime 的 shared/tree-protocol/component/service/render 分层边界
 pnpm dev:wechat-demo         # 微信示例宿主：http://127.0.0.1:5174/?path=page/component/index
 
-pnpm --filter @tiny/runtime test
-pnpm --filter @tiny/cli test
-pnpm --filter @tiny/components-web test
-pnpm --filter @tiny/host-web test
+pnpm --filter @tiny-devkit/runtime test
+pnpm --filter @tiny-devkit/cli test
+pnpm --filter @tiny-devkit/components-web test
+pnpm --filter @tiny-devkit/host-web test
 ```
 
 ## 生成物

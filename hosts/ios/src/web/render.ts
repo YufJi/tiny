@@ -1,12 +1,12 @@
-import type { Transport, TransportFrame } from '@tiny/bridge'
-import { bootTreeThread, resolveAssetReference } from '@tiny/runtime'
-import { connectHostBridge, installHostBridge } from '@tiny/bridge'
-import type { TreeRenderer } from '@tiny/runtime'
+import type { Transport, TransportFrame } from '@tiny-devkit/bridge'
+import { bootTreeThread, resolveAssetReference } from '@tiny-devkit/runtime'
+import { connectHostBridge, installHostBridge } from '@tiny-devkit/bridge'
+import type { TreeRenderer } from '@tiny-devkit/runtime'
 import {
   createGlassRenderEntry,
   createRenderHostEventBus,
   installPageLifecycleBridge,
-} from '@tiny/host-web'
+} from '@tiny-devkit/host-web'
 import { installRemoteCanvas } from './canvas'
 
 type NativeRenderWindow = Window & {

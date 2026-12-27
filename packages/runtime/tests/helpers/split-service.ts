@@ -1,13 +1,13 @@
-import { createApiHost, createGlobalEventHub } from '@tiny/api'
-import type { ServiceCanvasAdapter, ApiContext, ApiHost } from '@tiny/api'
-import { connectHostBridge, installHostBridge } from '@tiny/bridge'
+import { createApiHost, createGlobalEventHub } from '@tiny-devkit/api'
+import type { ServiceCanvasAdapter, ApiContext, ApiHost } from '@tiny-devkit/api'
+import { connectHostBridge, installHostBridge } from '@tiny-devkit/bridge'
 import { bootServiceThread as bootRealServiceThread } from '../../src/service/boot'
 import type {
   ServiceThreadOptions,
   ServiceThreadRuntime,
 } from '../../src/service/boot'
 import type { TemplateRegistry } from '../../src/shared/template'
-import type { Transport } from '@tiny/bridge'
+import type { Transport } from '@tiny-devkit/bridge'
 
 type SyncHostCall = (
   domain: string,

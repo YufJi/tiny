@@ -108,7 +108,7 @@ function startServer(port) {
   const child = spawn(
     'pnpm',
     [
-      '--filter', '@tiny/cli', 'exec', 'vite',
+      '--filter', '@tiny-devkit/cli', 'exec', 'vite',
       '--config', '../../tests/host/vite.config.ts',
       '--port', String(port),
       '--host', '127.0.0.1',

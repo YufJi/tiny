@@ -1,4 +1,4 @@
-import type { BridgeConnection } from '@tiny/bridge'
+import type { BridgeConnection } from '@tiny-devkit/bridge'
 import type { QueryViewResult } from '../logic-tree/query'
 import type { ViewRect } from '../logic-tree/events'
 import type { LogicTreeAdapterOptions } from '../logic-tree/adapter'

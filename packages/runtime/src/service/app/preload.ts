@@ -1,4 +1,4 @@
-import type { PreloadRuleArtifact } from '@tiny/manifest'
+import type { PreloadRuleArtifact } from '@tiny-devkit/manifest'
 
 /**
  * `preloadRule.network` gate.

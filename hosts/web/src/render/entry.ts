@@ -1,12 +1,12 @@
 import type {
   TreeRenderer,
-} from '@tiny/runtime'
+} from '@tiny-devkit/runtime'
 import {
   BUILTIN_BASE_STYLES,
   BUILTIN_COMPONENT_STYLES,
   BUILTIN_HOST_STYLES,
   type BuiltinHostEventSource,
-} from '@tiny/components-web'
+} from '@tiny-devkit/components-web'
 import { createGlassRenderTree } from './tree'
 
 export type GlassRenderEntryOptions = {

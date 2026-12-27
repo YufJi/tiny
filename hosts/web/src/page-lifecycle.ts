@@ -1,5 +1,5 @@
-import type { BridgeConnection } from '@tiny/bridge'
-import type { PageBehaviorConfig } from '@tiny/manifest'
+import type { BridgeConnection } from '@tiny-devkit/bridge'
+import type { PageBehaviorConfig } from '@tiny-devkit/manifest'
 
 export type PageBehaviorSource = () => Partial<PageBehaviorConfig>
 

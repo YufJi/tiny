@@ -1,4 +1,4 @@
-import type * as glassEasel from '@tiny/runtime/glass-easel'
+import type * as glassEasel from '@tiny-devkit/runtime/glass-easel'
 import type { BuiltinContext } from '../../types'
 import { valueFromEvent } from '../../events'
 import { hideHostKeyboard, showHostKeyboard } from '../../host-keyboard'

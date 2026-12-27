@@ -6,22 +6,22 @@
 打包对象是能够独立安装的公共包闭包，顺序由脚本维护：
 
 ```text
-@tiny/css-units
-@tiny/manifest
-@tiny/bridge
-@tiny/wxs-runtime
-@tiny/stylesheet-compiler
-@tiny/template-compiler
-@tiny/api
-@tiny/runtime
-@tiny/components-web
-@tiny/host-web
-@tiny/web-sdk
-@tiny/cli
+@tiny-devkit/css-units
+@tiny-devkit/manifest
+@tiny-devkit/bridge
+@tiny-devkit/wxs-runtime
+@tiny-devkit/stylesheet-compiler
+@tiny-devkit/template-compiler
+@tiny-devkit/api
+@tiny-devkit/runtime
+@tiny-devkit/components-web
+@tiny-devkit/host-web
+@tiny-devkit/web-sdk
+@tiny-devkit/cli
 ```
 
-`@tiny/host-core-wasm` 不在打包列表中：它的 wasm 已经内嵌进 `@tiny/web-sdk`，
-使用方不需要单独安装或托管 wasm。`@tiny/host-ios`、devtool 和网站等应用不打包。
+`@tiny-devkit/host-core-wasm` 不在打包列表中：它的 wasm 已经内嵌进 `@tiny-devkit/web-sdk`，
+使用方不需要单独安装或托管 wasm。`@tiny-devkit/host-ios`、devtool 和网站等应用不打包。
 
 ## 打包
 
@@ -36,11 +36,11 @@ pnpm release:pack
 当前版本号跟仓库里的 `package.json` 一致，没有自动版本提升。
 
 `build:glass-easel` 也会把完整的 devtool 前端构建到 `tools/cli/dist/devtool-ui`；因此
-`@tiny/cli` tarball 自带该界面，安装后直接运行 `tiny dev <project>` 就能打开完整调试器，
+`@tiny-devkit/cli` tarball 自带该界面，安装后直接运行 `tiny dev <project>` 就能打开完整调试器，
 不依赖 monorepo 里的 `apps/devtool` 或 Vite。
 
 要在不经过 npm registry 的情况下验证安装，可以在一个独立项目里用 `file:` 依赖指向
-这些 tarball，并给 `@tiny/*` 依赖配置 pnpm `overrides`，避免解析到 registry。
+这些 tarball，并给 `@tiny-devkit/*` 依赖配置 pnpm `overrides`，避免解析到 registry。
 仓库里的 `examples/web-embed` 只演示运行时接入；它在 workspace 内通过 pnpm 链接使用
 本地包。
 

@@ -19,7 +19,7 @@ const workDir = path.join(rootDir, '.cache/tiny-dev-smoke')
 const fixtureDir = path.join(workDir, 'fixture')
 
 if (!fs.existsSync(cliBin)) {
-  throw new Error('Missing tools/cli/bin/tiny.js; run `pnpm --filter @tiny/cli build` first.')
+  throw new Error('Missing tools/cli/bin/tiny.js; run `pnpm --filter @tiny-devkit/cli build` first.')
 }
 if (!fs.existsSync(path.join(rootDir, 'tools/cli/dist/devtool-ui/index.html'))) {
   throw new Error(

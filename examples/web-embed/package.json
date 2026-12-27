@@ -9,10 +9,10 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@tiny/web-sdk": "workspace:^"
+    "@tiny-devkit/web-sdk": "workspace:^"
   },
   "devDependencies": {
-    "@tiny/cli": "workspace:^",
+    "@tiny-devkit/cli": "workspace:^",
     "vite": "^5.4.21"
   }
 }

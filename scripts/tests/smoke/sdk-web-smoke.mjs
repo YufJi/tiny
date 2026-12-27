@@ -13,14 +13,14 @@ import http from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium, firefox, webkit } from 'playwright-core'
-import { compileMiniProgram } from '../../../tools/cli/dist/index.js'
+import { compileMiniProgram } from '../../../packages/compiler/dist/index.js'
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const smokeDir = path.join(rootDir, '.cache/sdk-web-smoke')
 const fixtureOutput = path.join(smokeDir, 'miniprogram')
 const sdkDist = path.join(rootDir, 'sdks/web/dist')
 const threadDist = path.join(sdkDist, 'threads')
-const cliDist = path.join(rootDir, 'tools/cli/dist/index.js')
+const compilerDist = path.join(rootDir, 'packages/compiler/dist/index.js')
 
 const args = process.argv.slice(2)
 let browserName = process.env.SDK_SMOKE_BROWSER ?? 'chromium'
@@ -41,8 +41,8 @@ for (let index = 0; index < args.length; index += 1) {
 }
 
 for (const [file, hint] of [
-  [cliDist, 'Run `pnpm --filter @tiny/cli build` after building the workspace.'],
-  [path.join(sdkDist, 'browser.js'), 'Run `pnpm --filter @tiny/web-sdk build` first.'],
+  [compilerDist, 'Run `pnpm --filter @tiny-devkit/compiler build` after building the workspace.'],
+  [path.join(sdkDist, 'browser.js'), 'Run `pnpm --filter @tiny-devkit/web-sdk build` first.'],
   [path.join(threadDist, 'service.html'), 'The SDK build did not emit static thread documents.'],
   [path.join(threadDist, 'render.html'), 'The SDK build did not emit static thread documents.'],
 ]) {

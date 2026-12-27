@@ -1,5 +1,5 @@
-import { TINY_ENGINE_NAMING } from '@tiny/manifest'
-import type { ComponentCommandRequest, ComponentCommandResult } from '@tiny/runtime'
+import { TINY_ENGINE_NAMING } from '@tiny-devkit/manifest'
+import type { ComponentCommandRequest, ComponentCommandResult } from '@tiny-devkit/runtime'
 
 /**
  * Component commands the render tree is allowed to forward (ADR-0023).

@@ -1,6 +1,6 @@
-import type * as glassEasel from '@tiny/runtime/glass-easel'
+import type * as glassEasel from '@tiny-devkit/runtime/glass-easel'
 
-import { BUILTIN_BEHAVIOR_IDS } from '@tiny/components-behaviors'
+import { BUILTIN_BEHAVIOR_IDS } from '@tiny-devkit/components-behaviors'
 
 export function createDataComponentBehavior(space: glassEasel.ComponentSpace) {
   return space.defineBehavior({

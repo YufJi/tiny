@@ -1,4 +1,4 @@
-# @tiny/components-web
+# @tiny-devkit/components-web
 
 Web/DOM implementations of the mini-program built-in tags for browser hosts.
 
@@ -7,8 +7,8 @@ mini-program semantics; the built-in component definitions below depend on a
 DOM backend (`tiny-*` host nodes, attribute reflection, `classList`,
 `getBackendElement`) and on web CSS, so they belong to the web host.
 
-`@tiny/runtime` does **not** depend on this package. The DOM render tree lives
-in `@tiny/host-web` and calls `createBuiltinComponents` from this package; this
+`@tiny-devkit/runtime` does **not** depend on this package. The DOM render tree lives
+in `@tiny-devkit/host-web` and calls `createBuiltinComponents` from this package; this
 package does not boot a thread, install page styles or own a `TreeRenderer`.
 
 The built-in component factory contract (`BuiltinComponentFactory`,
@@ -18,7 +18,7 @@ owns the protocol-level `RenderHostAction` and `TreeRenderer` contracts.
 
 A native host can ignore this package entirely and provide its own views.
 
-Glass-easel primitives are imported through `@tiny/runtime/glass-easel`; this
+Glass-easel primitives are imported through `@tiny-devkit/runtime/glass-easel`; this
 package declares `glass-easel` as a peer dependency rather than owning a second
 version.
 
@@ -28,7 +28,7 @@ version.
 src/
 ├── index.ts              # public factory, definition registry, contract exports
 ├── contract.ts           # factory/context and host event types
-├── tags.ts               # supported tag list (re-exported from @tiny/manifest)
+├── tags.ts               # supported tag list (re-exported from @tiny-devkit/manifest)
 ├── types.ts              # contexts and option types
 ├── events.ts             # normalized event value helpers
 ├── styles.ts             # generated host + per-component internal styles
@@ -83,22 +83,22 @@ known selector pitfalls are tracked in
 
 `scripts/build-templates.mjs` runs before every package build (`prebuild`): it
 reads all `components/*/template.wxml` files, injects internal scope markers,
-compiles them with `@tiny/template-compiler`, and writes a static ProcGen module
+compiles them with `@tiny-devkit/template-compiler`, and writes a static ProcGen module
 to `src/generated/templates.js`. `scripts/build-styles.mjs` performs the
 host/internal stylesheet split. Runtime startup therefore does **no** WXML
 parsing or CSS transformation.
 
 `src/generated/` is gitignored. `prebuild`, `pretypecheck`, and `pretest`
-regenerate it automatically; run `pnpm --filter @tiny/components-web
+regenerate it automatically; run `pnpm --filter @tiny-devkit/components-web
 templates` to refresh it manually after editing a `template.wxml`.
 
 ## Adding a component
 
 1. Create `src/components/<tag>/template.wxml` and `index.ts`.
-2. Add the tag to `src/tags.ts` (or `@tiny/manifest` if it is a shared
+2. Add the tag to `src/tags.ts` (or `@tiny-devkit/manifest` if it is a shared
    compiler/runtime tag) and the factory map in `src/index.ts`.
-3. Run `pnpm --filter @tiny/components-web build` to regenerate templates
+3. Run `pnpm --filter @tiny-devkit/components-web build` to regenerate templates
    and styles.
 4. Update the host wiring only if the new tag needs host-specific behavior;
-   `@tiny/host-web` owns the render tree and installs the built-in styles it
+   `@tiny-devkit/host-web` owns the render tree and installs the built-in styles it
    receives from this package.

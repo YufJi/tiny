@@ -1,6 +1,6 @@
-import type { HostApiHandlers, StorageValues, SyncApiHandlers } from '@tiny/api'
-import type { WasmHostCoreFactory } from '@tiny/host-web'
-import type { RuntimeDiagnostic } from '@tiny/runtime'
+import type { HostApiHandlers, StorageValues, SyncApiHandlers } from '@tiny-devkit/api'
+import type { WasmHostCoreFactory } from '@tiny-devkit/host-web'
+import type { RuntimeDiagnostic } from '@tiny-devkit/runtime'
 import type { TinyProgramSource } from './artifacts'
 import type { TinyWebDeviceOptions } from './device'
 
@@ -67,7 +67,7 @@ export type TinyProgramOptions = {
   device?: TinyWebDeviceOptions
   /**
    * Serve the runtime threads from static same-origin documents (the files
-   * emitted in `@tiny/web-sdk/dist/threads`) instead of blob documents with
+   * emitted in `@tiny-devkit/web-sdk/dist/threads`) instead of blob documents with
    * inline configuration. Defaults to blob documents.
    */
   threads?: TinyProgramThreadOptions

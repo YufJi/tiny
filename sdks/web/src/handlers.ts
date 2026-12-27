@@ -1,4 +1,4 @@
-import type { HostApiHandlers, StorageValues, SyncApiHandlers, SystemInfo } from '@tiny/api'
+import type { HostApiHandlers, StorageValues, SyncApiHandlers, SystemInfo } from '@tiny-devkit/api'
 import {
   createAudioHandlers,
   createDeviceHandlers,
@@ -15,7 +15,7 @@ import {
   createTempFileRegistry,
   createWorkerHandlers,
   pickFiles,
-} from '@tiny/host-web'
+} from '@tiny-devkit/host-web'
 import { createTinyWebOverlay } from './overlay'
 import type { TinyWebIdentity } from './types'
 

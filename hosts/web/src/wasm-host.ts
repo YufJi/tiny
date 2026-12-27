@@ -1,15 +1,15 @@
 import { createHostMessageChannelPair } from './message-port-transport'
-import type { Transport, TransportFrame } from '@tiny/bridge'
-import { normalizeTransportDiagnostic } from '@tiny/runtime'
+import type { Transport, TransportFrame } from '@tiny-devkit/bridge'
+import { normalizeTransportDiagnostic } from '@tiny-devkit/runtime'
 import type {
   RuntimeDiagnostic,
   RuntimeManifest,
-} from '@tiny/runtime'
+} from '@tiny-devkit/runtime'
 import type {
   HostApiHandlers,
   SyncApiHandlers,
-} from '@tiny/api'
-import { pageBehaviorOf, resolvePageRenderer, type RendererKind } from '@tiny/manifest'
+} from '@tiny-devkit/api'
+import { pageBehaviorOf, resolvePageRenderer, type RendererKind } from '@tiny-devkit/manifest'
 import { BROWSER_RUNTIME_NAMES } from './naming'
 import { installCanvasHandoffRelay } from './canvas-relay'
 

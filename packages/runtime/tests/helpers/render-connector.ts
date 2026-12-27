@@ -1,4 +1,4 @@
-import { createInMemoryTransportPair } from '@tiny/bridge'
+import { createInMemoryTransportPair } from '@tiny-devkit/bridge'
 import type { RenderThreadConnector } from '../support/host/types'
 import {
   bootSplitTreeHarness,

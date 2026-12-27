@@ -109,14 +109,14 @@ export default defineConfig(({ command, isPreview }) => {
         // These workspace packages are linked from the monorepo and some of
         // them only build to CommonJS. Vite loads ESM in the browser, so
         // resolve them from source the same way tests/host does.
-        '@tiny/runtime/glass-easel': path.join(workspaceRoot, 'packages/runtime/src/glass-easel.ts'),
-        '@tiny/runtime': path.join(workspaceRoot, 'packages/runtime/src/index.ts'),
-        '@tiny/api': path.join(workspaceRoot, 'packages/api/src/index.ts'),
-        '@tiny/devtool-simulator': path.join(workspaceRoot, 'apps/devtool-simulator/src/index.ts'),
-        '@tiny/host-web': path.join(workspaceRoot, 'hosts/web/src/index.ts'),
-        '@tiny/components-web': path.join(workspaceRoot, 'components/web/src/index.ts'),
-        '@tiny/manifest': path.join(workspaceRoot, 'packages/manifest/src/index.ts'),
-        '@tiny/web-sdk': path.join(workspaceRoot, 'sdks/web/dist/index.js'),
+        '@tiny-devkit/runtime/glass-easel': path.join(workspaceRoot, 'packages/runtime/src/glass-easel.ts'),
+        '@tiny-devkit/runtime': path.join(workspaceRoot, 'packages/runtime/src/index.ts'),
+        '@tiny-devkit/api': path.join(workspaceRoot, 'packages/api/src/index.ts'),
+        '@tiny-devkit/devtool-simulator': path.join(workspaceRoot, 'apps/devtool-simulator/src/index.ts'),
+        '@tiny-devkit/host-web': path.join(workspaceRoot, 'hosts/web/src/index.ts'),
+        '@tiny-devkit/components-web': path.join(workspaceRoot, 'components/web/src/index.ts'),
+        '@tiny-devkit/manifest': path.join(workspaceRoot, 'packages/manifest/src/index.ts'),
+        '@tiny-devkit/web-sdk': path.join(workspaceRoot, 'sdks/web/dist/index.js'),
       },
       dedupe: ['glass-easel'],
     },
@@ -155,7 +155,7 @@ export default defineConfig(({ command, isPreview }) => {
       sourcemap: false,
       rollupOptions: {
         input: {
-          // The runtime threads are embedded in @tiny/web-sdk, so only the
+          // The runtime threads are embedded in @tiny-devkit/web-sdk, so only the
           // debugger shell is an HTML entry.
           nextHost: path.join(root, 'index.html'),
         },

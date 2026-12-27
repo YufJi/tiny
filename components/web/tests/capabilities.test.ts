@@ -3,7 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
 import * as glassEasel from 'glass-easel'
-import { TINY_ENGINE_NAMING } from '@tiny/manifest'
+import { TINY_ENGINE_NAMING } from '@tiny-devkit/manifest'
 import { createBuiltinComponents } from '../src'
 import {
   BUILTIN_COMPONENT_ATTRIBUTES,
@@ -11,10 +11,10 @@ import {
 } from '../../../packages/manifest/src/builtin-capabilities'
 
 /**
- * The `wx.canIUse` component inventory in `@tiny/manifest` mirrors the real
+ * The `wx.canIUse` component inventory in `@tiny-devkit/manifest` mirrors the real
  * built-in component definitions. Run this suite with
- * `UPDATE_BUILTIN_CAPABILITIES=1 pnpm --filter @tiny/components-web test`
- * after changing a definition, then rebuild `@tiny/manifest`.
+ * `UPDATE_BUILTIN_CAPABILITIES=1 pnpm --filter @tiny-devkit/components-web test`
+ * after changing a definition, then rebuild `@tiny-devkit/manifest`.
  */
 const inventoryPath = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -67,13 +67,13 @@ function renderInventory(inventory: Inventory): string {
     ' *',
     " * WeChat answers `canIUse('text.selectable')` / `canIUse('button.open-type')`",
     ' * from its own component table. Tiny derives the same answers from the real',
-    ' * built-in component definitions: `@tiny/components-web` owns the glass',
+    ' * built-in component definitions: `@tiny-devkit/components-web` owns the glass',
     ' * definitions, and this file mirrors their WXML attribute names. A probe',
     ' * means "the built-in component defines this attribute", exactly like',
     ' * WeChat answering from its component table; per-attribute visual parity is',
     ' * tracked in docs/archive/component-reference-diff-2.33.0.md instead.',
     ' *',
-    ' * Regenerate with `UPDATE_BUILTIN_CAPABILITIES=1 pnpm --filter @tiny/components-web test`',
+    ' * Regenerate with `UPDATE_BUILTIN_CAPABILITIES=1 pnpm --filter @tiny-devkit/components-web test`',
     ' * (the guard test in that package compares this file with the definitions and',
     ' * fails when they drift). Attribute names are kebab-case; option lists are not',
     ' * tracked yet, so `component.attribute.option` answers `false`.',
@@ -112,14 +112,14 @@ describe('built-in component capability inventory', () => {
     expect(Object.keys(BUILTIN_COMPONENT_ATTRIBUTES).sort()).toEqual(inventory.tags)
   })
 
-  test('matches the generated inventory in @tiny/manifest', () => {
+  test('matches the generated inventory in @tiny-devkit/manifest', () => {
     if (process.env.UPDATE_BUILTIN_CAPABILITIES === '1') return
     const current = fs.readFileSync(inventoryPath, 'utf8')
     if (current !== expected) {
       const detail = [
         'The generated inventory is stale.',
-        'Run: UPDATE_BUILTIN_CAPABILITIES=1 pnpm --filter @tiny/components-web test',
-        'Then rebuild @tiny/manifest.',
+        'Run: UPDATE_BUILTIN_CAPABILITIES=1 pnpm --filter @tiny-devkit/components-web test',
+        'Then rebuild @tiny-devkit/manifest.',
       ].join('\n')
       expect(current, detail).toBe(expected)
     }

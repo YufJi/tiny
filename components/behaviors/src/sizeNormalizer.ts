@@ -1,6 +1,6 @@
-import type * as glassEasel from '@tiny/runtime/glass-easel'
+import type * as glassEasel from '@tiny-devkit/runtime/glass-easel'
 
-import { convertRpx } from '@tiny/css-units'
+import { convertRpx } from '@tiny-devkit/css-units'
 import { BUILTIN_BEHAVIOR_IDS } from './ids'
 
 export function createSizeNormalizerBehavior(space: glassEasel.ComponentSpace) {

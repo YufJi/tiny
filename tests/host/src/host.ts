@@ -1,5 +1,5 @@
-import { mountTinyProgram } from '@tiny/web-sdk'
-import type { RuntimeDiagnostic } from '@tiny/runtime'
+import { mountTinyProgram } from '@tiny-devkit/web-sdk'
+import type { RuntimeDiagnostic } from '@tiny-devkit/runtime'
 import { resolveTestApp } from './test-app'
 
 const search = new URLSearchParams(window.location.search)

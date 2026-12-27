@@ -1,4 +1,4 @@
-import { WORKLET_SYMBOLS, type NativeWorkletHost } from '@tiny/manifest'
+import { WORKLET_SYMBOLS, type NativeWorkletHost } from '@tiny-devkit/manifest'
 import { createJsAnimationDriver, isAnimationRunner } from './js-driver'
 
 type Listener = (nextValue: unknown) => void

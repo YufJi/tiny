@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { compileMiniProgram, resolveCompatibilityInput } from '../../tools/cli/dist/index.js'
+import { compileMiniProgram, resolveCompatibilityInput } from '../../packages/compiler/dist/index.js'
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const sourceDir = path.resolve(rootDir, process.argv[2] ?? 'tests/e2e/demo')

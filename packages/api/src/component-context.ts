@@ -4,7 +4,7 @@ import type { ApiContext } from './context'
  * Shared plumbing for context objects that drive a render component (ADR-0023).
  *
  * The domain strings mirror `COMPONENT_CONTROL` in the runtime's tree-protocol;
- * `@tiny/api` must not import `@tiny/runtime`.
+ * `@tiny-devkit/api` must not import `@tiny-devkit/runtime`.
  */
 export const COMPONENT_COMMAND = Object.freeze({ domain: 'component', invoke: 'invoke' } as const)
 

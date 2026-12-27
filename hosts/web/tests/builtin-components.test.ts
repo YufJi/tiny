@@ -1,14 +1,14 @@
 import { describe, expect, test, vi } from 'vitest'
-import * as glassEasel from '@tiny/runtime/glass-easel'
-import { TINY_ENGINE_NAMING } from '@tiny/manifest'
-import { TmplGroup } from '@tiny/template-compiler'
+import * as glassEasel from '@tiny-devkit/runtime/glass-easel'
+import { TINY_ENGINE_NAMING } from '@tiny-devkit/manifest'
+import { TmplGroup } from '@tiny-devkit/template-compiler'
 import {
   BUILTIN_COMPONENT_STYLES,
   BUILTIN_COMPONENT_TAGS,
   BUILTIN_HOST_STYLES,
   EVENT_RETURN_TOKEN_FIELD,
   createBuiltinComponents,
-} from '@tiny/components-web'
+} from '@tiny-devkit/components-web'
 import precompiledTemplates from '../../components/web/src/generated/templates'
 import { applyHostProps } from '../src/render/tree'
 import { getPublicBuiltinBehaviors } from '../../components/web/src/behaviors'

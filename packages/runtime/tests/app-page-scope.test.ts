@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import * as glassEasel from 'glass-easel'
-import { TmplGroup } from '@tiny/template-compiler'
+import { TmplGroup } from '@tiny-devkit/template-compiler'
 import {
   APP_PAGE_SCOPE_CLASS_SIGN,
   TINY_ENGINE_NAMING,
@@ -8,7 +8,7 @@ import {
   type Manifest,
   type PageArtifact,
   type StyleArtifact,
-} from '@tiny/manifest'
+} from '@tiny-devkit/manifest'
 import { GlassEaselRuntimeAdapter } from '../src/service/logic-tree/glass/adapter'
 import type { MiniProgramComponentSchema } from '../src/component/schema'
 

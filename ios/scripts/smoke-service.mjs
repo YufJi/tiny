@@ -12,7 +12,7 @@ const generatedDir = path.join(iosDir, 'Generated')
 const runtimeResourcesDir = path.join(iosDir, 'TinyKit/Sources/TinyKit/Resources/Runtime')
 const smokeDir = path.join(iosDir, '.build/smoke')
 const jscPath = '/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc'
-const require = createRequire(path.join(rootDir, 'tools/cli/package.json'))
+const require = createRequire(path.join(rootDir, 'packages/compiler/package.json'))
 const esbuild = require('esbuild')
 
 const appId = process.argv.slice(2).find((arg) => !arg.startsWith('--')) ?? 'demo'
@@ -34,7 +34,7 @@ await fsp.mkdir(smokeDir, { recursive: true })
 const harnessEntry = path.join(smokeDir, 'host-harness.js')
 await fsp.writeFile(
   harnessEntry,
-  `import { BridgeConnection } from '@tiny/bridge'
+  `import { BridgeConnection } from '@tiny-devkit/bridge'
 import appData from ${JSON.stringify(appDataFile)}
 
 let listener
@@ -207,9 +207,9 @@ globalThis.__runHostSmoke = async () => {
 )
 
 const aliases = {
-  '@tiny/runtime': path.join(rootDir, 'packages/runtime/dist/index.js'),
-  '@tiny/bridge': path.join(rootDir, 'packages/bridge/dist/index.js'),
-  '@tiny/manifest': path.join(rootDir, 'packages/manifest/dist/index.js'),
+  '@tiny-devkit/runtime': path.join(rootDir, 'packages/runtime/dist/index.js'),
+  '@tiny-devkit/bridge': path.join(rootDir, 'packages/bridge/dist/index.js'),
+  '@tiny-devkit/manifest': path.join(rootDir, 'packages/manifest/dist/index.js'),
 }
 
 await esbuild.build({

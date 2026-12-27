@@ -1,4 +1,4 @@
-# @tiny/template-compiler
+# @tiny-devkit/template-compiler
 
 Template compiler for the Tiny runtime. It is a pure TypeScript/Node.js port of the [glass-easel](https://github.com/wechat-miniprogram/glass-easel) template compiler.
 
@@ -7,7 +7,7 @@ It parses glass-easel WXML templates, generates JavaScript code-gen objects, and
 ## Installation
 
 ```sh
-pnpm add @tiny/template-compiler
+pnpm add @tiny-devkit/template-compiler
 ```
 
 ## Usage
@@ -15,7 +15,7 @@ pnpm add @tiny/template-compiler
 ### Basic code generation
 
 ```ts
-import { TmplGroup } from '@tiny/template-compiler'
+import { TmplGroup } from '@tiny-devkit/template-compiler'
 
 const group = TmplGroup.new()
 
@@ -81,7 +81,7 @@ group.addTmpl('pages/index/index', `
 ### Stringify (AST → HTML)
 
 ```ts
-import { TmplGroup } from '@tiny/template-compiler'
+import { TmplGroup } from '@tiny-devkit/template-compiler'
 
 const group = TmplGroup.new()
 group.addTmpl('a', `<view class="foo"><text>{{msg}}</text></view>`)
@@ -133,18 +133,18 @@ const scripts = group.exportAllScripts()
 ## Build
 
 ```sh
-pnpm --filter @tiny/template-compiler build
+pnpm --filter @tiny-devkit/template-compiler build
 ```
 
 ## Test
 
 ```sh
-pnpm --filter @tiny/template-compiler test
+pnpm --filter @tiny-devkit/template-compiler test
 ```
 
 ## Relation to the Rust implementation
 
-The implementation is maintained as the Tiny workspace package `@tiny/template-compiler`, following the upstream [`glass-easel-template-compiler`](https://github.com/wechat-miniprogram/glass-easel/tree/master/glass-easel-template-compiler) behavior. It is used by `@tiny/cli` and `@tiny/components-web`; no WASM is required.
+The implementation is maintained as the Tiny workspace package `@tiny-devkit/template-compiler`, following the upstream [`glass-easel-template-compiler`](https://github.com/wechat-miniprogram/glass-easel/tree/master/glass-easel-template-compiler) behavior. It is used by `@tiny-devkit/cli` and `@tiny-devkit/components-web`; no WASM is required.
 
 The generated JavaScript output is designed to be functionally identical to the Rust/WASM version.
 

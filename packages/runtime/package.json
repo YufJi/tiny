@@ -1,5 +1,5 @@
 {
-  "name": "@tiny/runtime",
+  "name": "@tiny-devkit/runtime",
   "version": "1.0.0",
   "description": "",
   "files": ["dist"],
@@ -28,13 +28,13 @@
   },
   "keywords": [],
   "dependencies": {
-    "@tiny/bridge": "workspace:*",
+    "@tiny-devkit/bridge": "workspace:*",
     "glass-easel": "1.1.0",
-    "@tiny/manifest": "workspace:*",
-    "@tiny/wxs-runtime": "workspace:*"
+    "@tiny-devkit/manifest": "workspace:*",
+    "@tiny-devkit/wxs-runtime": "workspace:*"
   },
   "devDependencies": {
-    "@tiny/template-compiler": "workspace:^",
+    "@tiny-devkit/template-compiler": "workspace:^",
     "@types/node": "^22.0.0",
     "typescript": "^6.0.3",
     "vitest": "^1.6.1"

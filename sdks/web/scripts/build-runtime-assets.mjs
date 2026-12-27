@@ -14,7 +14,7 @@ const wasmPath = path.join(
 if (!fs.existsSync(wasmPath)) {
   console.error(
     `[web-sdk] missing ${wasmPath}\n` +
-      '[web-sdk] build @tiny/host-core-wasm first: pnpm --filter @tiny/host-core-wasm build',
+      '[web-sdk] build @tiny-devkit/host-core-wasm first: pnpm --filter @tiny-devkit/host-core-wasm build',
   )
   process.exit(1)
 }
@@ -22,15 +22,15 @@ if (!fs.existsSync(wasmPath)) {
 fs.mkdirSync(generatedDir, { recursive: true })
 
 const aliases = [
-  ['@tiny/runtime/glass-easel', 'packages/runtime/src/glass-easel.ts'],
-  ['@tiny/runtime', 'packages/runtime/src/index.ts'],
-  ['@tiny/api', 'packages/api/src/index.ts'],
-  ['@tiny/manifest', 'packages/manifest/src/index.ts'],
-  ['@tiny/bridge', 'packages/bridge/src/index.ts'],
-  ['@tiny/wxs-runtime', 'packages/wxs-runtime/src/index.ts'],
-  ['@tiny/css-units', 'packages/css-units/src/index.ts'],
-  ['@tiny/host-web', 'hosts/web/src/index.ts'],
-  ['@tiny/components-web', 'components/web/src/index.ts'],
+  ['@tiny-devkit/runtime/glass-easel', 'packages/runtime/src/glass-easel.ts'],
+  ['@tiny-devkit/runtime', 'packages/runtime/src/index.ts'],
+  ['@tiny-devkit/api', 'packages/api/src/index.ts'],
+  ['@tiny-devkit/manifest', 'packages/manifest/src/index.ts'],
+  ['@tiny-devkit/bridge', 'packages/bridge/src/index.ts'],
+  ['@tiny-devkit/wxs-runtime', 'packages/wxs-runtime/src/index.ts'],
+  ['@tiny-devkit/css-units', 'packages/css-units/src/index.ts'],
+  ['@tiny-devkit/host-web', 'hosts/web/src/index.ts'],
+  ['@tiny-devkit/components-web', 'components/web/src/index.ts'],
   ['glass-easel', 'packages/runtime/node_modules/glass-easel/dist/glass_easel.all.es.js'],
 ].map(([find, relative]) => ({
   find,

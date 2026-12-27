@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url'
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const iosDir = path.resolve(scriptDir, '..')
 const rootDir = path.resolve(iosDir, '..')
-const moduleDir = path.join(rootDir, 'sdks/flutter/skyline_flutter')
+const moduleDir = path.join(rootDir, 'renderers/skyline-flutter')
 const outDir = path.join(iosDir, 'Vendor/Flutter')
 
 if (!fs.existsSync(path.join(moduleDir, 'pubspec.yaml'))) {

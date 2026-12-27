@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
-import { createDefaultWxsCompiler, createWxsRuntime } from '@tiny/wxs-runtime'
+import { createDefaultWxsCompiler, createWxsRuntime } from '@tiny-devkit/wxs-runtime'
 import { TmplGroup } from '../src/group'
 
 const runtime = createWxsRuntime({ compile: createDefaultWxsCompiler() })

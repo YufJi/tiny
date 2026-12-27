@@ -7,6 +7,6 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const extraArgs = process.argv.slice(2)
 execFileSync(
   'pnpm',
-  ['--filter', '@tiny/desktop-skyline-embedder', 'build', ...(extraArgs.length ? ['--', ...extraArgs] : [])],
+  ['--filter', '@tiny-devkit/desktop-skyline-embedder', 'build', ...(extraArgs.length ? ['--', ...extraArgs] : [])],
   { stdio: 'inherit', cwd: root },
 )

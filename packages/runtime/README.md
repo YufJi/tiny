@@ -1,4 +1,4 @@
-# @tiny/runtime
+# @tiny-devkit/runtime
 
 WeChat-style split-tree mini-program runtime: a service-side glass-easel logic
 tree, a host-owned render tree, the tree protocol between them, and host
@@ -12,7 +12,7 @@ orchestration.
 | `bootTreeThread` | Render-thread entry: consumes tree flow/patch/event and drives a host `TreeRenderer` |
 
 The browser host supplies the three HTML documents (`host`, service, render) and
-lives in `@tiny/host-web`:
+lives in `@tiny-devkit/host-web`:
 
 | API | Purpose |
 | --- | --- |
@@ -25,7 +25,7 @@ topology through `WasmBrowserHost`. The devtool's debugger client
 ## Usage
 
 A browser host does not import iframe helpers from this package. Use
-`WasmBrowserHost` from `@tiny/host-web` instead.
+`WasmBrowserHost` from `@tiny-devkit/host-web` instead.
 
 ## Modules
 
@@ -40,7 +40,7 @@ A browser host does not import iframe helpers from this package. Use
 - `tree-protocol/` — cross-thread tree contract, flow, diff, locator and animation transforms
 - `component/` — component domain: definitions, generics, behaviors, observers, properties, relations and traits
 - `shared/` — shared primitives: data, assets, events, diagnostics, template types and path resolution
-- `bridge` comes from `@tiny/bridge`; manifest types from `@tiny/manifest`
+- `bridge` comes from `@tiny-devkit/bridge`; manifest types from `@tiny-devkit/manifest`
 
 Layer boundaries are documented in [`CONTEXT.md`](./CONTEXT.md) and enforced by
 `pnpm check:runtime-layers`.
@@ -51,7 +51,7 @@ Host code that needs glass-easel primitives must import them through the runtime
 subpath:
 
 ```ts
-import * as glassEasel from '@tiny/runtime/glass-easel'
+import * as glassEasel from '@tiny-devkit/runtime/glass-easel'
 ```
 
 The subpath re-exports the same module instance the runtime uses. `hosts/web` and
@@ -79,26 +79,26 @@ page registry/instances, component definitions) are intentionally not
 re-exported. Hosts run the runtime through the thread entries above.
 
 The built-in component factory and its host context belong to
-`@tiny/components-web`, not to this package. A host that supplies its own
+`@tiny-devkit/components-web`, not to this package. A host that supplies its own
 render views does not need a runtime-level built-in component contract.
 
 ## Testing
 
 ```bash
-pnpm --filter @tiny/runtime test
-pnpm --filter @tiny/runtime typecheck
+pnpm --filter @tiny-devkit/runtime test
+pnpm --filter @tiny-devkit/runtime typecheck
 ```
 
 The full end-to-end gate is `pnpm accept:glass-easel`.
 
 ## Core vs browser entry
 
-`@tiny/runtime` is the host-independent engine entry. It exports the service
+`@tiny-devkit/runtime` is the host-independent engine entry. It exports the service
 runtime, the render tree thread and its host-neutral `TreeRenderer` contract,
 the tree protocol, host orchestration, and manifest/runtime types. It must not
 reference browser globals.
 
-`@tiny/host-web` (workspace: `hosts/web`) is the generic web host adapter:
+`@tiny-devkit/host-web` (workspace: `hosts/web`) is the generic web host adapter:
 
 | Module | Host capability |
 | --- | --- |
@@ -116,8 +116,8 @@ release the page's canvas nodes:
 - `TreeRenderer.measure` / `TreeRenderer.measureCanvas` for render-side geometry and canvas hosts
 
 This keeps the service and render thread entries free of `window`, `document`, `Image`,
-and `HTMLCanvasElement`; browser code lives in `@tiny/host-web`, not in core. `pnpm check:runtime-purity` walks the core entry's import
-graph and fails if a browser global, a `browser` import, or an `@tiny/host-*`
+and `HTMLCanvasElement`; browser code lives in `@tiny-devkit/host-web`, not in core. `pnpm check:runtime-purity` walks the core entry's import
+graph and fails if a browser global, a `browser` import, or an `@tiny-devkit/host-*`
 import leaks in.
 
 ## Built-in components
@@ -126,9 +126,9 @@ The core runtime does not own UI. The service logic tree only emits semantic
 built-in tags; the host render tree turns them into real components:
 
 ```ts
-import { bootTreeThread } from '@tiny/runtime'
-import { connectHostBridge } from '@tiny/bridge'
-import { createGlassRenderEntry } from '@tiny/host-web'
+import { bootTreeThread } from '@tiny-devkit/runtime'
+import { connectHostBridge } from '@tiny-devkit/bridge'
+import { createGlassRenderEntry } from '@tiny-devkit/host-web'
 
 const entry = createGlassRenderEntry({ container: document.getElementById('app') })
 entry.prepare()
@@ -141,9 +141,9 @@ const connection = connectHostBridge({
 bootTreeThread({ connection, renderer: entry.createRenderer() })
 ```
 
-`@tiny/components-web` (`components/web`) provides the built-in
+`@tiny-devkit/components-web` (`components/web`) provides the built-in
 definitions (`tiny-*` host nodes, behaviors, templates, and CSS) consumed by
-the web render tree in `@tiny/host-web`. Built-in CSS stays host-owned. A native host implements
+the web render tree in `@tiny-devkit/host-web`. Built-in CSS stays host-owned. A native host implements
 the same `TreeRenderer` contract with native views and can ignore the web
 package entirely.
 
@@ -155,8 +155,8 @@ creates the connection, composes `ApiContext` and passes the assembled
 table, so the set of `wx.*` names is the host's decision:
 
 ```ts
-import { createApiHost } from '@tiny/api'
-import { connectHostBridge } from '@tiny/bridge'
+import { createApiHost } from '@tiny-devkit/api'
+import { connectHostBridge } from '@tiny-devkit/bridge'
 
 // Host glue installs the communication handle before connecting.
 globalThis.__TINY_HOST_BRIDGE__ = hostBridge
@@ -186,7 +186,7 @@ runtime = bootServiceThread({
 })
 ```
 
-`@tiny/api` is the standard WeChat-compatible table (one module per
+`@tiny-devkit/api` is the standard WeChat-compatible table (one module per
 domain); hosts compose their own device facts on top. The browser host's
 `bootServiceEntry` already defaults to that composition plus
 `apiExtensions`. The engine only exposes mini-program semantics, the host's API
@@ -207,9 +207,9 @@ app-root absolute. Browser hosts need real URLs, so the web render tree accepts
 a host resolver:
 
 ```ts
-import { bootTreeThread, resolveAssetReference } from '@tiny/runtime'
-import { connectHostBridge } from '@tiny/bridge'
-import { createGlassRenderTree } from '@tiny/host-web'
+import { bootTreeThread, resolveAssetReference } from '@tiny-devkit/runtime'
+import { connectHostBridge } from '@tiny-devkit/bridge'
+import { createGlassRenderTree } from '@tiny-devkit/host-web'
 
 globalThis.__TINY_HOST_BRIDGE__ = hostBridge
 const connection = connectHostBridge({

@@ -9,7 +9,7 @@ integration harness also defaults to pageframe. `TreeRenderer` requires
 native snapshot renderer are gone. `RenderNode` survives only as the
 service-owned identity/index snapshot, not as a rendering path. The independent
 custom tabBar mounts from component templates through `tabFrame`, not `tabRoot`
-/ `tabPatches`. A few `@tiny/host-web` low-level DOM tests still build
+/ `tabPatches`. A few `@tiny-devkit/host-web` low-level DOM tests still build
 `RenderNode` fixtures directly; they are test fixtures, not a supported
 `TreeRenderer` host path.
 

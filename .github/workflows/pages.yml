@@ -70,7 +70,7 @@ jobs:
       - name: Install wasm-bindgen
         run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
       - name: Build HostCore wasm
-        run: pnpm --filter @tiny/host-core-wasm build
+        run: pnpm --filter @tiny-devkit/host-core-wasm build
       - name: Build workspace packages
         run: pnpm build:glass-easel
       - name: Build website and embedded devtool

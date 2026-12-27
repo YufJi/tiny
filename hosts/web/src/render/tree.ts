@@ -1,14 +1,14 @@
-import * as glassEasel from '@tiny/runtime/glass-easel'
-import { convertRpx } from '@tiny/css-units'
+import * as glassEasel from '@tiny-devkit/runtime/glass-easel'
+import { convertRpx } from '@tiny-devkit/css-units'
 import { invokeComponentCommand, type CommandElement } from './component-commands'
-import { DEFAULT_BEHAVIOR_SCHEME, TINY_ENGINE_NAMING } from '@tiny/manifest'
+import { DEFAULT_BEHAVIOR_SCHEME, TINY_ENGINE_NAMING } from '@tiny-devkit/manifest'
 import {
   createDefaultWxsCompiler,
   createWxsRuntime,
   formatLocator,
   isLocator,
   parseLocator,
-} from '@tiny/runtime'
+} from '@tiny-devkit/runtime'
 import type {
   ComponentCommandRequest,
   ComponentCommandResult,
@@ -29,7 +29,7 @@ import type {
   ServicePageMount,
   WxsModuleTable,
   WxsRenderEffect,
-} from '@tiny/runtime'
+} from '@tiny-devkit/runtime'
 import { NodeOperationMirror, type MirrorNode } from './node-op-tree'
 import {
   BUILTIN_COMPONENT_TAGS,
@@ -39,8 +39,8 @@ import {
   getPublicBuiltinBehaviors,
   type BuiltinComponentTag,
   type BuiltinHostEventSource,
-} from '@tiny/components-web'
-import { animationToStyle, type AnimationAction } from '@tiny/api'
+} from '@tiny-devkit/components-web'
+import { animationToStyle, type AnimationAction } from '@tiny-devkit/api'
 import { attachEventCompositor } from './event-compositor'
 
 const ANIMATION_ATTRIBUTE = TINY_ENGINE_NAMING.animationAttribute

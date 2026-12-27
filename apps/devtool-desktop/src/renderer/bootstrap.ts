@@ -20,7 +20,7 @@ export interface DesktopRendererShellOptions {
  * - hosts the shared `apps/devtool` React workbench UI (via embedded iframe/module)
  * - mounts the `SkylineWebGLSurface` inside the simulator viewport
  * - registers `window.__TINY_DESKTOP_PORT__` (`DesktopHybridRuntimePort`) so
- *   `@tiny/devtool-simulator` drives both WebView (`WebContentsView`) and
+ *   `@tiny-devkit/devtool-simulator` drives both WebView (`WebContentsView`) and
  *   Skyline (`SkylineWebGLSurface`) pages seamlessly.
  */
 export function mountDesktopDevtoolsShell(

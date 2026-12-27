@@ -206,16 +206,16 @@ importers:
       '@rematch/core':
         specifier: ^2.0.1
         version: 2.2.0(redux@4.2.1)
-      '@tiny/devtool-simulator':
+      '@tiny-devkit/devtool-simulator':
         specifier: workspace:*
         version: link:../devtool-simulator
-      '@tiny/manifest':
+      '@tiny-devkit/manifest':
         specifier: workspace:*
         version: link:../../packages/manifest
-      '@tiny/runtime':
+      '@tiny-devkit/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
-      '@tiny/web-sdk':
+      '@tiny-devkit/web-sdk':
         specifier: workspace:*
         version: link:../../sdks/web
       glass-easel:
@@ -231,7 +231,7 @@ importers:
         specifier: ^7.2.3
         version: 7.2.9(react-dom@17.0.2(react@17.0.2))(react@17.0.2)
     devDependencies:
-      '@tiny/api':
+      '@tiny-devkit/api':
         specifier: workspace:*
         version: link:../../packages/api
       sirv:
@@ -246,25 +246,25 @@ importers:
 
   apps/devtool-desktop:
     dependencies:
-      '@tiny/api':
+      '@tiny-devkit/api':
         specifier: workspace:*
         version: link:../../packages/api
-      '@tiny/cli':
+      '@tiny-devkit/compiler':
         specifier: workspace:*
-        version: link:../../tools/cli
-      '@tiny/components-skyline':
+        version: link:../../packages/compiler
+      '@tiny-devkit/components-skyline':
         specifier: workspace:*
         version: link:../../components/skyline
-      '@tiny/desktop-skyline-embedder':
+      '@tiny-devkit/desktop-skyline-embedder':
         specifier: workspace:*
         version: link:../../native/desktop-skyline-embedder
-      '@tiny/devtool-simulator':
+      '@tiny-devkit/devtool-simulator':
         specifier: workspace:*
         version: link:../devtool-simulator
-      '@tiny/manifest':
+      '@tiny-devkit/manifest':
         specifier: workspace:*
         version: link:../../packages/manifest
-      '@tiny/runtime':
+      '@tiny-devkit/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
     devDependencies:
@@ -295,13 +295,13 @@ importers:
 
   components/behaviors:
     dependencies:
-      '@tiny/css-units':
+      '@tiny-devkit/css-units':
         specifier: workspace:*
         version: link:../../packages/css-units
-      '@tiny/manifest':
+      '@tiny-devkit/manifest':
         specifier: workspace:*
         version: link:../../packages/manifest
-      '@tiny/runtime':
+      '@tiny-devkit/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
     devDependencies:
@@ -317,20 +317,20 @@ importers:
 
   components/skyline:
     dependencies:
-      '@tiny/components-behaviors':
+      '@tiny-devkit/components-behaviors':
         specifier: workspace:*
         version: link:../behaviors
-      '@tiny/manifest':
+      '@tiny-devkit/manifest':
         specifier: workspace:*
         version: link:../../packages/manifest
-      '@tiny/runtime':
+      '@tiny-devkit/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
     devDependencies:
-      '@tiny/bridge':
+      '@tiny-devkit/bridge':
         specifier: workspace:*
         version: link:../../packages/bridge
-      '@tiny/template-compiler':
+      '@tiny-devkit/template-compiler':
         specifier: workspace:*
         version: link:../../packages/template-compiler
       '@types/node':
@@ -345,23 +345,23 @@ importers:
 
   components/web:
     dependencies:
-      '@tiny/components-behaviors':
+      '@tiny-devkit/components-behaviors':
         specifier: workspace:*
         version: link:../behaviors
-      '@tiny/css-units':
+      '@tiny-devkit/css-units':
         specifier: workspace:*
         version: link:../../packages/css-units
-      '@tiny/manifest':
+      '@tiny-devkit/manifest':
         specifier: workspace:*
         version: link:../../packages/manifest
-      '@tiny/runtime':
+      '@tiny-devkit/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
     devDependencies:
-      '@tiny/stylesheet-compiler':
+      '@tiny-devkit/stylesheet-compiler':
         specifier: workspace:*
         version: link:../../packages/stylesheet-compiler
-      '@tiny/template-compiler':
+      '@tiny-devkit/template-compiler':
         specifier: workspace:*
         version: link:../../packages/template-compiler
       '@types/node':
@@ -385,11 +385,11 @@ importers:
 
   examples/web-embed:
     dependencies:
-      '@tiny/web-sdk':
+      '@tiny-devkit/web-sdk':
         specifier: workspace:^
         version: link:../../sdks/web
     devDependencies:
-      '@tiny/cli':
+      '@tiny-devkit/cli':
         specifier: workspace:^
         version: link:../../tools/cli
       vite:
@@ -398,19 +398,19 @@ importers:
 
   hosts/ios:
     dependencies:
-      '@tiny/api':
+      '@tiny-devkit/api':
         specifier: workspace:*
         version: link:../../packages/api
-      '@tiny/bridge':
+      '@tiny-devkit/bridge':
         specifier: workspace:*
         version: link:../../packages/bridge
-      '@tiny/components-skyline':
+      '@tiny-devkit/components-skyline':
         specifier: workspace:*
         version: link:../../components/skyline
-      '@tiny/host-web':
+      '@tiny-devkit/host-web':
         specifier: workspace:*
         version: link:../web
-      '@tiny/runtime':
+      '@tiny-devkit/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
       glass-easel:
@@ -429,26 +429,26 @@ importers:
 
   hosts/web:
     dependencies:
-      '@tiny/api':
+      '@tiny-devkit/api':
         specifier: workspace:*
         version: link:../../packages/api
-      '@tiny/bridge':
+      '@tiny-devkit/bridge':
         specifier: workspace:*
         version: link:../../packages/bridge
-      '@tiny/components-web':
+      '@tiny-devkit/components-web':
         specifier: workspace:*
         version: link:../../components/web
-      '@tiny/css-units':
+      '@tiny-devkit/css-units':
         specifier: workspace:*
         version: link:../../packages/css-units
-      '@tiny/manifest':
+      '@tiny-devkit/manifest':
         specifier: workspace:*
         version: link:../../packages/manifest
-      '@tiny/runtime':
+      '@tiny-devkit/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
     devDependencies:
-      '@tiny/template-compiler':
+      '@tiny-devkit/template-compiler':
         specifier: workspace:^
         version: link:../../packages/template-compiler
       glass-easel:
@@ -469,12 +469,18 @@ importers:
         specifier: 0.15.2
         version: 0.15.2
 
+  native/skyline-css-wasm:
+    devDependencies:
+      wasm-pack:
+        specifier: 0.15.2
+        version: 0.15.2
+
   packages/api:
     dependencies:
-      '@tiny/bridge':
+      '@tiny-devkit/bridge':
         specifier: workspace:*
         version: link:../bridge
-      '@tiny/manifest':
+      '@tiny-devkit/manifest':
         specifier: workspace:*
         version: link:../manifest
     devDependencies:
@@ -490,6 +496,40 @@ importers:
 
   packages/bridge:
     devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.1
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vite:
+        specifier: ^5.4.21
+        version: 5.4.21(@types/node@22.20.1)
+      vitest:
+        specifier: ^1.6.1
+        version: 1.6.1(@types/node@22.20.1)
+
+  packages/compiler:
+    dependencies:
+      '@tiny-devkit/manifest':
+        specifier: workspace:*
+        version: link:../manifest
+      '@tiny-devkit/skyline-css-wasm':
+        specifier: workspace:*
+        version: link:../../native/skyline-css-wasm
+      '@tiny-devkit/stylesheet-compiler':
+        specifier: workspace:*
+        version: link:../stylesheet-compiler
+      '@tiny-devkit/template-compiler':
+        specifier: workspace:*
+        version: link:../template-compiler
+      esbuild:
+        specifier: ^0.21.5
+        version: 0.21.5
+    devDependencies:
+      '@tiny-devkit/wxs-runtime':
+        specifier: workspace:*
+        version: link:../wxs-runtime
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.1
@@ -535,20 +575,20 @@ importers:
 
   packages/runtime:
     dependencies:
-      '@tiny/bridge':
+      '@tiny-devkit/bridge':
         specifier: workspace:*
         version: link:../bridge
-      '@tiny/manifest':
+      '@tiny-devkit/manifest':
         specifier: workspace:*
         version: link:../manifest
-      '@tiny/wxs-runtime':
+      '@tiny-devkit/wxs-runtime':
         specifier: workspace:*
         version: link:../wxs-runtime
       glass-easel:
         specifier: 1.1.0
         version: 1.1.0
     devDependencies:
-      '@tiny/template-compiler':
+      '@tiny-devkit/template-compiler':
         specifier: workspace:^
         version: link:../template-compiler
       '@types/node':
@@ -563,10 +603,10 @@ importers:
 
   packages/stylesheet-compiler:
     dependencies:
-      '@tiny/css-units':
+      '@tiny-devkit/css-units':
         specifier: workspace:*
         version: link:../css-units
-      '@tiny/manifest':
+      '@tiny-devkit/manifest':
         specifier: workspace:*
         version: link:../manifest
       postcss:
@@ -582,10 +622,10 @@ importers:
 
   packages/template-compiler:
     dependencies:
-      '@tiny/css-units':
+      '@tiny-devkit/css-units':
         specifier: workspace:*
         version: link:../css-units
-      '@tiny/manifest':
+      '@tiny-devkit/manifest':
         specifier: workspace:*
         version: link:../manifest
       acorn:
@@ -595,7 +635,7 @@ importers:
         specifier: ^1.4.5
         version: 1.4.5
     devDependencies:
-      '@tiny/wxs-runtime':
+      '@tiny-devkit/wxs-runtime':
         specifier: workspace:*
         version: link:../wxs-runtime
       typescript:
@@ -625,20 +665,20 @@ importers:
 
   sdks/web:
     dependencies:
-      '@tiny/api':
+      '@tiny-devkit/api':
         specifier: workspace:*
         version: link:../../packages/api
-      '@tiny/host-web':
+      '@tiny-devkit/host-web':
         specifier: workspace:*
         version: link:../../hosts/web
-      '@tiny/manifest':
+      '@tiny-devkit/manifest':
         specifier: workspace:*
         version: link:../../packages/manifest
-      '@tiny/runtime':
+      '@tiny-devkit/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
     devDependencies:
-      '@tiny/host-core-wasm':
+      '@tiny-devkit/host-core-wasm':
         specifier: workspace:*
         version: link:../../native/host-core-wasm
       '@types/node':
@@ -659,28 +699,16 @@ importers:
 
   tools/cli:
     dependencies:
-      '@tiny/desktop-skyline-embedder':
+      '@tiny-devkit/compiler':
         specifier: workspace:*
-        version: link:../../native/desktop-skyline-embedder
-      '@tiny/manifest':
+        version: link:../../packages/compiler
+      '@tiny-devkit/manifest':
         specifier: workspace:*
         version: link:../../packages/manifest
-      '@tiny/stylesheet-compiler':
-        specifier: workspace:*
-        version: link:../../packages/stylesheet-compiler
-      '@tiny/template-compiler':
-        specifier: workspace:*
-        version: link:../../packages/template-compiler
-      '@tiny/web-sdk':
+      '@tiny-devkit/web-sdk':
         specifier: workspace:*
         version: link:../../sdks/web
-      esbuild:
-        specifier: ^0.21.5
-        version: 0.21.5
     devDependencies:
-      '@tiny/wxs-runtime':
-        specifier: workspace:*
-        version: link:../../packages/wxs-runtime
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.1

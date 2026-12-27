@@ -60,7 +60,7 @@ gains while staying upgradeable on stock Flutter releases.
 | Core engine | `native/skyline-core` | Platform-neutral ShadowTree (`u32` `NodeId`), `float-pigment-css` style engine (`.fpcssb` bincode + source), `float-pigment-forest` layout, CSS `::before`/`::after`, `@keyframes` & implicit `transition`, `backdrop-filter`, UI-thread Worklet reactive/physics core (`ShareableValue`, `MapperRegistry`, sync UI events), binary `RenderOp` v1 codec |
 | Pure C ABI | `native/skyline-ffi` | `extern "C"` ABI shared by Dart `dart:ffi` on iOS (`DynamicLibrary.process()`), Android, and Desktop (`DynamicLibrary.open(...)`). Owns window/page registry, thread-safe route command queue, `SkylineDartFfiTable` dispatch, and `tiny_skyline_worklet_*` ABI. Linked into `TinyHostCoreFFI.xcframework` with umbrella header export |
 | Flutter renderer | `sdks/flutter/skyline_flutter` | Persistent `RenderSkylineBox` tree, `RenderOpDecoder`, `dart:ffi` bindings, `ui.ParagraphBuilder` unified text measurement/painting, general SVG data-URI painter, Sliver family (`list-builder` virtualizer, `swiper`, `draggable-sheet`, `Bouncing`/`Clamping` inertial scroll, page-level scroll, refresher, nested scroll handoff), `GestureArena` arbitrator, single-engine `SkylinePageStack` (`CustomRoute`/`DismissiblePage`/`Hero`), `BackdropFilterLayer`, `TextureLayer`, `<snapshot>` PNG export, `SkylineInput`, `DomHighLighter` |
-| Desktop embedder & CLI addon | `native/desktop-skyline-embedder` (`@tiny/desktop-skyline-embedder`) + `apps/devtool-desktop` (`@tiny/devtool-desktop`) | Workspace package exporting zero-dependency Node-API v8 `.node` bindings (`pkg/tiny_desktop_skyline_embedder.node`) for `@tiny/cli` `.fpcssb` compilation and Electron `utilityProcess` (`flutter_embedder.h` headless offscreen -> double-buffered `"TSFM"` shared memory -> WebGL `<canvas>`, 1×1 IME shim, `node:vm` Worklet evaluator, hybrid `WebContentsView` + Skyline `DesktopHybridRuntimePort`) |
+| Desktop embedder & CLI addon | `native/desktop-skyline-embedder` (`@tiny-devkit/desktop-skyline-embedder`) + `apps/devtool-desktop` (`@tiny-devkit/devtool-desktop`) | Workspace package exporting zero-dependency Node-API v8 `.node` bindings (`pkg/tiny_desktop_skyline_embedder.node`) for `@tiny-devkit/cli` `.fpcssb` compilation and Electron `utilityProcess` (`flutter_embedder.h` headless offscreen -> double-buffered `"TSFM"` shared memory -> WebGL `<canvas>`, 1×1 IME shim, `node:vm` Worklet evaluator, hybrid `WebContentsView` + Skyline `DesktopHybridRuntimePort`) |
 
 `packages/runtime` remains host-independent. In Phase 3 it exposes an optional
 `SkylineNativeBackend` contract so native hosts bind `glass-easel` Composed mutations
@@ -192,9 +192,9 @@ Cross-thread safety rules (verified on iOS Simulator):
 `native/skyline-core` exposes `compile_stylesheet_bincode(path, source)` using
 `float-pigment-css`'s native `consistent-bincode` serializer and
 `StyleEngine::append_style_sheet_bincode(...)` using `StyleSheetResource::add_bincode`.
-`@tiny/cli` consumes `@tiny/desktop-skyline-embedder` (via workspace package dependency,
+`@tiny-devkit/cli` consumes `@tiny-devkit/desktop-skyline-embedder` (via workspace package dependency,
 never hardcoded cross-package paths) to emit `.fpcssb` files and record
-`StyleArtifact.bincodeOutputPath` in `@tiny/manifest`; iOS `SkylineRenderSurface`
+`StyleArtifact.bincodeOutputPath` in `@tiny-devkit/manifest`; iOS `SkylineRenderSurface`
 loads `.fpcssb` ahead of source WXSS when present.
 
 ### 6. Implementation status & remaining P2 work
@@ -211,14 +211,14 @@ loads `.fpcssb` ahead of source WXSS when present.
     `::before`/`::after`, `@keyframes` (`steps(N)`, `cubic-bezier`, `infinite`,
     `forwards`), implicit `transition`, `backdrop-filter: blur(...)`, `SkylineInput`,
     and `DomHighLighter`.
-  - Restored WeChat 3.17.5 pure `<slot/>` `<button>` template in `@tiny/components-skyline`
+  - Restored WeChat 3.17.5 pure `<slot/>` `<button>` template in `@tiny-devkit/components-skyline`
     using `button.wx-button-loading::before` SVG spinner + `@keyframes`.
   - **Deleted** `native/skyline-core/src/display_list.rs`, `flutter_sliver_scene_json()`,
     `sdks/flutter/skyline_flutter/lib/skyline_display_list_painter.dart`,
     `MethodChannel('tiny.skyline.live')`, UniFFI `RustSkylinePage` / `SkylineTextMeasurer`,
     `SkylineCoreTextMeasurer`, and transparent UIKit touch/`UITextField` overlays.
 - **Phase 2 — Slivers, physics, gestures, single-engine multi-page routing & same-layer**:
-  - `list-builder` / `grid-builder` lazy virtualizer wired end-to-end (Flutter `SkylineSliverVirtualizer` -> Rust `tiny_skyline_mount/unmount_sliver_child` -> iOS `SkylineRenderSurface` `slivermount`/`sliverunmount` & Desktop `drainSliverRequestsJson` -> `@tiny/components-skyline` `bind:itemmount`/`bind:itemunmount`), masonry `grid-view`, `sticky-header`,
+  - `list-builder` / `grid-builder` lazy virtualizer wired end-to-end (Flutter `SkylineSliverVirtualizer` -> Rust `tiny_skyline_mount/unmount_sliver_child` -> iOS `SkylineRenderSurface` `slivermount`/`sliverunmount` & Desktop `drainSliverRequestsJson` -> `@tiny-devkit/components-skyline` `bind:itemmount`/`bind:itemunmount`), masonry `grid-view`, `sticky-header`,
     `swiper`, `draggable-sheet` (live visual `sheetTranslateY` + hit-test sync), `BouncingScrollSimulation`/`ClampingScrollSimulation`
     inertial scrolling (both `<scroll-view>` and page-root scrolling), pull-to-refresh
     `refresher` (`refresherrefresh`), nested scroll handoff, `<snapshot>` PNG export (`snapshotready`), `TextureLayer`
@@ -231,20 +231,20 @@ loads `.fpcssb` ahead of source WXSS when present.
     `Flutter` `.binaryTarget` in `ios/TinyKit/Package.swift` (single source of truth for
     both `TinyKitTests` and `TinyHost.app`).
 - **Phase 3 — Zero-JSON `SkylineNativeBackend` & UI-thread Worklet engine**:
-  - Host-independent `SkylineNativeBackend` wired into `@tiny/runtime`
+  - Host-independent `SkylineNativeBackend` wired into `@tiny-devkit/runtime`
     `bootServiceThread` / `ServiceRenderBridge` (bypassing JSON `nodeOps` patches on
     Skyline pages) and iOS JSCore (`ServiceEngine.swift` with pre-mount op queueing).
   - `native/skyline-core/src/worklet.rs` (`ShareableValue`, native VSync
     `Timing`/`Spring`/`Decay`/`Delay`/`Repeat`/`Sequence`, `MapperRegistry`, sync UI
     `worklet:onscrollupdate`/`worklet:ongesture` dispatch + C ABI `tiny_skyline_worklet_register/unregister_event_binding`), `NativeWorkletHost` in
-    `@tiny/api`, `@tiny/components-skyline` `workletChange` native event registration, iOS UI-thread `SkylineWorkletJSCoreEngine` and desktop `node:vm`
+    `@tiny-devkit/api`, `@tiny-devkit/components-skyline` `workletChange` native event registration, iOS UI-thread `SkylineWorkletJSCoreEngine` and desktop `node:vm`
     Worklet evaluator (both supporting reactive `__tinySharedId` `.value` setter proxies returning `{ sharedUpdates }`).
-  - Compile-time `.fpcssb` emission integrated into `@tiny/cli` and `@tiny/manifest`.
+  - Compile-time `.fpcssb` emission integrated into `@tiny-devkit/cli` and `@tiny-devkit/manifest`.
 - **Phase 4 — Desktop Electron DevTools & Headless Flutter Embedder**:
-  - `@tiny/desktop-skyline-embedder` (`native/desktop-skyline-embedder`): official
+  - `@tiny-devkit/desktop-skyline-embedder` (`native/desktop-skyline-embedder`): official
     `flutter_embedder.h` dynamic loader (`kSoftware` offscreen -> 24-byte `"TSFM"`
     double-buffered ping-pong shared memory) + zero-dependency Node-API v8 `.node` addon.
-  - `@tiny/devtool-desktop` (`apps/devtool-desktop`): Main process + `@tiny/cli`
+  - `@tiny-devkit/devtool-desktop` (`apps/devtool-desktop`): Main process + `@tiny-devkit/cli`
     compiler/watcher + `DesktopWebViewManager` (`WebContentsView`) + `preload.cjs`
     V8-sandbox-safe `copyLatestFrame` returning `pixels: Uint8Array` across `contextBridge` + isolated Electron `utilityProcess` (`DesktopSkylineWorkerHost`) +
     `SkylineWebGLSurface` (`texImage2D`, pointer/wheel, 1×1 IME shim) + unified hybrid
@@ -287,10 +287,10 @@ Rust + Dart AOT stack as mobile hosts.
 ## Consequences
 
 - `native/Cargo.toml` hosts `skyline-ffi` (pure C ABI) and `desktop-skyline-embedder`
-  (also registered as pnpm workspace package `@tiny/desktop-skyline-embedder`);
-  `apps/devtool-desktop` is registered as `@tiny/devtool-desktop`.
+  (also registered as pnpm workspace package `@tiny-devkit/desktop-skyline-embedder`);
+  `apps/devtool-desktop` is registered as `@tiny-devkit/devtool-desktop`.
 - Cross-package relative path hardcoding is banned (`AGENTS.md`); consumers resolve
-  native bindings strictly through workspace package exports (`@tiny/desktop-skyline-embedder`)
+  native bindings strictly through workspace package exports (`@tiny-devkit/desktop-skyline-embedder`)
   or explicit environment variables.
 - Verified end-to-end across all stacks:
   - Rust workspace (6 crates): `cargo test --workspace` — **65 passed, 0 failed** (including `SetTextureId`, Sliver drain, and UI-thread Worklet `onscrollupdate` -> `SharedValue` -> fast-path `SetTransform`).

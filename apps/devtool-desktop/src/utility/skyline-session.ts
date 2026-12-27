@@ -1,9 +1,9 @@
-import type { NativeWorkletHost } from '@tiny/manifest'
-import type { NodeOperation, SkylineNativeBackend } from '@tiny/runtime'
+import type { NativeWorkletHost } from '@tiny-devkit/manifest'
+import type { NodeOperation, SkylineNativeBackend } from '@tiny-devkit/runtime'
 import {
   loadDesktopSkylineAddon,
   type TinyDesktopNativeAddon,
-} from '@tiny/desktop-skyline-embedder'
+} from '@tiny-devkit/desktop-skyline-embedder'
 import type {
   DesktopSkylineFrameNotice,
   DesktopSkylinePointerPayload,
@@ -34,7 +34,7 @@ export type SkylineWorkerCommand =
 
 /**
  * Manages the desktop Skyline offscreen session inside Electron's `utilityProcess`:
- * - loads `@tiny/desktop-skyline-embedder`'s Rust N-API addon when available;
+ * - loads `@tiny-devkit/desktop-skyline-embedder`'s Rust N-API addon when available;
  * - owns the double-buffered `"TSFM"` `SharedFrameStore`;
  * - exposes `SkylineNativeBackend` and `NativeWorkletHost` directly over Rust;
  * - emits `frameReady` notices whenever Flutter publishes a new frame.
@@ -127,7 +127,7 @@ export class DesktopSkylineWorkerHost {
     return pid
   }
 
-  /** Build a zero-Bridge `@tiny/runtime` `SkylineNativeBackend` wired directly to Rust. */
+  /** Build a zero-Bridge `@tiny-devkit/runtime` `SkylineNativeBackend` wired directly to Rust. */
   createNativeBackend(): SkylineNativeBackend | null {
     const addon = this.addon
     if (!addon || this.windowId === 0) return null
@@ -164,7 +164,7 @@ export class DesktopSkylineWorkerHost {
     }
   }
 
-  /** Build a `@tiny/api` `NativeWorkletHost` executing Worklets on Rust VSync. */
+  /** Build a `@tiny-devkit/api` `NativeWorkletHost` executing Worklets on Rust VSync. */
   createNativeWorkletHost(): NativeWorkletHost | null {
     const addon = this.addon
     if (!addon || this.windowId === 0) return null

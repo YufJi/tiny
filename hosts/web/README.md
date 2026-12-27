@@ -1,4 +1,4 @@
-# @tiny/host-web
+# @tiny-devkit/host-web
 
 Generic web/WebView host adapter for Tiny. It is the platform glue shared by
 browser iframes and WebView-based hosts (iOS WKWebView today, Android later);
@@ -28,7 +28,7 @@ import {
   bootRenderEntry,
   createGlassRenderEntry,
   createGlassRenderTree,
-} from '@tiny/host-web'
+} from '@tiny-devkit/host-web'
 ```
 
 `bootRenderEntry` composes `createGlassRenderEntry` internally, so browser
@@ -39,7 +39,7 @@ modules are internal.
 
 ## Modules
 
-- `wasm-host`: `WasmBrowserHost` over `@tiny/host-core-wasm`; iframes, per-page
+- `wasm-host`: `WasmBrowserHost` over `@tiny-devkit/host-core-wasm`; iframes, per-page
   render surfaces, HostCore actions, platform API dispatch
 - `service-entry` / `render-entry`: browser thread boot over `MessageChannel`
 - `render/tree`: DOM `TreeRenderer` over glass-easel
@@ -47,13 +47,13 @@ modules are internal.
 - `canvas-bridge` / `canvas-relay`: OffscreenCanvas handoff and legacy canvas
 - `page-lifecycle`: render document scroll/pull gestures → `page.*` events
 
-`@tiny/components-web` provides the built-in component definitions and
+`@tiny-devkit/components-web` provides the built-in component definitions and
 styles consumed by the render tree. The core runtime does not import either
 host package.
 
 ## glass-easel
 
-Host code imports glass-easel through `@tiny/runtime/glass-easel`, never
+Host code imports glass-easel through `@tiny-devkit/runtime/glass-easel`, never
 `glass-easel` directly. The package declares `glass-easel` as a peer dependency
 and its Vite/Vitest configs use `dedupe: ['glass-easel']`; service and render
 threads still have independent module instances because they are separate JS

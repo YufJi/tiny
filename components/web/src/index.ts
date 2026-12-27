@@ -1,6 +1,6 @@
-import type * as glassEasel from '@tiny/runtime/glass-easel'
+import type * as glassEasel from '@tiny-devkit/runtime/glass-easel'
 import { BUILTIN_COMPONENT_TAGS, BUILTIN_HOST_TAG_PREFIX, type BuiltinComponentTag } from './tags'
-import { TINY_ENGINE_NAMING } from '@tiny/manifest'
+import { TINY_ENGINE_NAMING } from '@tiny-devkit/manifest'
 import { builtinTemplate, internalTemplate } from './templates'
 import { createBuiltinBehaviors, getPublicBuiltinBehaviors } from './behaviors'
 import {

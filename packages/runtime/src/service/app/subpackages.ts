@@ -1,4 +1,4 @@
-import type { PreloadRuleArtifact } from '@tiny/manifest'
+import type { PreloadRuleArtifact } from '@tiny-devkit/manifest'
 import type { RuntimeManifest } from '../../shared/manifest'
 import { findPageArtifact, normalizeRoutePath, resolveRoutePath } from '../page/route'
 import { shouldPreloadRule } from './preload'

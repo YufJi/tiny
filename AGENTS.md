@@ -49,16 +49,16 @@ must not depend on tools, apps, hosts, or tests.
 | `packages/template-compiler` | WXML parsing and ProcGen |
 | `packages/stylesheet-compiler` | WXSS, rpx, class/tag scoping |
 | `packages/runtime` | Host-independent runtime core |
-| `packages/api` | `@tiny/api`: the WeChat-compatible `wx.*` table and host-facing contracts (`ApiContext`, `HostApiHandlers`, `SystemInfo`, `StorageValues`), composed by hosts |
+| `packages/api` | `@tiny-devkit/api`: the WeChat-compatible `wx.*` table and host-facing contracts (`ApiContext`, `HostApiHandlers`, `SystemInfo`, `StorageValues`), composed by hosts |
 | `packages/bridge` | Protocol, transport, batching, diagnostics |
 
 ### Components
 
 | Path | Scope |
 | --- | --- |
-| `components/behaviors` | `@tiny/components-behaviors`: glass-easel behaviors shared by WebView and Skyline built-in components (base/aria, hover, disabled, label target/aria, group/item, touch tracking, size normalization, class prefix; public `wx://` behavior registry). |
-| `components/web` | `@tiny/components-web`: WebView/DOM implementations of the built-in tags and their default styles. |
-| `components/skyline` | `@tiny/components-skyline`: Skyline built-in component definitions for client hosts (glass-easel templates, state classes, default UA styles). Injected into the client service thread via `bootServiceThread({ builtinComponents })` (iOS: `hosts/ios/src/service/start.ts`); rendering stays in Rust `skyline-core` + Flutter. |
+| `components/behaviors` | `@tiny-devkit/components-behaviors`: glass-easel behaviors shared by WebView and Skyline built-in components (base/aria, hover, disabled, label target/aria, group/item, touch tracking, size normalization, class prefix; public `wx://` behavior registry). |
+| `components/web` | `@tiny-devkit/components-web`: WebView/DOM implementations of the built-in tags and their default styles. |
+| `components/skyline` | `@tiny-devkit/components-skyline`: Skyline built-in component definitions for client hosts (glass-easel templates, state classes, default UA styles). Injected into the client service thread via `bootServiceThread({ builtinComponents })` (iOS: `hosts/ios/src/service/start.ts`); rendering stays in Rust `skyline-core` + Flutter. |
 
 ### Tools and apps
 
@@ -70,7 +70,7 @@ must not depend on tools, apps, hosts, or tests.
 ### Tests
 
 - `tests/host`: standalone Vite host used for development and Playwright acceptance.
-  It mounts every fixture through `@tiny/web-sdk` and keeps only the test harness
+  It mounts every fixture through `@tiny-devkit/web-sdk` and keeps only the test harness
   surfaces (`window.__tinyRuntime`). It has no mini-program source; each fixture is compiled to
   `tests/host/generated/apps/<id>/generated` and selected with `?app=<id>`
   (`generated/apps.json` lists what has been compiled).
@@ -84,16 +84,16 @@ must not depend on tools, apps, hosts, or tests.
 
 | Path | Scope |
 | --- | --- |
-| `hosts/web` | `@tiny/host-web`: iframes, message ports, DOM canvas, DOM render tree, WebView entries |
-| `hosts/ios` | `@tiny/host-ios`: native adapter; `src/service` builds the JSCore engine, `src/web` builds the WKWebView transport/canvas entry on top of `@tiny/host-web` |
+| `hosts/web` | `@tiny-devkit/host-web`: iframes, message ports, DOM canvas, DOM render tree, WebView entries |
+| `hosts/ios` | `@tiny-devkit/host-ios`: native adapter; `src/service` builds the JSCore engine, `src/web` builds the WKWebView transport/canvas entry on top of `@tiny-devkit/host-web` |
 
 
 ### SDK packages
 
 | Path | Scope |
 | --- | --- |
-| `sdks/web` | `@tiny/web-sdk`: the public Web embedding facade. Owns program lifecycle, default Web host API handlers, artifact loading, capabilities and the embedded service/render thread documents. Built on `@tiny/host-web`; it must not implement runtime semantics itself. |
-| `sdks/flutter/skyline_flutter` | Platform-independent Flutter rendering layer for Skyline: Dart DisplayList painter + Flutter Sliver scroll-view scene. Host contract: `skylineLiveMain` entrypoint + MethodChannel `tiny.skyline.live`, scene JSON from Rust `flutter_sliver_scene_json()`. iOS is the first host (`ios/TinyKit` `SkylineRenderSurface`); other Flutter hosts reuse the same module. |
+| `sdks/web` | `@tiny-devkit/web-sdk`: the public Web embedding facade. Owns program lifecycle, default Web host API handlers, artifact loading, capabilities and the embedded service/render thread documents. Built on `@tiny-devkit/host-web`; it must not implement runtime semantics itself. |
+| `renderers/skyline-flutter` | Platform-independent Flutter rendering layer for Skyline: Dart DisplayList painter + Flutter Sliver scroll-view scene. Host contract: `skylineLiveMain` entrypoint + MethodChannel `tiny.skyline.live`, scene JSON from Rust `flutter_sliver_scene_json()`. iOS is the first host (`ios/TinyKit` `SkylineRenderSurface`); other Flutter hosts reuse the same module. |
 | `ios/TinyKit` | `TinyKit`: the embeddable iOS Swift Package. Owns `TinyProgram` / `TinyProgramView`, the HostCore runtime, JSCore service, per-page WKWebView render surfaces and default native host APIs. Runtime JS assets are package resources; Rust HostCore is a generated XCFramework binary target. |
 
 ## Commands
@@ -103,7 +103,7 @@ must not depend on tools, apps, hosts, or tests.
 ```bash
 pnpm install                 # install workspace dependencies
 pnpm build                   # build all workspace packages + bundled devtool UI
-pnpm build:devtool-ui        # refresh only the devtool shell embedded in @tiny/cli
+pnpm build:devtool-ui        # refresh only the devtool shell embedded in @tiny-devkit/cli
 pnpm accept:glass-easel      # full gate: build, unit tests, 6 browser stages
 pnpm example:web             # run examples/web-embed on :5188 with the local packages
 pnpm release:pack            # build + pack the public package closure into .cache/release-packages
@@ -119,12 +119,12 @@ pnpm dev:wechat-demo         # WeChat demo host on :5174
 pnpm check:runtime-purity    # assert the core runtime has no host globals
 pnpm check:runtime-layers    # assert the service/render/tree layer boundaries
 pnpm check:fixture-platform  # assert every test fixture is WebView + glass-easel on 3.17.5
-pnpm ios:assets              # build @tiny/host-ios + fixtures + TinyKit runtime/FFI artifacts
+pnpm ios:assets              # build @tiny-devkit/host-ios + fixtures + TinyKit runtime/FFI artifacts
 pnpm ios:tinykit:test        # run TinyKit SwiftPM tests on the iOS Simulator
 pnpm ios:sim                 # build and smoke-test TinyHost on an iOS Simulator
 pnpm ios:device              # build, sign, install and launch on a connected iPhone
 pnpm release:tinykit         # package a self-contained TinyKit Swift Package archive
-pnpm sdk:web:check           # strict-CSP browser smoke for @tiny/web-sdk/browser + threads
+pnpm sdk:web:check           # strict-CSP browser smoke for @tiny-devkit/web-sdk/browser + threads
 pnpm tiny:dev:check          # browser smoke for tiny dev debugger, rebuild and reload
 pnpm host-core:test          # Rust HostCore protocol/state tests
 pnpm ios:smoke:jsc           # boot the demo engine + app-data in macOS jsc
@@ -137,12 +137,12 @@ pnpm site:check              # build and validate the site output
 Package-level scripts:
 
 ```bash
-pnpm --filter @tiny/manifest build
-pnpm --filter @tiny/cli test
-pnpm --filter @tiny/runtime test
-pnpm --filter @tiny/runtime build
+pnpm --filter @tiny-devkit/manifest build
+pnpm --filter @tiny-devkit/cli test
+pnpm --filter @tiny-devkit/runtime test
+pnpm --filter @tiny-devkit/runtime build
 pnpm --filter devtool build
-pnpm --filter @tiny/website build
+pnpm --filter @tiny-devkit/website build
 ```
 
 ## Testing
@@ -191,7 +191,7 @@ Reuse a running host with
 ## Repository conventions
 
 - **不保留 fallback**：技术方案调整、重构、替换旧实现时，除非用户明确要求保留，否则直接删掉旧路径，不要保留 legacy / 回退开关 / 兼容分支。不要为了“以防万一”或对比而留第二套实现（no fallback by default: when changing an approach, remove the old implementation instead of keeping a legacy path or switch unless the user explicitly asks to keep a fallback）。
-- **禁止硬编码跨包相对路径**：任何包/应用/工具/SDK（`packages/*`、`components/*`、`tools/*`、`apps/*`、`hosts/*`、`sdks/*`、`native/*`）的源码与测试中，都禁止通过 `../../..` 硬编码访问另一个包的源码目录或构建产物（例如 `../../../native/target/...`）。跨包引用必须通过 workspace 包名与 `package.json` `exports`（如 `@tiny/host-core-wasm`、`@tiny/desktop-skyline-embedder`）、显式参数注入或约定环境变量传递；只有仓库级编排脚本（`scripts/*`、`ios/scripts/*`）允许以仓库根目录为基准协调多个包。
+- **禁止硬编码跨包相对路径**：任何包/应用/工具/SDK（`packages/*`、`components/*`、`tools/*`、`apps/*`、`hosts/*`、`sdks/*`、`native/*`）的源码与测试中，都禁止通过 `../../..` 硬编码访问另一个包的源码目录或构建产物（例如 `../../../native/target/...`）。跨包引用必须通过 workspace 包名与 `package.json` `exports`（如 `@tiny-devkit/host-core-wasm`、`@tiny-devkit/desktop-skyline-embedder`）、显式参数注入或约定环境变量传递；只有仓库级编排脚本（`scripts/*`、`ios/scripts/*`）允许以仓库根目录为基准协调多个包。
 - Root-level automation belongs under `scripts/gate/`（门禁）、`scripts/tests/{smoke,parity}/`（定向测试与对拍）、`scripts/checks/`（检查）、`scripts/build/`、`scripts/dev/`、`scripts/release/` 或 `scripts/lib/`（共享 helper）；不要在 `scripts/` 根目录新增脚本。
 - `components/web/src/generated/`, `tests/host/generated/`,
   `apps/devtool/static/`, `ios/Generated/`, and `hosts/ios/dist/` are build output
@@ -236,25 +236,25 @@ Reuse a running host with
   WKWebView cannot share memory, so it uses `WKScriptMessageHandler` plus
   `callAsyncJavaScript` for the Bridge/host-control relay. Keep that code in
   `ios/` and do not copy it into browser paths.
-- `@tiny/runtime` must stay host-independent. Web host modules live in
-  `@tiny/host-web`; built-in tag implementations live in
-  `@tiny/components-web` and are mounted by the web render tree
+- `@tiny-devkit/runtime` must stay host-independent. Web host modules live in
+  `@tiny-devkit/host-web`; built-in tag implementations live in
+  `@tiny-devkit/components-web` and are mounted by the web render tree
   (`createGlassRenderEntry` / `createGlassRenderTree`). Run
   `pnpm check:runtime-purity` after touching the core entry.
-- Host packages must import glass-easel through `@tiny/runtime/glass-easel`, not
+- Host packages must import glass-easel through `@tiny-devkit/runtime/glass-easel`, not
   directly. Keep `glass-easel` as a peer dependency in host packages and
   `resolve.dedupe: ['glass-easel']` in their Vite/test configs so one JS realm
   has one glass-easel module instance. Service and render still have separate
   realms and separate `ComponentSpace`s; never pass glass-easel objects across
   the tree protocol.
-- The mini-program API set does not live in `packages/runtime`. `@tiny/api`
+- The mini-program API set does not live in `packages/runtime`. `@tiny-devkit/api`
   owns the `ApiContext`; the host entry creates the `BridgeConnection`,
   composes the context (host facts plus late-bound runtime accessors), builds
   the table and passes it to `ServiceThreadOptions.apiHost` as a value. The
   kernel installs the table and reports unknown names through the
-  unsupported-API fallback. `@tiny/api` must not import `@tiny/runtime`.
+  unsupported-API fallback. `@tiny-devkit/api` must not import `@tiny-devkit/runtime`.
   Adding a `wx.*` API touches `packages/api`, never the kernel.
-- Global `wx.onXXX` events are API-owned: `@tiny/api` provides the
+- Global `wx.onXXX` events are API-owned: `@tiny-devkit/api` provides the
   `GlobalEventHub` and the on/off table. Host entries create the hub and pass it
   to both `ApiContext.events` and `ServiceThreadOptions.events`; host platform
   events arrive as `event.global` `{ name, payload }` frames and runtime events
@@ -275,8 +275,8 @@ Reuse a running host with
   receives a `ServiceThreadOptions.onPageRelease` hook for per-page cleanup
   (canvas nodes, …) and never owns canvas semantics. Do not hardcode
   them in `packages/runtime`.
-- The browser test host and devtool both consume `@tiny/web-sdk`, which uses
-  `@tiny/host-web`’s `WasmBrowserHost` over `@tiny/host-core-wasm`; devtool's
+- The browser test host and devtool both consume `@tiny-devkit/web-sdk`, which uses
+  `@tiny-devkit/host-web`’s `WasmBrowserHost` over `@tiny-devkit/host-core-wasm`; devtool's
   `DevtoolRuntimeClient` (`apps/devtool/src/runtimeClient.ts`) adds multi-app
   session/LRU policy, preview device facts and navigation/page API overrides,
   plus lifecycle control, state projection, and element-tree inspection. Host

@@ -23,9 +23,9 @@ function stripComments(source) {
 const violations = []
 
 // ---------------------------------------------------------------------------
-// 1. Flutter `sdks/flutter/skyline_flutter/lib` — strict 6-layer DAG + dart:ffi quarantine
+// 1. Flutter `renderers/skyline-flutter/lib` — strict 6-layer DAG + dart:ffi quarantine
 // ---------------------------------------------------------------------------
-const flutterLibDir = path.join(rootDir, 'sdks/flutter/skyline_flutter/lib')
+const flutterLibDir = path.join(rootDir, 'renderers/skyline-flutter/lib')
 const dartFiles = collectFiles(flutterLibDir, '.dart')
 const dartLayerRank = {
   protocol: 1,

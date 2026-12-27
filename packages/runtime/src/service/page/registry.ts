@@ -5,7 +5,7 @@ import type { NormalizedComponentDefinition } from '../../component/definition/t
 import {
   WECHAT_RUNTIME_COMPATIBILITY,
   type RuntimeCompatibilityConfig,
-} from '@tiny/manifest'
+} from '@tiny-devkit/manifest'
 import { AppLifecycle } from '../app/lifecycle'
 import type { GlobalEventSink } from '../api/types'
 import type { MiniProgramAppOptions } from '../app/types'

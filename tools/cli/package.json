@@ -1,7 +1,7 @@
 {
-  "name": "@tiny/cli",
+  "name": "@tiny-devkit/cli",
   "version": "0.1.0",
-  "description": "Glass-easel mini-program compiler and runtime manifest producer",
+  "description": "Tiny mini-program CLI and local devtool server",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -27,18 +27,14 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@tiny/desktop-skyline-embedder": "workspace:*",
-    "@tiny/stylesheet-compiler": "workspace:*",
-    "@tiny/template-compiler": "workspace:*",
-    "@tiny/web-sdk": "workspace:*",
-    "esbuild": "^0.21.5",
-    "@tiny/manifest": "workspace:*"
+    "@tiny-devkit/compiler": "workspace:*",
+    "@tiny-devkit/manifest": "workspace:*",
+    "@tiny-devkit/web-sdk": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "typescript": "^6.0.3",
     "vite": "^5.4.21",
-    "vitest": "^1.6.1",
-    "@tiny/wxs-runtime": "workspace:*"
+    "vitest": "^1.6.1"
   }
 }

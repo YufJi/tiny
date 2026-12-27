@@ -1,4 +1,4 @@
-import { TINY_ENGINE_NAMING } from '@tiny/manifest'
+import { TINY_ENGINE_NAMING } from '@tiny-devkit/manifest'
 
 /**
  * Fixed internal (`tiny-*`) ids for behaviors shared by built-in components.

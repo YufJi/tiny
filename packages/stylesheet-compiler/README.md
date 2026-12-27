@@ -1,4 +1,4 @@
-# @tiny/stylesheet-compiler
+# @tiny-devkit/stylesheet-compiler
 
 Stylesheet compiler for the Tiny runtime. It is a pure TypeScript/Node.js port of the [glass-easel](https://github.com/wechat-miniprogram/glass-easel) stylesheet compiler.
 
@@ -19,7 +19,7 @@ No native binaries or WASM required.
 ## Installation
 
 ```sh
-pnpm add @tiny/stylesheet-compiler
+pnpm add @tiny-devkit/stylesheet-compiler
 ```
 
 ## Usage
@@ -29,7 +29,7 @@ pnpm add @tiny/stylesheet-compiler
 The constructor signature is identical to the original Rust WASM binding, so existing callers require no changes:
 
 ```js
-const { StyleSheetTransformer } = require('@tiny/stylesheet-compiler')
+const { StyleSheetTransformer } = require('@tiny-devkit/stylesheet-compiler')
 
 const sst = new StyleSheetTransformer(
   '/path/to/file.wxss', // file path (used in source map)
@@ -58,7 +58,7 @@ sst.free()
 Use the static factory for options not available in the positional constructor:
 
 ```ts
-import { StyleSheetTransformer } from '@tiny/stylesheet-compiler'
+import { StyleSheetTransformer } from '@tiny-devkit/stylesheet-compiler'
 
 const sst = StyleSheetTransformer.fromCss('/path/to/file.wxss', cssContent, {
   classPrefix: 'my-prefix',
@@ -163,10 +163,10 @@ interface StyleSheetParseError {
 ## Building
 
 ```sh
-pnpm --filter @tiny/stylesheet-compiler build
-pnpm --filter @tiny/stylesheet-compiler test
+pnpm --filter @tiny-devkit/stylesheet-compiler build
+pnpm --filter @tiny-devkit/stylesheet-compiler test
 ```
 
 ## Relation to the Rust/WASM version
 
-The implementation follows the upstream [`glass-easel-stylesheet-compiler`](https://github.com/wechat-miniprogram/glass-easel/tree/master/glass-easel-stylesheet-compiler) behavior, but is maintained here as the Tiny workspace package `@tiny/stylesheet-compiler`.
+The implementation follows the upstream [`glass-easel-stylesheet-compiler`](https://github.com/wechat-miniprogram/glass-easel/tree/master/glass-easel-stylesheet-compiler) behavior, but is maintained here as the Tiny workspace package `@tiny-devkit/stylesheet-compiler`.

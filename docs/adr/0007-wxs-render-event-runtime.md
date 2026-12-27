@@ -12,7 +12,7 @@ Proposed. Partially implemented.
 
 Landed so far:
 
-- `@tiny/wxs-runtime` is a kernel package with module loading, constructor
+- `@tiny-devkit/wxs-runtime` is a kernel package with module loading, constructor
   semantics and a host compile seam;
 - the service thread injects one runtime instance before templates load;
 - generated templates use a small `Q.S` adapter instead of carrying the full
@@ -37,7 +37,7 @@ Landed so far:
   it resolves the handler locally when possible and otherwise sends the event
   back to service;
 - descriptors also expose timers and the list form of `getComputedStyle`;
-- `@tiny/css-units` is the single rpx→vw implementation shared by the
+- `@tiny-devkit/css-units` is the single rpx→vw implementation shared by the
   stylesheet compiler and render `setStyle`; the runtime uses the fixed 750
   ratio;
 - WXS specialized browser coverage includes catch/return-false, capture,
@@ -95,7 +95,7 @@ events pay the exact round-trip the feature exists to avoid.
 
 The WXS runtime itself is a kernel capability, not two implementations:
 
-- `@tiny/runtime` (or a dedicated `@tiny/wxs-runtime` package) owns the
+- `@tiny-devkit/runtime` (or a dedicated `@tiny-devkit/wxs-runtime` package) owns the
   language/runtime core: module loader, globals, `constructor` semantics,
   source-map handling and the host seam;
 - service and render each call `createWxsRuntime({ host })`;
@@ -126,7 +126,7 @@ packages/wxs-runtime/
   src/index.ts
 ```
 
-It does not import DOM, iframe, service code, or `@tiny/host-*`.
+It does not import DOM, iframe, service code, or `@tiny-devkit/host-*`.
 
 #### Runtime API
 
@@ -738,7 +738,7 @@ a projection. WXS expressions stay service-side; only event-time WXS moves.
 
 ## Rollout
 
-1. **Kernel extraction** — done: the runtime lives in `@tiny/wxs-runtime` and
+1. **Kernel extraction** — done: the runtime lives in `@tiny-devkit/wxs-runtime` and
    the service `Q.S` adapter delegates to an injected instance.
 2. **Compiler transform** — emit `wxs-modules.js` and WXS event metadata behind
    a feature flag. No behavior change.

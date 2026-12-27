@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Build the debugger shell that `tiny dev` serves from @tiny/cli.
+ * Build the debugger shell that `tiny dev` serves from @tiny-devkit/cli.
  *
  * The devtool UI is built without the fixture runtime tree: the dev server
  * supplies `/runtime` for the one project being developed. The shell lives in

@@ -1,4 +1,4 @@
-import type { SystemInfo } from '@tiny/api'
+import type { SystemInfo } from '@tiny-devkit/api'
 import type {
   TinyThreadAppBaseInfo,
   TinyThreadMenuButtonRect,

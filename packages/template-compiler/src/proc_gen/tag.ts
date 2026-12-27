@@ -1,6 +1,6 @@
 // proc_gen/tag.ts — mirrors proc_gen/tag.rs
-import { BUILTIN_COMPONENT_TAGS, TINY_ENGINE_NAMING } from '@tiny/manifest'
-import { convertRpx } from '@tiny/css-units'
+import { BUILTIN_COMPONENT_TAGS, TINY_ENGINE_NAMING } from '@tiny-devkit/manifest'
+import { convertRpx } from '@tiny-devkit/css-units'
 import { transformWxsSource } from '../wxs/transform'
 // Generates JavaScript code from parsed template ASTs.
 

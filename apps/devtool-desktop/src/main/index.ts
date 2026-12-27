@@ -72,11 +72,11 @@ function createUtilityProcessWorkerClient(
  * Electron Main process bootstrap for Tiny Desktop DevTools (ADR-0036 Phase 4).
  *
  * Orchestrates:
- * - Main `BrowserWindow` hosting the DevTools shell & `@tiny/devtool-simulator`
+ * - Main `BrowserWindow` hosting the DevTools shell & `@tiny-devkit/devtool-simulator`
  * - `DesktopWebViewManager` (`WebContentsView` per WebView mini-program page)
  * - Isolated Electron `utilityProcess` (`dist/utility/skyline-worker.js`) running
  *   the Headless Flutter Skyline Embedder (`flutter_embedder.h` -> `"TSFM"` shm)
- * - In-process `DesktopCompilerService` powered by `@tiny/cli`
+ * - In-process `DesktopCompilerService` powered by `@tiny-devkit/cli`
  */
 export async function launchDesktopDevtools(): Promise<void> {
   const electron = await (Function('return import("electron")')() as Promise<{

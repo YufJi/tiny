@@ -1,7 +1,7 @@
 <view class="page">
   <view class="eyebrow">TINY WEB SDK</view>
   <view class="title">Hello from Tiny</view>
-  <view class="description">这个页面由 @tiny/cli 编译，通过 mountTinyProgram 挂载。</view>
+  <view class="description">这个页面由 @tiny-devkit/cli 编译，通过 mountTinyProgram 挂载。</view>
   <view class="count">count: {{count}}</view>
   <view class="row">
     <button class="action" bindtap="increase">加一</button>

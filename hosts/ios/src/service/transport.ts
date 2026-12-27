@@ -1,4 +1,4 @@
-import type { Transport, TransportFrame } from '@tiny/bridge'
+import type { Transport, TransportFrame } from '@tiny-devkit/bridge'
 import { answerSyncFrame } from './sync-frame'
 
 export type HostGlobal = Record<string, any>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { SimulatorStage } from '@tiny/devtool-simulator';
+import { SimulatorStage } from '@tiny-devkit/devtool-simulator';
 import AppLauncher from './AppLauncher';
 import HostShareSheet from './HostShareSheet';
 import './PreviewRuntime.css';

@@ -18,7 +18,7 @@ import {
   type SkylineSurfaceController,
 } from '../src/renderer/desktop-runtime-port'
 
-describe('@tiny/devtool-desktop (ADR-0036 Phase 4)', () => {
+describe('@tiny-devkit/devtool-desktop (ADR-0036 Phase 4)', () => {
   test('double-buffered TSFM shared memory publishes RGBA frames and copies safely across processes', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tiny-desktop-shm-'))
     const notices: DesktopSkylineFrameNotice[] = []

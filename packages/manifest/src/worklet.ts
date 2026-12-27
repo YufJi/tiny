@@ -1,8 +1,8 @@
 /**
  * Shared Worklet bridge symbols, host contracts, and closure serialization
- * shared by `@tiny/api`, `@tiny/runtime`, `@tiny/components-skyline`, and native hosts.
+ * shared by `@tiny-devkit/api`, `@tiny-devkit/runtime`, `@tiny-devkit/components-skyline`, and native hosts.
  *
- * Kept in `@tiny/manifest` so `@tiny/api` never depends on `@tiny/runtime` and
+ * Kept in `@tiny-devkit/manifest` so `@tiny-devkit/api` never depends on `@tiny-devkit/runtime` and
  * symbols/interfaces never drift across packages.
  */
 

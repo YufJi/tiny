@@ -1,4 +1,4 @@
-import type * as glassEasel from '@tiny/runtime/glass-easel'
+import type * as glassEasel from '@tiny-devkit/runtime/glass-easel'
 import { createBaseBehavior } from './base'
 import { createClassPrefixBehavior } from './classPrefix'
 import { createDisabledBehavior } from './disabled'

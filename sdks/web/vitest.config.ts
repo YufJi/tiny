@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   resolve: {
     alias: {
-      '@tiny/manifest': path.resolve(__dirname, '../../packages/manifest/src/index.ts'),
+      '@tiny-devkit/manifest': path.resolve(__dirname, '../../packages/manifest/src/index.ts'),
     },
   },
   test: {

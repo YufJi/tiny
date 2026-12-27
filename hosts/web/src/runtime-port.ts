@@ -1,4 +1,4 @@
-import type { Transport, TransportFrame } from '@tiny/bridge'
+import type { Transport, TransportFrame } from '@tiny-devkit/bridge'
 import { createMessagePortTransport, type MessagePortLike } from './message-port-transport'
 import { BROWSER_RUNTIME_NAMES } from './naming'
 

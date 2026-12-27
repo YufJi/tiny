@@ -31,7 +31,7 @@ order: 1
 | --- | --- | --- | --- |
 | 01 · 源码 | 小程序源码 | app.json · WXML · WXSS · JS/TS · WXS | yes |
 | 02 · 编译 | tools/cli | ProcGen · 作用域 CSS · service bundle | |
-| 03 · 产物 | manifest.json | @tiny/manifest · schemaVersion 2 | |
+| 03 · 产物 | manifest.json | @tiny-devkit/manifest · schemaVersion 2 | |
 | 04 · 启动 | 宿主装配 | iframe / worker / native · service + render | yes |
 | 05 · 运行 | service + render | 逻辑树 · 渲染树 · tree 协议 | |
 | 06 · 观察 | devtool | 控制 · 诊断 · 元素树 | |
@@ -65,7 +65,7 @@ Bridge 定义消息信封、帧、调用与回复、事件批处理、超时和 
 :::
 
 :::card{tag="hosts/web" tone="violet" title="宿主注入的能力"}
-宿主入口创建 connection，拼出 `ApiContext` 后交给 `createApiHost`（标准集来自 `@tiny/api`）；`apiExtensions` 补充设备信息，`apiHandlers` 处理需要跨线程的 API；canvas、资源 URL 和内置组件分别由宿主提供。
+宿主入口创建 connection，拼出 `ApiContext` 后交给 `createApiHost`（标准集来自 `@tiny-devkit/api`）；`apiExtensions` 补充设备信息，`apiHandlers` 处理需要跨线程的 API；canvas、资源 URL 和内置组件分别由宿主提供。
 
 [看宿主注入方式 →](#/hosts)
 :::
@@ -151,7 +151,7 @@ service 是用户页面/组件 WXML 与业务状态的唯一权威树，render �
 - 消费 `tree.flow` / `tree.patch` 的 `nodeOps`、组件壳定义与 `wxsModules`，不加载也不求值用户模板，不执行 app methods / observers / relations
 - 在 render 侧独立 `wxsRuntime` 上直接执行 WXS 事件 handler 与 `change:prop`；普通事件带共享节点 id / `targetId`、name、宿主归一化的 detail 和几何回传
 - 元素树导出、canvas 测量、DOM 查询和 IntersectionObserver
-- DOM 渲染树由 `@tiny/host-web` 提供，内置组件和基础 CSS 由 `@tiny/components-web` 提供
+- DOM 渲染树由 `@tiny-devkit/host-web` 提供，内置组件和基础 CSS 由 `@tiny-devkit/components-web` 提供
 :::
 ::::
 
@@ -165,12 +165,12 @@ service 不创建真实 DOM，也不加载 Web 内置组件；render 不加载�
 
 | 宿主 | 通信方式 | 渲染后端 | 控制方式 |
 | --- | --- | --- | --- |
-| `@tiny/host-web` | MessageChannel / iframe/WebView | DOM 渲染树、线程入口与 canvas handoff | `WasmBrowserHost`（HostCore）、`bootServiceEntry` / `bootRenderEntry` |
-| `@tiny/web-sdk` | service + 每页 render 的 MessageChannel（内嵌线程） | `createGlassRenderTree` | `mountTinyProgram`、`program.capabilities` |
-| `tests/host` | service + 每页 render 的 MessageChannel | `createGlassRenderTree` | `@tiny/web-sdk`、`window.__tinyRuntime` |
+| `@tiny-devkit/host-web` | MessageChannel / iframe/WebView | DOM 渲染树、线程入口与 canvas handoff | `WasmBrowserHost`（HostCore）、`bootServiceEntry` / `bootRenderEntry` |
+| `@tiny-devkit/web-sdk` | service + 每页 render 的 MessageChannel（内嵌线程） | `createGlassRenderTree` | `mountTinyProgram`、`program.capabilities` |
+| `tests/host` | service + 每页 render 的 MessageChannel | `createGlassRenderTree` | `@tiny-devkit/web-sdk`、`window.__tinyRuntime` |
 | `apps/devtool` | service + 每页 render 的 MessageChannel | `createGlassRenderTree` | app 内 `DevtoolRuntimeClient` + React/Redux |
 | runtime 单测 | `createInMemoryTransportPair()` | 测试 renderer / headless tree | 直接持有 service / render 连接 |
-| iOS 宿主（`ios/`） | JavaScriptCore + `tinyRender` handler | 每页一个 WKWebView + `@tiny/host-web` 的 `createGlassRenderTree` | `HostCoreRuntime` / UniFFI RustHostCore |
+| iOS 宿主（`ios/`） | JavaScriptCore + `tinyRender` handler | 每页一个 WKWebView + `@tiny-devkit/host-web` 的 `createGlassRenderTree` | `HostCoreRuntime` / UniFFI RustHostCore |
 
 :::callout{title="新宿主从 HostCore 接进来"}
 宿主只需要实现平台适配：service transport、每页 render surface、WebView/JS engine 和 host API。页面栈、路由和 Bridge 会话由 Rust HostCore 负责；浏览器适配器是 `WasmBrowserHost`，iOS 适配器是 `HostCoreRuntime`。[看完整接入步骤 →](#/hosts)
@@ -202,7 +202,7 @@ Vant 的 dashboard、button、calendar、cascader 等页面和 WeUI 的表单/�
 :::
 
 :::card{title="可替换宿主"}
-内核边界检查；host-web 注入 service 连接、每页 render root、DOM 渲染树、OffscreenCanvas 和资源 URL；components-web 提供内置组件定义和默认样式；宿主 API handler 默认由 `@tiny/web-sdk` 提供，devtool 只保留导航/页面类覆盖。
+内核边界检查；host-web 注入 service 连接、每页 render root、DOM 渲染树、OffscreenCanvas 和资源 URL；components-web 提供内置组件定义和默认样式；宿主 API handler 默认由 `@tiny-devkit/web-sdk` 提供，devtool 只保留导航/页面类覆盖。
 :::
 
 :::card{title="Canvas handoff"}

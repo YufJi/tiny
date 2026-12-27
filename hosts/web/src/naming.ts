@@ -1,4 +1,4 @@
-import { TINY_ENGINE_NAMING } from '@tiny/runtime'
+import { TINY_ENGINE_NAMING } from '@tiny-devkit/runtime'
 
 /** Names used by the browser host's runtime protocol and DOM chrome. */
 export const BROWSER_RUNTIME_NAMES = Object.freeze({

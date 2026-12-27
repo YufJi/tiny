@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * Pack the public @tiny package closure for local/offline distribution.
+ * Pack the publishable @tiny-devkit package closure for local/offline or
+ * private registry distribution.
  *
- * This repository does not publish to the public npm registry. Packages are
- * listed in dependency order so an internal registry or archive can consume
- * them in a deterministic order. `@tiny/host-core-wasm` is intentionally
- * absent: the web SDK embeds its wasm.
+ * Packages are listed in topological dependency order so an internal registry
+ * or archive can install them deterministically. Pass `--core-only` to pack
+ * strictly the host-independent core engine closure.
  */
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -15,34 +15,48 @@ import { fileURLToPath } from 'node:url'
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const PNPM = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm'
 
-const PACKAGE_DIRS = [
+const CORE_PACKAGE_DIRS = [
   'packages/css-units',
   'packages/manifest',
   'packages/bridge',
   'packages/wxs-runtime',
   'packages/stylesheet-compiler',
   'packages/template-compiler',
+  'native/skyline-css-wasm',
+  'packages/compiler',
   'packages/api',
   'packages/runtime',
+  'components/behaviors',
   'components/web',
+  'components/skyline',
+  'native/host-core-wasm',
+]
+
+const HOST_PACKAGE_DIRS = [
   'hosts/web',
   'sdks/web',
   'tools/cli',
 ]
 
 const USAGE = `Usage:
-  node scripts/release/release-packages.mjs pack [--out <dir>]
+  node scripts/release/release-packages.mjs pack [--core-only] [--out <dir>]
 
 Packages are built first by the root script:
-  pnpm release:pack`
+  pnpm release:pack
+  pnpm release:pack:core`
 
 function parseArgs(argv) {
   const [command, ...rest] = argv
   const options = {
     out: path.join(rootDir, '.cache/release-packages'),
+    coreOnly: false,
   }
   for (let index = 0; index < rest.length; index += 1) {
     const arg = rest[index]
+    if (arg === '--core-only') {
+      options.coreOnly = true
+      continue
+    }
     if (arg === '--out') {
       const value = rest[index + 1]
       if (!value || value.startsWith('--')) {
@@ -61,15 +75,22 @@ function parseArgs(argv) {
 }
 
 function readPackage(packageDir) {
-  const manifestPath = path.join(rootDir, packageDir, 'package.json')
+  const fullDir = path.join(rootDir, packageDir)
+  const manifestPath = path.join(fullDir, 'package.json')
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
   if (manifest.private) {
     throw new Error(`${manifest.name} is still private; remove "private": true before packing`)
   }
-  if (!fs.existsSync(path.join(rootDir, packageDir, 'dist'))) {
+  const hasDist = fs.existsSync(path.join(fullDir, 'dist'))
+  const hasPkg = fs.existsSync(path.join(fullDir, 'pkg'))
+  if (!hasDist && !hasPkg) {
     throw new Error(
-      `${manifest.name} has no dist directory; run "pnpm build:glass-easel" first`,
+      `${manifest.name} has no built output (dist/ or pkg/); run "pnpm build:glass-easel" first`,
     )
+  }
+  if (hasPkg) {
+    // wasm-pack emits pkg/.gitignore (`*`), which causes pnpm pack to skip wasm outputs.
+    fs.rmSync(path.join(fullDir, 'pkg/.gitignore'), { force: true })
   }
   return manifest
 }
@@ -87,10 +108,13 @@ function tarballName(manifest) {
 }
 
 function pack(options) {
+  const dirs = options.coreOnly
+    ? CORE_PACKAGE_DIRS
+    : [...CORE_PACKAGE_DIRS, ...HOST_PACKAGE_DIRS]
   fs.rmSync(options.out, { recursive: true, force: true })
   fs.mkdirSync(options.out, { recursive: true })
   const packed = []
-  for (const packageDir of PACKAGE_DIRS) {
+  for (const packageDir of dirs) {
     const manifest = readPackage(packageDir)
     runPnpm(['pack', '--pack-destination', options.out], path.join(rootDir, packageDir))
     const tarball = path.join(options.out, tarballName(manifest))
@@ -99,7 +123,8 @@ function pack(options) {
     }
     packed.push(path.relative(rootDir, tarball))
   }
-  console.log(`\nPacked ${packed.length} packages into ${path.relative(rootDir, options.out)}:`)
+  const scopeLabel = options.coreOnly ? 'core packages' : 'packages'
+  console.log(`\nPacked ${packed.length} ${scopeLabel} into ${path.relative(rootDir, options.out)}:`)
   for (const file of packed) console.log(`  ${file}`)
 }
 

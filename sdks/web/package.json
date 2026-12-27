@@ -1,5 +1,5 @@
 {
-  "name": "@tiny/web-sdk",
+  "name": "@tiny-devkit/web-sdk",
   "version": "0.1.0",
   "description": "Embed compiled Tiny mini-programs in a web page",
   "type": "module",
@@ -32,13 +32,13 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@tiny/api": "workspace:*",
-    "@tiny/host-web": "workspace:*",
-    "@tiny/manifest": "workspace:*",
-    "@tiny/runtime": "workspace:*"
+    "@tiny-devkit/api": "workspace:*",
+    "@tiny-devkit/host-web": "workspace:*",
+    "@tiny-devkit/manifest": "workspace:*",
+    "@tiny-devkit/runtime": "workspace:*"
   },
   "devDependencies": {
-    "@tiny/host-core-wasm": "workspace:*",
+    "@tiny-devkit/host-core-wasm": "workspace:*",
     "@types/node": "^22.0.0",
     "glass-easel": "1.1.0",
     "typescript": "^6.0.3",

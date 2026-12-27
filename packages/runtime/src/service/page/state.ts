@@ -1,4 +1,4 @@
-import type { BridgeConnection } from '@tiny/bridge'
+import type { BridgeConnection } from '@tiny-devkit/bridge'
 import { cloneJsonSafe } from '../../shared/data'
 import {
   createRuntimeStateDiagnostic,

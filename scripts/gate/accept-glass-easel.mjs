@@ -21,10 +21,12 @@ const startedAt = Date.now()
 const activeServers = new Set()
 
 const steps = [
+  ['Check core boundary invariants', ['node', 'scripts/checks/check-core-boundaries.mjs']],
   ['Check fixture platform config', ['node', 'scripts/checks/check-fixture-platform.mjs']],
   ['Build active glass-easel packages', ['pnpm', 'build:glass-easel']],
   ['Check runtime core purity', ['node', 'scripts/checks/check-runtime-purity.mjs']],
   ['Check runtime layer boundaries', ['node', 'scripts/checks/check-runtime-layers.mjs']],
+  ['Check Skyline layer boundaries', ['node', 'scripts/checks/check-skyline-layers.mjs']],
   ['Run unit tests', ['pnpm', 'test']],
   ['Check the API gallery covers every supported API', ['node', 'scripts/checks/check-gallery-coverage.mjs']],
 ]
@@ -61,7 +63,7 @@ async function runBrowserStages() {
   const host = startServer([
     'pnpm',
     '--filter',
-    '@tiny/cli',
+    '@tiny-devkit/cli',
     'exec',
     'vite',
     '--config',

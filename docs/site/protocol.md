@@ -128,7 +128,7 @@ export type TransportFrame = {
 
 | 实现 | 用途 | 行为 |
 | --- | --- | --- |
-| `createMessagePortTransport(port, { sendSync })` | `@tiny/host-web` 浏览器胶水 | 通过 postMessage 发帧，校验入站帧；宿主把句柄注入 `__TINY_HOST_BRIDGE__` |
+| `createMessagePortTransport(port, { sendSync })` | `@tiny-devkit/host-web` 浏览器胶水 | 通过 postMessage 发帧，校验入站帧；宿主把句柄注入 `__TINY_HOST_BRIDGE__` |
 | `createInMemoryTransportPair()` | runtime 单测、进程内模拟 | 同步发送到对端，没有序列化开销，但仍会走完整校验 |
 | `createHostMessageChannelPair()` | 浏览器宿主 | 创建 MessageChannel，返回 hostTransport 和可转移的 peerPort；service 用一条，每页 render 各用一条 |
 | `自定义 Transport` | 原生宿主 / WebSocket / 进程桥 | 必须保持帧边界、非空 messages 和 protocolVersion 校验 |
@@ -326,7 +326,7 @@ domain 和 method 都是字符串，没有集中式的 schema 注册表；下面
 | api | `network.*` / `battery.get` | call | service → host | 网络请求、网络类型和电量 |
 | api | `toast.show` / `ui.*` | call | service → host | 宿主 overlay UI |
 | api | `navigate.*` / `page.*` | call | service → host | 宿主协调 service 和 render 完成导航、下拉刷新 |
-| api | `*` | call | service → host | `@tiny/api` 与宿主平台 handler 提供的其余 API |
+| api | `*` | call | service → host | `@tiny-devkit/api` 与宿主平台 handler 提供的其余 API |
 
 页面快照的每一项是 `{ pageId, path, query, data, savedExitState, exitState }`。`restoreState` 在页面重建后应用数据；如果宿主在 launch 时把保存值放进 `initialExitState`，首屏会在 `onLoad` 就能读到 `this.exitState`，不依赖二次恢复。`savedExitState` 保留最近一次 `onSaveExitState` 的返回值，`exitState` 是本次页面实例启动时加载的值。
 

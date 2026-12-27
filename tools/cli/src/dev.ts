@@ -5,8 +5,8 @@ import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { Diagnostic } from '@tiny/manifest'
-import { compileMiniProgram } from './compile'
+import type { Diagnostic } from '@tiny-devkit/manifest'
+import { compileMiniProgram } from '@tiny-devkit/compiler'
 import { formatDiagnostic } from './format'
 
 export type DevServerOptions = {
@@ -73,7 +73,7 @@ function resolveDevtoolUiDir(): string {
     throw new Error(
       'The embedded Tiny devtool UI is missing. ' +
         'From the repository root run `pnpm build:devtool-ui` (or `pnpm build`). ' +
-        'The packaged @tiny/cli includes it automatically.',
+        'The packaged @tiny-devkit/cli includes it automatically.',
     )
   }
   return dir
@@ -177,7 +177,7 @@ async function serveFile(
 /**
  * Compile, serve and watch a mini-program for local development.
  *
- * The browser UI is the full Tiny devtool bundle shipped with @tiny/cli, opened
+ * The browser UI is the full Tiny devtool bundle shipped with @tiny-devkit/cli, opened
  * in single-project mode. Successful rebuilds notify the debugger so it can
  * refresh the active app session; failures are reported to the terminal and to
  * the debugger's build-error overlay.

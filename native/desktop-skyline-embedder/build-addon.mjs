@@ -28,4 +28,4 @@ fs.mkdirSync(pkgDir, { recursive: true })
 const addonOut = path.join(pkgDir, 'tiny_desktop_skyline_embedder.node')
 
 fs.copyFileSync(builtLib, addonOut)
-console.log(`Built @tiny/desktop-skyline-embedder addon -> ${addonOut}`)
+console.log(`Built @tiny-devkit/desktop-skyline-embedder addon -> ${addonOut}`)

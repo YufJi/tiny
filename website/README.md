@@ -1,4 +1,4 @@
-# @tiny/website
+# @tiny-devkit/website
 
 Prerendered architecture site for the Tiny mini-program engine. Page text lives
 in Markdown ([`docs/site/`](../docs/site/CONTEXT.md)); this package only holds
@@ -90,9 +90,9 @@ pnpm site:preview # serve the existing dist/
 Working on content only (no devtool rebuild):
 
 ```bash
-pnpm --filter @tiny/website dev      # Vite reads docs/site/*.md directly
-pnpm --filter @tiny/website build    # client + SSR + prerender
-pnpm --filter @tiny/website test     # contract tests (node:test)
+pnpm --filter @tiny-devkit/website dev      # Vite reads docs/site/*.md directly
+pnpm --filter @tiny-devkit/website build    # client + SSR + prerender
+pnpm --filter @tiny-devkit/website test     # contract tests (node:test)
 ```
 
 ### Base path

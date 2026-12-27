@@ -17,7 +17,7 @@ order: 2
 
 ## 内核绝对纯粹 {#purity kicker="内核约束"}
 
-Tiny 只守住一条线：`packages/runtime` 是唯一的内核，它不引用 window、document、fetch 或 MessageChannel，也不 import 任何 `@tiny/host-*`。宿主可以有很多个，内核永远只有一份；环境能力从边界注入，内核只定义语义。这条线一旦破掉，换宿主就会变成重写内核。
+Tiny 只守住一条线：`packages/runtime` 是唯一的内核，它不引用 window、document、fetch 或 MessageChannel，也不 import 任何 `@tiny-devkit/host-*`。宿主可以有很多个，内核永远只有一份；环境能力从边界注入，内核只定义语义。这条线一旦破掉，换宿主就会变成重写内核。
 
 ```text
   HOST SIDE - replaceable; owns the environment
@@ -41,23 +41,23 @@ Tiny 只守住一条线：`packages/runtime` 是唯一的内核，它不引用 w
   +-----------------------------------------------------------------------------+
                                          | imports
                                          v
-  @tiny/manifest / @tiny/bridge / @tiny/wxs-runtime / glass-easel
+  @tiny-devkit/manifest / @tiny-devkit/bridge / @tiny-devkit/wxs-runtime / glass-easel
 ```
 
-宿主不是内核的上层，而是内核的调用方。**宿主入口负责组装**：创建 `BridgeConnection`，用宿主事实和晚绑定的 runtime accessor 拼出 `ApiContext`，再把 API 表交给内核安装。`@tiny/api` 只依赖 `@tiny/bridge` 和 `@tiny/manifest`，不 import runtime。
+宿主不是内核的上层，而是内核的调用方。**宿主入口负责组装**：创建 `BridgeConnection`，用宿主事实和晚绑定的 runtime accessor 拼出 `ApiContext`，再把 API 表交给内核安装。`@tiny-devkit/api` 只依赖 `@tiny-devkit/bridge` 和 `@tiny-devkit/manifest`，不 import runtime。
 
 | 注入点 | 宿主提供 | 内核拿到什么 | 浏览器宿主 | iOS 宿主 |
 | --- | --- | --- | --- | --- |
 | `connection` | 在 transport 上创建的连接 | `BridgeConnection` | MessageChannel | JSCore message handler |
 | `manifest` 与 loader | 产物与加载方式 | 只读 manifest、templates、styles | 静态资源 | 打包产物 |
 | `TreeRenderer` | 真实组件树 | 渲染契约 | `createGlassRenderTree` | 每页 WKWebView |
-| `apiHost` | API 表（含宿主扩展） | `MiniProgramApiHost`（不透明表） | `@tiny/api` + 窗口设备信息 + canvas/asset/sync | `@tiny/api` + 菜单按钮、性能 + canvas/asset/sync |
+| `apiHost` | API 表（含宿主扩展） | `MiniProgramApiHost`（不透明表） | `@tiny-devkit/api` + 窗口设备信息 + canvas/asset/sync | `@tiny-devkit/api` + 菜单按钮、性能 + canvas/asset/sync |
 | `onPageRelease` | 页面销毁后的资源回收 | `(pageId) => void` | 释放 canvas 节点 | 释放 display list |
 
-canvas 和 `resolveAssetUrl` 只进入 `@tiny/api` 的 context；同步调用由宿主注入的 `globalThis.__TINY_HOST_BRIDGE__` 句柄的 `sendSync`（帧级 `callSync` 请求/`reply`）承载，runtime 不需要它们，只在页面销毁时调用 `onPageRelease`。全局 `wx.onXXX` 事件由 api 的 `GlobalEventHub` 统一分发：宿主创建它并同时交给 api context 和 runtime（`events`），runtime 通过 `event.global` 接收宿主事件、并通过同一 sink 发出 theme/resize/error 等内核事件。
+canvas 和 `resolveAssetUrl` 只进入 `@tiny-devkit/api` 的 context；同步调用由宿主注入的 `globalThis.__TINY_HOST_BRIDGE__` 句柄的 `sendSync`（帧级 `callSync` 请求/`reply`）承载，runtime 不需要它们，只在页面销毁时调用 `onPageRelease`。全局 `wx.onXXX` 事件由 api 的 `GlobalEventHub` 统一分发：宿主创建它并同时交给 api context 和 runtime（`events`），runtime 通过 `event.global` 接收宿主事件、并通过同一 sink 发出 theme/resize/error 等内核事件。
 
 :::callout{title="这条线由脚本守着"}
-`pnpm check:runtime-purity` 从 `packages/runtime/src/index.ts` 遍历依赖图，出现 window、document、fetch、MessageChannel 或 `@tiny/host-*` 就失败。它验证的不是“当前浏览器能跑”，而是“同一个内核还能装进下一个宿主”。实现细节见[宿主适配](#/hosts)。
+`pnpm check:runtime-purity` 从 `packages/runtime/src/index.ts` 遍历依赖图，出现 window、document、fetch、MessageChannel 或 `@tiny-devkit/host-*` 就失败。它验证的不是“当前浏览器能跑”，而是“同一个内核还能装进下一个宿主”。实现细节见[宿主适配](#/hosts)。
 :::
 
 ## 每一层各自负责什么 {#boundaries kicker="职责边界"}
@@ -122,7 +122,7 @@ glass-easel 不是完整的小程序 SDK。它负责组件、模板、数据绑�
 | Behaviors / observers / relations / selectComponent | Tiny runtime | component-definition 归一化 + ComponentTree + glass-easel relation builder |
 | App 生命周期、页面栈、路由、onLoad/onShow/onReady | Tiny runtime | `packages/runtime/src/service/boot.ts` |
 | 兼容输入配置、内部 Tiny 命名 | Tiny manifest + runtime | tiny.config.json → compatibility / runtimeCompatibility；内部名来自 TINY_ENGINE_NAMING |
-| wx API、storage、system info、animation | Tiny runtime + `@tiny/api` + host | 内核只安装宿主注入的 API 表；标准微信兼容集在 `@tiny/api`，设备信息由 extensions 叠加 |
+| wx API、storage、system info、animation | Tiny runtime + `@tiny-devkit/api` + host | 内核只安装宿主注入的 API 表；标准微信兼容集在 `@tiny-devkit/api`，设备信息由 extensions 叠加 |
 | canvas、资源 URL、DOM 节点 | 宿主 | canvas handoff / resolveAssetUrl / TreeRenderer |
 | 跨线程模板更新、事件、页面切换 | Tiny runtime + bridge + host | tree.flow / tree.patch / tree.event / page.navigateTo |
 | 元素树检查、生命周期控制、诊断投影 | Tiny runtime + devtool | `DevtoolRuntimeClient` + 渲染树 `inspectTree` |
@@ -137,24 +137,24 @@ glass-easel 不是完整的小程序 SDK。它负责组件、模板、数据绑�
 
 | 包或应用 | 依赖 | 作用 |
 | --- | --- | --- |
-| `@tiny/manifest` | 无 | 产物、诊断类型和固定引擎命名；ESM/CJS 双入口 |
-| `@tiny/css-units` | 无 | 编译器和 WXS 共用的 rpx→vw 转换 |
-| `@tiny/wxs-runtime` | 无 | WXS 模块加载、transform 和值语义内核 |
-| `@tiny/bridge` | 无 | 协议、transport、批处理和错误 |
-| `@tiny/api` | manifest · runtime | 微信兼容 `wx.*` 表，内核和宿主之间的 API 适配层 |
-| `@tiny/template-compiler` | manifest · acorn · magic-string | WXML → ProcGen / WXS transform |
-| `@tiny/stylesheet-compiler` | manifest · css-units · postcss | WXSS → 普通/低优先级 CSS |
-| `@tiny/cli` | manifest · template-compiler · stylesheet-compiler · esbuild · typescript | 负责生成全部产物 |
-| `@tiny/runtime` | manifest · bridge · wxs-runtime · glass-easel | 双线程运行时内核，不依赖宿主 |
-| `@tiny/host-web` | runtime · bridge · api · components-web | 通用 Web 宿主：iframe/WebView 线程入口、MessageChannel、DOM 渲染树、Canvas、页面生命周期；Rust HostCore 的 wasm 适配 |
-| `@tiny/web-sdk` | host-web · host-core-wasm · runtime · api · manifest | Web 嵌入 SDK：程序生命周期、默认宿主 API、产物加载、能力清单、内嵌 service/render 线程 |
-| `@tiny/host-core-wasm` | Rust `host-core` · wasm-bindgen | 浏览器 HostCore wasm 绑定，devtool/test host 共用 |
-| `@tiny/host-core-ffi` | Rust `host-core` · UniFFI | iOS Swift HostCore 绑定 |
-| `@tiny/components-web` | manifest · css-units · runtime · glass-easel；构建期 template-compiler | 39 个内置组件的定义、behaviors、AOT 模板和默认 CSS（不负责 render tree/线程启动） |
-| `@tiny/host-ios` | runtime · bridge · api · host-web | iOS native adapter：JSCore service engine 与每页 WKWebView 的 transport/canvas；render entry 复用 host-web，状态机由 `ios/` 的 UniFFI HostCore 驱动 |
+| `@tiny-devkit/manifest` | 无 | 产物、诊断类型和固定引擎命名；ESM/CJS 双入口 |
+| `@tiny-devkit/css-units` | 无 | 编译器和 WXS 共用的 rpx→vw 转换 |
+| `@tiny-devkit/wxs-runtime` | 无 | WXS 模块加载、transform 和值语义内核 |
+| `@tiny-devkit/bridge` | 无 | 协议、transport、批处理和错误 |
+| `@tiny-devkit/api` | manifest · runtime | 微信兼容 `wx.*` 表，内核和宿主之间的 API 适配层 |
+| `@tiny-devkit/template-compiler` | manifest · acorn · magic-string | WXML → ProcGen / WXS transform |
+| `@tiny-devkit/stylesheet-compiler` | manifest · css-units · postcss | WXSS → 普通/低优先级 CSS |
+| `@tiny-devkit/cli` | manifest · template-compiler · stylesheet-compiler · esbuild · typescript | 负责生成全部产物 |
+| `@tiny-devkit/runtime` | manifest · bridge · wxs-runtime · glass-easel | 双线程运行时内核，不依赖宿主 |
+| `@tiny-devkit/host-web` | runtime · bridge · api · components-web | 通用 Web 宿主：iframe/WebView 线程入口、MessageChannel、DOM 渲染树、Canvas、页面生命周期；Rust HostCore 的 wasm 适配 |
+| `@tiny-devkit/web-sdk` | host-web · host-core-wasm · runtime · api · manifest | Web 嵌入 SDK：程序生命周期、默认宿主 API、产物加载、能力清单、内嵌 service/render 线程 |
+| `@tiny-devkit/host-core-wasm` | Rust `host-core` · wasm-bindgen | 浏览器 HostCore wasm 绑定，devtool/test host 共用 |
+| `@tiny-devkit/host-core-ffi` | Rust `host-core` · UniFFI | iOS Swift HostCore 绑定 |
+| `@tiny-devkit/components-web` | manifest · css-units · runtime · glass-easel；构建期 template-compiler | 39 个内置组件的定义、behaviors、AOT 模板和默认 CSS（不负责 render tree/线程启动） |
+| `@tiny-devkit/host-ios` | runtime · bridge · api · host-web | iOS native adapter：JSCore service engine 与每页 WKWebView 的 transport/canvas；render entry 复用 host-web，状态机由 `ios/` 的 UniFFI HostCore 驱动 |
 | `TinyKit` | iOS Swift Package | 可嵌入 iOS SDK：`TinyProgram`/`TinyProgramView`、HostCore 运行时、JSCore service、每页 WKWebView 和默认原生 chrome |
 | `devtool` | host-web · host-core-wasm · glass-easel · React · Redux/rematch | 调试器宿主和控制面板；宿主 API handler 由 app 注入 |
-| `@tiny/website` | React | 架构站点，不进入引擎链路 |
+| `@tiny-devkit/website` | React | 架构站点，不进入引擎链路 |
 
 ```text
 core        packages/manifest
@@ -181,7 +181,7 @@ fixtures    tests/apps/*, tests/e2e/*  -> 只有源码，编译后交给宿主
 ```
 
 :::callout{title="一个常见的错误依赖"}
-如果 runtime 为了类型去 import `@tiny/cli`，Node 的 fs 和 esbuild 就会被打进浏览器线程，打包时还会出现无法解析的 builtin。共享类型应该放在 `@tiny/manifest`，不要让工具反向提供类型。
+如果 runtime 为了类型去 import `@tiny-devkit/cli`，Node 的 fs 和 esbuild 就会被打进浏览器线程，打包时还会出现无法解析的 builtin。共享类型应该放在 `@tiny-devkit/manifest`，不要让工具反向提供类型。
 :::
 
 ## 一次启动要经过哪些步骤 {#boot kicker="启动流程"}
@@ -338,7 +338,7 @@ iOS 路径不使用 iframe 或 `host.html`；页面切换由 `HostCoreRuntime` �
 
 ::::cards
 :::card{title="所有宿主共用一个 manifest"}
-所有宿主只读 `@tiny/manifest`。一旦复制一份产物类型，编译器和运行时迟早会对不上。
+所有宿主只读 `@tiny-devkit/manifest`。一旦复制一份产物类型，编译器和运行时迟早会对不上。
 :::
 
 :::card{title="跨线程只传 JSON 安全的数据"}
@@ -350,7 +350,7 @@ iOS 路径不使用 iframe 或 `host.html`；页面切换由 `HostCoreRuntime` �
 :::
 
 :::card{title="每个线程一份 glass-easel"}
-宿主代码只从 `@tiny/runtime/glass-easel` 导入 glass-easel；host 包声明 `glass-easel` 为 peer dependency，Vite 配置使用 `dedupe: ['glass-easel']`。service 和 render 是两个 JS realm，各自持有一份 module instance 和 `ComponentSpace`，不能跨线程传递 glass-easel 对象。
+宿主代码只从 `@tiny-devkit/runtime/glass-easel` 导入 glass-easel；host 包声明 `glass-easel` 为 peer dependency，Vite 配置使用 `dedupe: ['glass-easel']`。service 和 render 是两个 JS realm，各自持有一份 module instance 和 `ComponentSpace`，不能跨线程传递 glass-easel 对象。
 :::
 
 :::card{title="内核不引用浏览器 API"}
@@ -358,7 +358,7 @@ iOS 路径不使用 iframe 或 `host.html`；页面切换由 `HostCoreRuntime` �
 :::
 
 :::card{title="环境能力由宿主注入"}
-API 表由宿主入口组装（标准集来自 `@tiny/api`，设备事实用扩展叠加），canvas/资源只进入 api context，同步调用由宿主注入的全局句柄的 `sendSync` 提供；runtime 只接收不透明 API 表和 `onPageRelease` 清理钩子。DOM 查询与相交观测走 `TreeRenderer.query` / `observeIntersection`，渲染后端和挂载点也由宿主提供。
+API 表由宿主入口组装（标准集来自 `@tiny-devkit/api`，设备事实用扩展叠加），canvas/资源只进入 api context，同步调用由宿主注入的全局句柄的 `sendSync` 提供；runtime 只接收不透明 API 表和 `onPageRelease` 清理钩子。DOM 查询与相交观测走 `TreeRenderer.query` / `observeIntersection`，渲染后端和挂载点也由宿主提供。
 :::
 
 :::card{title="命名配置只有一个来源"}

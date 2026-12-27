@@ -48,7 +48,7 @@ export default defineConfig({
     target: 'es2022',
     minify: false,
     rollupOptions: {
-      external: (id) => id.startsWith('@tiny/') && id !== '@tiny/host-core-wasm',
+      external: (id) => id.startsWith('@tiny-devkit/') && id !== '@tiny-devkit/host-core-wasm',
     },
   },
 })

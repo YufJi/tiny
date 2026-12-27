@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import * as glassEasel from '@tiny/runtime/glass-easel'
+import * as glassEasel from '@tiny-devkit/runtime/glass-easel'
 import {
   applyClassProps,
   createGlassRenderTree,

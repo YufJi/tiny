@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { BUILTIN_COMPONENT_TAGS } from '@tiny/manifest'
+import { BUILTIN_COMPONENT_TAGS } from '@tiny-devkit/manifest'
 import { BUILTIN_HOST_STYLES } from '../src'
 
 describe('batch 5 tag inventory', () => {

@@ -5,7 +5,7 @@
 Accepted and implemented for the web devtool and iOS. Android remains deferred.
 
 - The web devtool is wasm-only and uses `WasmBrowserHost` over
-  `@tiny/host-core-wasm`.
+  `@tiny-devkit/host-core-wasm`.
 - The iOS adapter is native-only: UniFFI `RustHostCore`, JSCore service and one
   render WKWebView per page. `host.html`, iframe hosting and the JS host
   fallback are removed.
@@ -164,7 +164,7 @@ native/host-core-wasm/   # wasm-bindgen for the web devtool
 
 ### 7. Protocol and conformance
 
-HostCore must match the existing JavaScript `@tiny/bridge` host semantics, not a
+HostCore must match the existing JavaScript `@tiny-devkit/bridge` host semantics, not a
 new protocol. The JS implementation remains the reference during migration.
 
 Required conformance assets:

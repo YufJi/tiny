@@ -6,7 +6,7 @@ import {
   serializeWorkletClosure,
   type CompiledWorkletFn,
   type WorkletTrackedDep,
-} from '@tiny/manifest'
+} from '@tiny-devkit/manifest'
 import { ComposedLogicBackendElement } from './composed-backend'
 
 /** Convert a camelCase or kebab-case style object into CSS inline declarations. */

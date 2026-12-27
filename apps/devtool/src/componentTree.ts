@@ -13,10 +13,10 @@
  * whose components are still service-backed.
  *
  * This is debugger presentation policy, so it lives with the panel app rather
- * than in `@tiny/host-web` (which owns the DOM render tree).
+ * than in `@tiny-devkit/host-web` (which owns the DOM render tree).
  */
-import { TINY_ENGINE_NAMING } from '@tiny/manifest'
-import type { InspectNode } from '@tiny/runtime'
+import { TINY_ENGINE_NAMING } from '@tiny-devkit/manifest'
+import type { InspectNode } from '@tiny-devkit/runtime'
 
 const RENDER_NODE_ATTRIBUTE = TINY_ENGINE_NAMING.nodeIdAttribute
 

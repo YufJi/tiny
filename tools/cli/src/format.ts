@@ -1,4 +1,4 @@
-import type { Diagnostic } from '@tiny/manifest'
+import type { Diagnostic } from '@tiny-devkit/manifest'
 
 export function formatDiagnostic(diagnostic: Diagnostic): string {
   const location = diagnostic.file

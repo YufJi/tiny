@@ -24,7 +24,7 @@
     "lint": {
       "outputs": []
     },
-    "@tiny/host-core-wasm#build": {
+    "@tiny-devkit/host-core-wasm#build": {
       "dependsOn": [
         "^build"
       ],
@@ -42,7 +42,25 @@
         "../../Cargo.lock"
       ]
     },
-    "@tiny/components-web#build": {
+    "@tiny-devkit/skyline-css-wasm#build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "passThroughEnv": [
+        "CARGO_HOME"
+      ],
+      "outputs": [
+        "pkg/**"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "../skyline-core/src/**",
+        "../skyline-core/Cargo.toml",
+        "../../Cargo.toml",
+        "../../Cargo.lock"
+      ]
+    },
+    "@tiny-devkit/components-web#build": {
       "dependsOn": [
         "^build"
       ],
@@ -51,7 +69,7 @@
         "src/generated/**"
       ]
     },
-    "@tiny/components-skyline#build": {
+    "@tiny-devkit/components-skyline#build": {
       "dependsOn": [
         "^build"
       ],

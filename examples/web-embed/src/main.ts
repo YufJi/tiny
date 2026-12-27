@@ -1,4 +1,4 @@
-import { mountTinyProgram } from '@tiny/web-sdk'
+import { mountTinyProgram } from '@tiny-devkit/web-sdk'
 import './style.css'
 
 async function main(): Promise<void> {

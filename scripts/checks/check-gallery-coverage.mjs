@@ -13,7 +13,7 @@ const catalogPath = path.join(rootDir, 'packages/api/dist/catalog.js')
 const galleryRoot = path.join(rootDir, 'tests/e2e/api-probe/pages')
 
 if (!fs.existsSync(catalogPath)) {
-  console.error('✗ packages/api/dist is missing; build @tiny/api before this check')
+  console.error('✗ packages/api/dist is missing; build @tiny-devkit/api before this check')
   process.exit(1)
 }
 

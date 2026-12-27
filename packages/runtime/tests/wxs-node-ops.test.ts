@@ -1,15 +1,15 @@
 import { describe, expect, test } from 'vitest'
-import { TmplGroup } from '@tiny/template-compiler'
+import { TmplGroup } from '@tiny-devkit/template-compiler'
 import {
   TINY_ENGINE_NAMING,
   WECHAT_RUNTIME_COMPATIBILITY,
   type Manifest,
   type PageArtifact,
-} from '@tiny/manifest'
+} from '@tiny-devkit/manifest'
 import {
   createDefaultWxsCompiler,
   createPageScopedWxsRuntime,
-} from '@tiny/wxs-runtime'
+} from '@tiny-devkit/wxs-runtime'
 import { LogicTreeAdapter } from '../src/service/logic-tree/adapter'
 import { installWxsEventHost } from '../src/service/render-bridge/wxs-host'
 import type { NodeOperation } from '../src/tree-protocol/protocol'

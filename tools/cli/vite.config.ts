@@ -9,7 +9,7 @@ export default defineConfig({
     },
     rollupOptions: {
       external: [
-        /^@tiny\//,
+        /^@tiny-devkit\//,
         /^node:/,
         'fs',
         'path',

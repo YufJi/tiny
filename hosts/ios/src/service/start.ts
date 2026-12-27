@@ -1,13 +1,13 @@
-import { createApiHost, createGlobalEventHub } from '@tiny/api'
-import type { ApiContext } from '@tiny/api'
-import { bootServiceThread } from '@tiny/runtime'
+import { createApiHost, createGlobalEventHub } from '@tiny-devkit/api'
+import type { ApiContext } from '@tiny-devkit/api'
+import { bootServiceThread } from '@tiny-devkit/runtime'
 import type {
   RuntimeManifest,
   ServiceThreadRuntime,
   TemplateRegistry,
-} from '@tiny/runtime'
-import { connectHostBridge, installHostBridge } from '@tiny/bridge'
-import { createSkylineBuiltinComponentProvider } from '@tiny/components-skyline'
+} from '@tiny-devkit/runtime'
+import { connectHostBridge, installHostBridge } from '@tiny-devkit/bridge'
+import { createSkylineBuiltinComponentProvider } from '@tiny-devkit/components-skyline'
 import { createRemoteCanvasAdapter } from './canvas'
 import { createIOSApiExtensions, IOS_HOST_API_KEYS } from './capabilities'
 import { installHostShims } from './shims'

@@ -1,6 +1,6 @@
 # API probe / gallery
 
-A mini program that exercises the `@tiny/api` surface on a real host. Each page
+A mini program that exercises the `@tiny-devkit/api` surface on a real host. Each page
 lists buttons; tapping one calls the API and appends `name -> ok/fail: value` to
 the log, so the same build can be used in the browser host and on the iOS host.
 

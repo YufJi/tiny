@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { TINY_ENGINE_NAMING } from '@tiny/manifest'
+import { TINY_ENGINE_NAMING } from '@tiny-devkit/manifest'
 import { installMiniProgramGlobals } from '../src/service/api/globals'
 import { MiniProgramPageRegistry } from '../src/service/page/registry'
 

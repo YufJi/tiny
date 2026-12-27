@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'vitest'
-import { TmplGroup } from '@tiny/template-compiler'
+import { TmplGroup } from '@tiny-devkit/template-compiler'
 import {
   WECHAT_RUNTIME_COMPATIBILITY,
   type ComponentArtifact,
   type Manifest,
   type PageArtifact,
-} from '@tiny/manifest'
+} from '@tiny-devkit/manifest'
 import { normalizeComponentDefinition } from '../src/component/component-definition'
 import { buildComponentSchemas } from '../src/service/render-bridge/component-schema'
 import { LogicTreeAdapter } from '../src/service/logic-tree/adapter'

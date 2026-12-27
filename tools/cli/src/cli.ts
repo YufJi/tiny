@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { compileMiniProgram } from './compile'
+import { compileMiniProgram } from '@tiny-devkit/compiler'
 import { startDevServer } from './dev'
 import { formatDiagnostic } from './format'
 

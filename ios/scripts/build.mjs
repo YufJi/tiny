@@ -3,7 +3,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { compileMiniProgram } from '../../tools/cli/dist/index.js'
+import { compileMiniProgram } from '../../packages/compiler/dist/index.js'
 import { discoverTestApps } from '../../scripts/lib/devtool-apps.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
@@ -53,7 +53,7 @@ const requiredBuilds = [
   'packages/bridge/dist/index.js',
   'hosts/web/dist/index.js',
   'components/web/dist/index.js',
-  'tools/cli/dist/index.js',
+  'packages/compiler/dist/index.js',
 ]
 
 const requestedApps = process.argv.slice(2).filter((arg) => !arg.startsWith('--'))
@@ -93,8 +93,8 @@ async function buildHostCoreFfi() {
 }
 
 async function buildPackages() {
-  console.log('Building @tiny/host-ios (service engine + WebView entries)...')
-  run('pnpm', ['--filter', '@tiny/host-ios', 'build'])
+  console.log('Building @tiny-devkit/host-ios (service engine + WebView entries)...')
+  run('pnpm', ['--filter', '@tiny-devkit/host-ios', 'build'])
 
   for (const file of [
     path.join(webDist, 'render.html'),
@@ -227,8 +227,8 @@ function newestMtimeIn(dirOrFile) {
 async function ensureFlutterFrameworks() {
   const markers = ['Debug', 'Release'].map((mode) => path.join(iosDir, `Vendor/Flutter/${mode}/App.xcframework`))
   const newestSource = Math.max(
-    newestMtimeIn(path.join(rootDir, 'sdks/flutter/skyline_flutter/lib')),
-    newestMtimeIn(path.join(rootDir, 'sdks/flutter/skyline_flutter/pubspec.yaml')),
+    newestMtimeIn(path.join(rootDir, 'renderers/skyline-flutter/lib')),
+    newestMtimeIn(path.join(rootDir, 'renderers/skyline-flutter/pubspec.yaml')),
   )
   const stale = markers.some((marker) => !fs.existsSync(marker) || newestSource > fs.statSync(marker).mtimeMs)
   if (!stale) return

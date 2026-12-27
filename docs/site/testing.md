@@ -22,7 +22,7 @@ pnpm accept:glass-easel 是唯一完整的端到端入口，任何单个包的�
 
 :::callout{title="全新 checkout 先构建 wasm"}
 `native/host-core-wasm/pkg` 是构建产物，不提交。先运行
-`pnpm --filter @tiny/host-core-wasm build`（或 `pnpm build`），浏览器验收才能加载 wasm HostCore。
+`pnpm --filter @tiny-devkit/host-core-wasm build`（或 `pnpm build`），浏览器验收才能加载 wasm HostCore。
 :::
 
 :::sequence
@@ -30,7 +30,7 @@ pnpm accept:glass-easel 是唯一完整的端到端入口，任何单个包的�
 | --- | --- | --- |
 | 校验 fixture 平台 | 扫描 `tests/apps/*` 与 `tests/e2e/*` 的 `app.json`、页面/组件配置和 `project.config.json`，要求统一为 WebView + glass-easel、基础库 3.17.5，禁止 Skyline 覆盖。 | `pnpm check:fixture-platform` |
 | 构建 12 个目标 | 通过 turbo 构建 css-units、manifest、wxs-runtime、stylesheet-compiler、template-compiler、bridge、cli、runtime、api、components-web、host-core-wasm 和 host-web，并把 devtool 前端组装为 CLI 内置界面；本地命中 turbo 缓存时约 1 秒。 | `pnpm build:glass-easel` |
-| 检查内核依赖 | 从 packages/runtime/src/index.ts、packages/api/src/index.ts 和 packages/wxs-runtime/src/index.ts 遍历依赖图，禁止浏览器全局，也禁止反向依赖 @tiny/host-* 或 hosts/*；WXS 语言级 require 单独放行。 | `pnpm check:runtime-purity` |
+| 检查内核依赖 | 从 packages/runtime/src/index.ts、packages/api/src/index.ts 和 packages/wxs-runtime/src/index.ts 遍历依赖图，禁止浏览器全局，也禁止反向依赖 @tiny-devkit/host-* 或 hosts/*；WXS 语言级 require 单独放行。 | `pnpm check:runtime-purity` |
 | 一次跑完单元测试 | 根 `vitest.workspace.ts` 把 14 个包的配置装进同一个 Vitest 进程，各包仍保留自己的 alias、snapshot 和 globals 配置；单包调试仍可 `pnpm --filter <package> test`。 | `pnpm test` |
 | 一次编译全部 fixture | 12 个测试小程序（`tests/apps` + `tests/e2e`）并发编译到 `tests/host/generated/apps/<id>/generated`，并写入 `apps.json` 清单；比逐段重编译少 3 次覆盖和 1 次恢复。 | `node scripts/build/compile-apps.mjs --all` |
 | 启动两个宿主 | 测试宿主（默认 5199）与调试器（默认 5180）各启动一次，结束后只关闭一次。 | `node scripts/gate/accept-glass-easel.mjs` |
@@ -81,20 +81,20 @@ Playwright 失败时会保存截图，并输出页面错误和 console 错误。
 
 | Package | 数量 | 重点 |
 | --- | --- | --- |
-| `@tiny/manifest` | 2 | 固定引擎命名、builtin tags、WXS 保留名 |
-| `@tiny/css-units` | 4 | rpx 750、vw 舍入、无 rpx 文本保持 |
-| `@tiny/bridge` | 14 | 信封校验、版本和路由错误、payload 校验、握手、调用关联、超时、关闭、批处理顺序、诊断插队、`callSync` 请求/reply 与跨 realm 结果 |
-| `@tiny/wxs-runtime` | 16 | 模块加载、循环依赖、相对 require、constructor、globals、origin / resolve、模块表、页级 runtime 状态隔离、释放与指定页调用 |
-| `@tiny/template-compiler` | 49 | 脚本依赖、WXS transform、模块表、动态事件元数据、change:prop、mut-bind 参数、import/include、模板别名、ProcGen 签名、绑定表复用、事件简写、data-* 绑定、stringify 往返、每次模板求值重新选择页级 WXS |
-| `@tiny/stylesheet-compiler` | 36 | class/tag 前缀、rpx/calc、@import 编码和包装、@layer、:host 低优先级、hostAttribute、keyframes、page 根节点 |
-| `@tiny/cli` | 37 | manifest 全产物、兼容输入配置、WXS 双注册、配置合并、service/templates 入口、TS/source map、样式 role、tag marker、npm 构建与项目配置校验 |
-| `@tiny/components-web` | 38 | 内置组件 batches、共享 behaviors 和默认样式断言；`canIUse` 用的组件属性清单与真实定义保持一致；组件行为细节由 host-web 的 render-tree 测试覆盖 |
-| `@tiny/host-web` | 226 | 无模板 DOM 渲染镜像（`service-node-ops`）、built-in composition、事件、WXS dispatch、event compositor、内置组件交互态保护与渲染树集成 |
-| `@tiny/web-sdk` | 11 | 产物加载、默认宿主能力推导、安全区处理和线程配置序列化/URL fragment 传递 |
-| `@tiny/runtime` | 208 | 全局安装和命名、双线程 bootstrap、权威逻辑树、`NodeOperationLedger` 与 `nodeOps` 桥接、payload 预算、微信 3.17.5 host 优先 `ready` 顺序、共享节点 id 身份与事件冒泡、按页 Shadow/Composed 后端选择、组件 schema 与页级可见性、behaviors/observers/relations/definitionFilter/externalClasses（`setClassAlias`）/styleIsolation/selectComponent、trait behaviors、generics/pureDataPattern、组件型页面、资源、5 个导航 API、页面/应用生命周期、页面栈快照与 exitState、API 注入缝、诊断、WXS 线程共享与页级作用域、`this.animate`、事件几何 |
-| `@tiny/api` | 190 | 微信兼容 API 表：storage 同步/异步、request 回调、导航与 EventChannel、base64/ArrayBuffer 转换、`canIUse` schema 解析（API/对象/组件三类）、全局 `wx.onXXX` 事件 hub、动画与 canvas stub |
+| `@tiny-devkit/manifest` | 2 | 固定引擎命名、builtin tags、WXS 保留名 |
+| `@tiny-devkit/css-units` | 4 | rpx 750、vw 舍入、无 rpx 文本保持 |
+| `@tiny-devkit/bridge` | 14 | 信封校验、版本和路由错误、payload 校验、握手、调用关联、超时、关闭、批处理顺序、诊断插队、`callSync` 请求/reply 与跨 realm 结果 |
+| `@tiny-devkit/wxs-runtime` | 16 | 模块加载、循环依赖、相对 require、constructor、globals、origin / resolve、模块表、页级 runtime 状态隔离、释放与指定页调用 |
+| `@tiny-devkit/template-compiler` | 49 | 脚本依赖、WXS transform、模块表、动态事件元数据、change:prop、mut-bind 参数、import/include、模板别名、ProcGen 签名、绑定表复用、事件简写、data-* 绑定、stringify 往返、每次模板求值重新选择页级 WXS |
+| `@tiny-devkit/stylesheet-compiler` | 36 | class/tag 前缀、rpx/calc、@import 编码和包装、@layer、:host 低优先级、hostAttribute、keyframes、page 根节点 |
+| `@tiny-devkit/cli` | 37 | manifest 全产物、兼容输入配置、WXS 双注册、配置合并、service/templates 入口、TS/source map、样式 role、tag marker、npm 构建与项目配置校验 |
+| `@tiny-devkit/components-web` | 38 | 内置组件 batches、共享 behaviors 和默认样式断言；`canIUse` 用的组件属性清单与真实定义保持一致；组件行为细节由 host-web 的 render-tree 测试覆盖 |
+| `@tiny-devkit/host-web` | 226 | 无模板 DOM 渲染镜像（`service-node-ops`）、built-in composition、事件、WXS dispatch、event compositor、内置组件交互态保护与渲染树集成 |
+| `@tiny-devkit/web-sdk` | 11 | 产物加载、默认宿主能力推导、安全区处理和线程配置序列化/URL fragment 传递 |
+| `@tiny-devkit/runtime` | 208 | 全局安装和命名、双线程 bootstrap、权威逻辑树、`NodeOperationLedger` 与 `nodeOps` 桥接、payload 预算、微信 3.17.5 host 优先 `ready` 顺序、共享节点 id 身份与事件冒泡、按页 Shadow/Composed 后端选择、组件 schema 与页级可见性、behaviors/observers/relations/definitionFilter/externalClasses（`setClassAlias`）/styleIsolation/selectComponent、trait behaviors、generics/pureDataPattern、组件型页面、资源、5 个导航 API、页面/应用生命周期、页面栈快照与 exitState、API 注入缝、诊断、WXS 线程共享与页级作用域、`this.animate`、事件几何 |
+| `@tiny-devkit/api` | 190 | 微信兼容 API 表：storage 同步/异步、request 回调、导航与 EventChannel、base64/ArrayBuffer 转换、`canIUse` schema 解析（API/对象/组件三类）、全局 `wx.onXXX` 事件 hub、动画与 canvas stub |
 | `devtool` | 18 | 元素树投影、页面栈保存值合并、导航 chrome、`launchExitState` 选择 |
-| `@tiny/devtool-simulator` | 11 | 模拟器视图与样式 |
+| `@tiny-devkit/devtool-simulator` | 11 | 模拟器视图与样式 |
 
 :::callout{title="单测也会跑真实连接"}
 Bridge 测试会真的建立两条内存连接并完成握手；runtime 测试会启动 service 权威逻辑树和 headless `TreeRenderer` / `NodeOperationMirror`、注册 Page、执行 bootstrap 和导航，并验证 `tree.flow` / `tree.patch` 的 `nodeOps` 同步与事件回传。这里没有把整个引擎 mock 掉的做法。
@@ -105,7 +105,7 @@ Bridge 测试会真的建立两条内存连接并完成握手；runtime 测试�
 iOS 宿主不进入 `pnpm accept:glass-easel`，因为它依赖已安装的 iOS Simulator runtime；构建、模拟器和真机链路有独立命令：
 
 ```bash
-pnpm ios:assets       # 构建 @tiny/host-ios + 编译全部 fixture
+pnpm ios:assets       # 构建 @tiny-devkit/host-ios + 编译全部 fixture
 pnpm ios:tinykit:test # 运行 TinyKit SwiftPM 资源/FFI/模型测试
 pnpm ios:sim          # 构建 TinyHost.app，逐个 fixture 在模拟器里 smoke
 pnpm ios:device       # 构建/签名/安装到已连接的物理 iPhone
@@ -126,11 +126,11 @@ SwiftPM 测试验证资源打包、HostCore 二进制加载和注册表模型解
 
 ## 测试宿主和调试器不是一回事 {#hosts kicker="两种宿主"}
 
-两者都通过 @tiny/host-web 的 WasmBrowserHost 启动 service 和每页 render 线程，但一个服务自动化，一个服务人。
+两者都通过 @tiny-devkit/host-web 的 WasmBrowserHost 启动 service 和每页 render 线程，但一个服务自动化，一个服务人。
 
 ::::split
 :::card{tag="tests/host" title="无界面多应用宿主"}
-- Vite 只提供 host 入口；service/render 线程文档由 `@tiny/web-sdk` 生成
+- Vite 只提供 host 入口；service/render 线程文档由 `@tiny-devkit/web-sdk` 生成
 - 用 `?app=` 从 `generated/apps.json` 选择 fixture，再加载对应 manifest
 - 通过 `mountTinyProgram` 启动 service 逻辑树和 render 树，把页面挂到 `#app`
 - 暴露 `window.__tinyRuntime` 给 Playwright
@@ -183,7 +183,7 @@ fixture 不是单元测试里的假数据，而是完整的小程序源码或预
 | `weapp-vite-native` | 2 个页面 | weapp-vite 原生模板构建产物：rolldown CommonJS chunk、共享模块和布局 | 是（编译 + iOS smoke） |
 
 `wechat-parity` 先用 `pnpm compile:wechat-parity` 生成 Tiny 产物，在 5199 启动测试宿主
-（`pnpm --filter @tiny/cli exec vite --config ../../tests/host/vite.config.ts --port 5199 --host 127.0.0.1`，
+（`pnpm --filter @tiny-devkit/cli exec vite --config ../../tests/host/vite.config.ts --port 5199 --host 127.0.0.1`，
 与浏览器验收同一入口），并在微信开发者工具里打开 fixture
 （`wechatide open_project_window --project tests/e2e/wechat-parity`），再运行
 `pnpm parity:wechat:compare`。比较脚本会分别调用 Tiny 测试宿主和微信开发者工具
@@ -242,8 +242,8 @@ SKIP_BROWSER=1 pnpm accept:glass-easel
 
 # 全部单元测试 / 单包测试
 pnpm test
-pnpm --filter @tiny/runtime test
-pnpm --filter @tiny/cli test
+pnpm --filter @tiny-devkit/runtime test
+pnpm --filter @tiny-devkit/cli test
 
 # 检查内核是否依赖浏览器 API
 pnpm check:runtime-purity

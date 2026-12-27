@@ -36,7 +36,7 @@ Accepted and implemented. Merged into `next` as #27 (`1ac6d3a`), originally on
   glass-easel relation linking follows parent pointers, which stop at a shadow
   root, so the adapter matches page relations by target path and invokes both
   sides' `linked` / `unlinked`.
-- `@tiny/runtime` exposes one curated entry (host shell, both thread entries,
+- `@tiny-devkit/runtime` exposes one curated entry (host shell, both thread entries,
   tree protocol/renderers, host adapters, diagnostics and utilities). Internal
   logic-tree/backend/glass/service modules are not re-exported.
 - Runtime layers are grouped under `component/`, `service/`, `tree/` (with
@@ -169,7 +169,7 @@ Run two trees with a host-neutral protocol between them.
 
 - One render root per page.
 - A host renderer owns a real component tree:
-  - built-in tags become real host components (web: `@tiny/components-web`;
+  - built-in tags become real host components (web: `@tiny-devkit/components-web`;
     native: native views);
   - custom components become render mirrors or host containers;
   - parent/child, slots, shadow roots, external classes, style scopes and

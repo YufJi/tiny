@@ -3,8 +3,8 @@ import {
   WECHAT_RUNTIME_COMPATIBILITY,
   type Manifest,
   type PageArtifact,
-} from '@tiny/manifest'
-import type { BridgeConnection } from '@tiny/bridge'
+} from '@tiny-devkit/manifest'
+import type { BridgeConnection } from '@tiny-devkit/bridge'
 import { MiniProgramPageRegistry } from '../src/service/page/registry'
 import { ServicePageStack } from '../src/service/page/stack'
 import { ServiceTabBar } from '../src/service/app/tab-bar'

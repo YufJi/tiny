@@ -1076,6 +1076,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "tiny-skyline-css-wasm"
+version = "0.1.0"
+dependencies = [
+ "tiny-skyline-core",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "tiny-skyline-ffi"
 version = "0.1.0"
 dependencies = [

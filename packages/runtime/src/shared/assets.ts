@@ -6,10 +6,10 @@
  * the source-relative path and asks the host to map the app-root path.
  */
 
-export { resolveAssetReference } from '@tiny/manifest'
-export type { AssetUrlResolver } from '@tiny/manifest'
-import { resolveAssetReference } from '@tiny/manifest'
-import type { AssetUrlResolver } from '@tiny/manifest'
+export { resolveAssetReference } from '@tiny-devkit/manifest'
+export type { AssetUrlResolver } from '@tiny-devkit/manifest'
+import { resolveAssetReference } from '@tiny-devkit/manifest'
+import type { AssetUrlResolver } from '@tiny-devkit/manifest'
 
 /** Host policy for WXSS protocol-relative network URLs (`//host/path`). */
 export type ProtocolRelativeUrlResolver = (

@@ -2,8 +2,8 @@ import {
   DIAGNOSTIC_CODES,
   TINY_ENGINE_NAMING,
   runtimeCompatibilityFromManifest,
-} from '@tiny/manifest'
-import type { BridgeConnection } from '@tiny/bridge'
+} from '@tiny-devkit/manifest'
+import type { BridgeConnection } from '@tiny-devkit/bridge'
 import type { RuntimeManifest } from '../shared/manifest'
 import type { StyleLoader, TemplateRegistry } from '../shared/template'
 import type { AssetUrlResolver, ProtocolRelativeUrlResolver } from '../shared/assets'
@@ -19,7 +19,7 @@ import { ServicePageStack } from './page/stack'
 import { createServiceRouter } from './page/router'
 import { ServiceTabBar } from './app/tab-bar'
 import { SubpackageLoader } from './app/subpackages'
-import { createDefaultWxsCompiler, createPageScopedWxsRuntime } from '@tiny/wxs-runtime'
+import { createDefaultWxsCompiler, createPageScopedWxsRuntime } from '@tiny-devkit/wxs-runtime'
 import { findPageArtifact } from './page/route'
 import type { GlobalEventSink, MiniProgramApiHost, TabBarApi } from './api/types'
 

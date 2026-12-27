@@ -2,7 +2,7 @@
  * Host-side contracts for the `wx.*` table.
  *
  * These types describe what a host supplies or reports; they are not runtime
- * internals. They live in `@tiny/api` because the host entry composes the API
+ * internals. They live in `@tiny-devkit/api` because the host entry composes the API
  * context from them, and because the runtime must not depend on host facts.
  */
 

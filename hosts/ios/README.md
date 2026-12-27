@@ -1,7 +1,7 @@
-# @tiny/host-ios
+# @tiny-devkit/host-ios
 
 iOS 宿主的 native adapter。Web render tree 和 render entry 复用
-`@tiny/host-web`；本包只保留 iOS 特有的部分：
+`@tiny-devkit/host-web`；本包只保留 iOS 特有的部分：
 
 - JSCore service engine（`src/service`：shims、native transport、Canvas display-list 录制，
   以及读取实时宿主事实的 `getSystemInfoSync` / `getWindowInfo` / `getDeviceInfo` /
@@ -34,10 +34,10 @@ iOS 宿主的 native adapter。Web render tree 和 render entry 复用
 | `vite build --mode web` | `src/web/render.html` | `dist/web/render.html`、`dist/web/assets/*`：native HostCore 的每页 WKWebView render entry |
 
 ```bash
-pnpm --filter @tiny/host-ios build          # 两份都构建
-pnpm --filter @tiny/host-ios build:service
-pnpm --filter @tiny/host-ios build:web
-pnpm --filter @tiny/host-ios typecheck
+pnpm --filter @tiny-devkit/host-ios build          # 两份都构建
+pnpm --filter @tiny-devkit/host-ios build:service
+pnpm --filter @tiny-devkit/host-ios build:web
+pnpm --filter @tiny-devkit/host-ios typecheck
 ```
 
 `ios/scripts/build.mjs` 会把 `dist/service` / `dist/web` 收集进 `ios/Generated/`，并编译

@@ -45,7 +45,7 @@
 
 ### 定向测试
 
-- `tests/smoke/sdk-web-smoke.mjs`：严格 CSP 下验证 `@tiny/web-sdk/browser`、静态线程文档和宿主消息契约。
+- `tests/smoke/sdk-web-smoke.mjs`：严格 CSP 下验证 `@tiny-devkit/web-sdk/browser`、静态线程文档和宿主消息契约。
 - `tests/smoke/tiny-dev-smoke.mjs`：启动 `tiny dev`，验证完整 devtool 单项目模式、源码修改后的重建和会话刷新。
 - `tests/parity/parity-probe.mjs`：逐页启动 WeChat demo 并记录运行状态。
 - `tests/parity/wechat-parity-trace.mjs`：采集 Tiny 侧对拍 trace。
@@ -70,7 +70,7 @@
 - `build/compile-apps.mjs`：批量编译 fixture；门禁和 `compile:*` 命令的入口。
 - `build/compile-mini.mjs`：单项目编译 worker，由 `compile-apps.mjs` 启动。
 - `build/build-site-devtool.mjs`：为站点打包嵌入式 devtool。
-- `build/build-devtool-ui.mjs`：为 `@tiny/cli` 构建无 fixture runtime 的 devtool 壳；根 `build` 和 `build:glass-easel` 会自动调用它。
+- `build/build-devtool-ui.mjs`：为 `@tiny-devkit/cli` 构建无 fixture runtime 的 devtool 壳；根 `build` 和 `build:glass-easel` 会自动调用它。
 - `dev/dev-devtool.mjs`：同时启动调试器和每个 fixture 的 watcher。
 - `dev/watch-mini.mjs`：被 `dev-devtool.mjs` 启动的单项目 watcher。
 

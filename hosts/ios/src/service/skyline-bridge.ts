@@ -1,5 +1,5 @@
-import type { NativeWorkletHost } from '@tiny/manifest'
-import type { SkylineNativeBackend } from '@tiny/runtime'
+import type { NativeWorkletHost } from '@tiny-devkit/manifest'
+import type { SkylineNativeBackend } from '@tiny-devkit/runtime'
 import type { HostGlobal } from './transport'
 
 /** Map a service `pageId` string (e.g. `"page-2"`) consistently to a numeric Rust page ID. */

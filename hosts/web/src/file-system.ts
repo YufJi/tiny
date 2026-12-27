@@ -7,7 +7,7 @@
  * WeChat's `wxfile://usr/...`; any other scheme fails instead of silently
  * landing in the wrong place.
  */
-import type { StorageValues } from '@tiny/api'
+import type { StorageValues } from '@tiny-devkit/api'
 import type { TempFileRegistry } from './media-files'
 
 type HandlerParams = Record<string, unknown>

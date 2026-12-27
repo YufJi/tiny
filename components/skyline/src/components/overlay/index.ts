@@ -1,4 +1,4 @@
-import * as glassEasel from '@tiny/runtime/glass-easel'
+import * as glassEasel from '@tiny-devkit/runtime/glass-easel'
 import { createSkylineTemplate, skylineBuiltinTag } from '../../runtime/template'
 import type { RegisterFn } from '../../runtime/types'
 

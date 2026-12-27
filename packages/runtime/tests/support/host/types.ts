@@ -1,5 +1,5 @@
-import type { Transport } from '@tiny/bridge'
-import type { HostApiHandlers } from '@tiny/api'
+import type { Transport } from '@tiny-devkit/bridge'
+import type { HostApiHandlers } from '@tiny-devkit/api'
 import type { RuntimeDiagnostic } from '../../../src/shared/diagnostics'
 import type { RuntimeManifest } from '../../../src/shared/manifest'
 
@@ -31,8 +31,8 @@ export type RuntimeHostOptions = {
   initialData?: Record<string, unknown>
   serviceCapabilities?: Record<string, unknown>
   renderCapabilities?: Record<string, unknown>
-  systemInfo?: Partial<import('@tiny/api').SystemInfo>
-  storage?: import('@tiny/api').StorageValues
+  systemInfo?: Partial<import('@tiny-devkit/api').SystemInfo>
+  storage?: import('@tiny-devkit/api').StorageValues
   apiHandlers?: HostApiHandlers
   maxPageStack?: number
   onDiagnostic?: (diagnostic: RuntimeDiagnostic) => void

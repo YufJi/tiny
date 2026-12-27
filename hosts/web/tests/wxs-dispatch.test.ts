@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'vitest'
-import * as glassEasel from '@tiny/runtime/glass-easel'
-import { TINY_ENGINE_NAMING } from '@tiny/manifest'
+import * as glassEasel from '@tiny-devkit/runtime/glass-easel'
+import { TINY_ENGINE_NAMING } from '@tiny-devkit/manifest'
 import { createGlassRenderTree } from '../src/render/tree'
 
 const probeDefinition = {

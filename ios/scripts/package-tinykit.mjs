@@ -88,8 +88,8 @@ function ensureFile(file, hint) {
 }
 
 async function buildGeneratedArtifacts() {
-  console.log('Building @tiny/host-ios and its dependencies...')
-  run('pnpm', ['--filter', '@tiny/host-ios...', 'build'])
+  console.log('Building @tiny-devkit/host-ios and its dependencies...')
+  run('pnpm', ['--filter', '@tiny-devkit/host-ios...', 'build'])
   console.log('Building TinyKit HostCore XCFramework and UniFFI bindings...')
   run(process.execPath, [path.join(iosDir, 'scripts/build-host-core-ffi.mjs')], {
     env: {

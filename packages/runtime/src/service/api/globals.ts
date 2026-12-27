@@ -1,7 +1,7 @@
 import { registerBehavior } from '../../component/behaviors'
 import { registerTraitBehavior } from '../../component/traits'
 import { applyDefinitionFilters } from '../../component/definition/filters'
-import { TINY_ENGINE_NAMING } from '@tiny/manifest'
+import { TINY_ENGINE_NAMING } from '@tiny-devkit/manifest'
 import type { MiniProgramPageRegistry } from '../page/registry'
 import type { MiniProgramApiHost } from './types'
 import type { MiniProgramAppOptions } from '../app/types'

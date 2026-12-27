@@ -3,17 +3,17 @@
  *
  * This is app-level policy: how much history the panel keeps, how a runtime
  * state snapshot becomes the panel's view model, and when a launch counts as
- * inspectable. It drives the platform glue through `@tiny/web-sdk`; the
- * iframe/message-port/HostCore layer itself lives in `@tiny/host-web`.
+ * inspectable. It drives the platform glue through `@tiny-devkit/web-sdk`; the
+ * iframe/message-port/HostCore layer itself lives in `@tiny-devkit/host-web`.
  */
-import type { RuntimeDiagnostic, RuntimePageState, RuntimeTabBarState } from '@tiny/runtime'
-import type { InspectNode } from '@tiny/runtime'
-import type { StorageValues, SystemInfo } from '@tiny/api'
+import type { RuntimeDiagnostic, RuntimePageState, RuntimeTabBarState } from '@tiny-devkit/runtime'
+import type { InspectNode } from '@tiny-devkit/runtime'
+import type { StorageValues, SystemInfo } from '@tiny-devkit/api'
 import {
   mountTinyProgram,
   type TinyProgram,
   type TinyWebMenuButtonRect,
-} from '@tiny/web-sdk'
+} from '@tiny-devkit/web-sdk'
 import { createDevtoolApiHost } from './host-api'
 import { projectComponentTree } from './componentTree'
 import { pollHostPicker, showHostPicker, updateHostPicker } from './hostPicker'

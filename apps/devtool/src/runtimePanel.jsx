@@ -16,7 +16,7 @@ import {
   previewKeyboardHeight,
   previewMenuButtonRect,
   previewSystemInfo,
-} from '@tiny/devtool-simulator';
+} from '@tiny-devkit/devtool-simulator';
 import {
   fetchJson,
   generatedBaseFor,

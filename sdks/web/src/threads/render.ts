@@ -1,5 +1,5 @@
-import type { PageBehaviorConfig } from '@tiny/manifest'
-import { bootRenderEntry } from '@tiny/host-web'
+import type { PageBehaviorConfig } from '@tiny-devkit/manifest'
+import { bootRenderEntry } from '@tiny-devkit/host-web'
 import { createTinyArtifactLoader } from '../artifacts'
 import { installSafeAreaCssVariables } from './safe-area'
 import {

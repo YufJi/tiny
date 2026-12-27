@@ -1,4 +1,4 @@
-# @tiny/devtool-simulator
+# @tiny-devkit/devtool-simulator
 
 Host-independent simulator UI and geometry for Tiny mini-programs.
 
@@ -11,9 +11,9 @@ Host-independent simulator UI and geometry for Tiny mini-programs.
 When consuming the built package, import the extracted stylesheet explicitly:
 
 ```ts
-import '@tiny/devtool-simulator/styles.css'
+import '@tiny-devkit/devtool-simulator/styles.css'
 ```
 
-The package must not import `@tiny/host-web`, Electron, or devtool app state.
+The package must not import `@tiny-devkit/host-web`, Electron, or devtool app state.
 Keep app registries, launchers, debugger panels and concrete runtime boot code
 in the consuming application.

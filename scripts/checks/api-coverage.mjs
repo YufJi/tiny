@@ -13,7 +13,7 @@
  *   pnpm api:coverage           # print the report
  *   pnpm api:coverage --check   # exit 1 when a tracked number regresses
  *
- * Reads `packages/api/dist`, so run `pnpm --filter @tiny/api build` first
+ * Reads `packages/api/dist`, so run `pnpm --filter @tiny-devkit/api build` first
  * (the root script does it for you).
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs'
@@ -38,7 +38,7 @@ try {
   catalog = await import(pathToFileURL(path.join(rootDir, 'packages/api/dist/catalog.js')).href)
   capabilities = await import(pathToFileURL(path.join(rootDir, 'packages/api/dist/capabilities.js')).href)
 } catch (error) {
-  console.error('packages/api/dist is missing or stale. Run: pnpm --filter @tiny/api build')
+  console.error('packages/api/dist is missing or stale. Run: pnpm --filter @tiny-devkit/api build')
   throw error
 }
 const { API_CATALOG, API_NAMES, HOST_EXTENSION_APIS, TINY_ONLY_APIS, apiHostKeys } = catalog
@@ -118,7 +118,7 @@ const demoExcluded = [...demo.keys()]
   .filter((name) => byName.has(name) && EXCLUDED_SCOPES.has(byName.get(name).scope)
     && !presentNames.has(name))
 
-// Host handlers live in the app entry plus the shared @tiny/host-web factories.
+// Host handlers live in the app entry plus the shared @tiny-devkit/host-web factories.
 const HANDLER_KEY = /'([a-z][a-zA-Z]*(?:\.[a-zA-Z]+)?)'\s*:/g
 const browserHandlers = new Set([
   ...readHostHandlers('sdks/web/src/handlers.ts', HANDLER_KEY),

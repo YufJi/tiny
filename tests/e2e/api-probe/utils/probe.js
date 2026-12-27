@@ -36,7 +36,7 @@ const methods = {
       if (result && typeof result.then === 'function') {
         result.then(
           (value) => {
-            // `@tiny/api` reports platform failures as a resolved
+            // `@tiny-devkit/api` reports platform failures as a resolved
             // `{ errMsg: '<api>:fail ...' }`; surface them as failures.
             const errMsg = value && value.errMsg
             if (typeof errMsg === 'string' && errMsg.indexOf(':fail') >= 0) {

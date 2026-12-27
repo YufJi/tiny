@@ -67,7 +67,7 @@ function stripStrings(source) {
 
 const visited = new Set()
 const files = []
-const hostPackagePrefixes = ['@tiny/host-']
+const hostPackagePrefixes = ['@tiny-devkit/host-']
 function visit(file) {
   const normalized = path.normalize(file)
   if (visited.has(normalized)) return
@@ -121,4 +121,4 @@ if (violations.length > 0) {
   process.exit(1)
 }
 
-console.log(`Runtime core purity OK (${files.length} modules, no host globals or @tiny/host-* imports).`)
+console.log(`Runtime core purity OK (${files.length} modules, no host globals or @tiny-devkit/host-* imports).`)

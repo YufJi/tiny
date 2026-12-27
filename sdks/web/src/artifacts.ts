@@ -1,5 +1,5 @@
-import { resolveAssetReference } from '@tiny/manifest'
-import type { RuntimeManifest, TemplateRegistry } from '@tiny/runtime'
+import { resolveAssetReference } from '@tiny-devkit/manifest'
+import type { RuntimeManifest, TemplateRegistry } from '@tiny-devkit/runtime'
 import { TinyWebSdkError, describeError } from './errors'
 
 /** Either the artifact directory URL or an object with an explicit `baseUrl`. */
@@ -76,7 +76,7 @@ function assertManifest(value: unknown, manifestUrl: string): RuntimeManifest {
     throw new TinyWebSdkError(
       'MANIFEST_INVALID',
       `Unsupported manifest schemaVersion ${String(manifest.schemaVersion)} at ${manifestUrl}; this SDK expects ${MANIFEST_SCHEMA_VERSION}.`,
-      { hint: 'Rebuild the mini-program with a matching @tiny/cli version.' },
+      { hint: 'Rebuild the mini-program with a matching @tiny-devkit/cli version.' },
     )
   }
   const entries = manifest.entries

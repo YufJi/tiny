@@ -1,14 +1,14 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { compileMiniProgram, type CompileResult } from '@tiny/cli'
-import { resolvePageRenderer, type Manifest, type RendererKind } from '@tiny/manifest'
+import { compileMiniProgram, type CompileResult } from '@tiny-devkit/compiler'
+import { resolvePageRenderer, type Manifest, type RendererKind } from '@tiny-devkit/manifest'
 
 export type DesktopBuildEvent =
   | { type: 'ready'; outDir: string; manifest: Manifest; pageRenderers: Record<string, RendererKind> }
   | { type: 'error'; message: string }
 
 /**
- * In-process `@tiny/cli` compiler & file watcher hosted inside Electron's Main process.
+ * In-process `@tiny-devkit/cli` compiler & file watcher hosted inside Electron's Main process.
  *
  * Compiles mini-program projects into a local output directory and inspects the
  * emitted manifest to classify each page's renderer (`webview` vs `skyline`) so

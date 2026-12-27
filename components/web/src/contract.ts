@@ -1,5 +1,5 @@
-import type * as glassEasel from '@tiny/runtime/glass-easel'
-import type { RenderHostAction } from '@tiny/runtime'
+import type * as glassEasel from '@tiny-devkit/runtime/glass-easel'
+import type { RenderHostAction } from '@tiny-devkit/runtime'
 import type { BuiltinComponentTag } from './tags'
 
 /** Host-owned events exposed to built-in components without naming a platform. */

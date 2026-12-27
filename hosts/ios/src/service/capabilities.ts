@@ -1,4 +1,4 @@
-import type { ApiHost } from '@tiny/api'
+import type { ApiHost } from '@tiny-devkit/api'
 import type { HostGlobal } from './transport'
 
 function performanceExtension(): Record<string, unknown> {

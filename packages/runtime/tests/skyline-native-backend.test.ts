@@ -1,8 +1,8 @@
 import { describe, expect, test, vi } from 'vitest'
-import { TmplGroup } from '@tiny/template-compiler'
-import { WECHAT_RUNTIME_COMPATIBILITY, type Manifest } from '@tiny/manifest'
-import { BridgeConnection, createInMemoryTransportPair } from '@tiny/bridge'
-import { createApiHost } from '@tiny/api'
+import { TmplGroup } from '@tiny-devkit/template-compiler'
+import { WECHAT_RUNTIME_COMPATIBILITY, type Manifest } from '@tiny-devkit/manifest'
+import { BridgeConnection, createInMemoryTransportPair } from '@tiny-devkit/bridge'
+import { createApiHost } from '@tiny-devkit/api'
 import {
   bootServiceThread,
   TREE_PROTOCOL,

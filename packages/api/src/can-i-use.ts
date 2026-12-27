@@ -1,4 +1,4 @@
-import { BUILTIN_COMPONENT_TAGS } from '@tiny/manifest'
+import { BUILTIN_COMPONENT_TAGS } from '@tiny-devkit/manifest'
 import type { ApiContext } from './context'
 import { STUB_APIS } from './capabilities'
 import { callHostSync } from './run-api'
@@ -16,7 +16,7 @@ import { callHostSync } from './run-api'
  *
  * Availability comes from what this runtime actually implements, never from a
  * version number: the API names are the installed `wx.*` table, the component
- * inventory is generated from the real built-in definitions (`@tiny/manifest`),
+ * inventory is generated from the real built-in definitions (`@tiny-devkit/manifest`),
  * and method/class sub-paths are declared in `capabilities.ts`.
  */
 

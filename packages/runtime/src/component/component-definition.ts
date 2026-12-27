@@ -2,7 +2,7 @@ import {
   DIAGNOSTIC_CODES,
   WECHAT_RUNTIME_COMPATIBILITY,
   type RuntimeCompatibilityConfig,
-} from '@tiny/manifest'
+} from '@tiny-devkit/manifest'
 import { cloneDataValue } from '../shared/data'
 import {
   behaviorTraitImplementations,

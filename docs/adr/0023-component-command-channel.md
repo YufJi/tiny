@@ -102,7 +102,7 @@ root have shared ids, and no element handle crosses the boundary.
 
 1. Protocol + renderer hook + `map` whitelist (`getCenterLocation`,
    `moveToLocation`, `getScale`).
-2. `createMapContext` in `@tiny/api` and the host-web adapter.
+2. `createMapContext` in `@tiny-devkit/api` and the host-web adapter.
 3. Extend the whitelist to `video` and `camera` in separate changes, each with
    its own tests; `live-player`/`live-pusher` stay out of scope until a real
    streaming host exists.

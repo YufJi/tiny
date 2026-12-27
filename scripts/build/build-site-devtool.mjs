@@ -134,7 +134,7 @@ function findRequiredApp(apps, id) {
 // artifacts (`components/web/src/generated`). Build everything on a
 // fresh checkout so `pnpm site:build` is self-contained.
 const requiredBuilds = [
-  'tools/cli/dist/index.js',
+  'packages/compiler/dist/index.js',
   'packages/runtime/dist/index.js',
   'packages/api/dist/index.js',
   'hosts/web/dist/index.js',
@@ -157,7 +157,7 @@ console.log(
 )
 
 const { compileMiniProgram } = await import(
-  pathToFileURL(path.join(rootDir, 'tools/cli/dist/index.js')).href
+  pathToFileURL(path.join(rootDir, 'packages/compiler/dist/index.js')).href
 )
 
 fs.rmSync(cacheDir, { recursive: true, force: true })
