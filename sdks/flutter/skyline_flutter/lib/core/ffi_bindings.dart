@@ -40,6 +40,7 @@ const int tinySkylineEvtScrollEnd = 24;
 const int tinySkylineEvtDragStart = 25;
 const int tinySkylineEvtDragging = 26;
 const int tinySkylineEvtDragEnd = 27;
+const int tinySkylineEvtInputConfirm = 28;
 
 typedef SkylineApplyRenderOpsNative = ffi.Void Function(
   ffi.Uint32 windowId,
@@ -236,6 +237,11 @@ class TinySkylineFfi {
             ffi.Int32 Function(ffi.Uint32, ffi.Uint32, ffi.Float),
             int Function(int, int, double)
           >('tiny_skyline_page_set_scroll_top'),
+      _pageGestureAxesAt = lib
+          .lookupFunction<
+            ffi.Uint32 Function(ffi.Uint32, ffi.Uint32, ffi.Float, ffi.Float),
+            int Function(int, int, double, double)
+          >('tiny_skyline_page_gesture_axes_at'),
       _pageAppendSourceStylesheet = lib
           .lookupFunction<
             ffi.Int32 Function(
@@ -418,6 +424,7 @@ class TinySkylineFfi {
   final int Function(int, int) _pageDestroy;
   final int Function(int, int, double, double, double) _pageSetViewport;
   final int Function(int, int, double) _pageSetScrollTop;
+  final int Function(int, int, double, double) _pageGestureAxesAt;
   final int Function(int, int, ffi.Pointer<ffi.Uint8>, int, ffi.Pointer<ffi.Uint8>, int, int)
       _pageAppendSourceStylesheet;
   final int Function(int, int, ffi.Pointer<ffi.Uint8>, int, ffi.Pointer<ffi.Uint8>, int, int)
@@ -476,6 +483,9 @@ class TinySkylineFfi {
 
   int setPageScrollTop(int windowId, int pageId, double scrollTop) =>
       _pageSetScrollTop(windowId, pageId, scrollTop);
+
+  int gestureAxesAt(int windowId, int pageId, double x, double y) =>
+      _pageGestureAxesAt(windowId, pageId, x, y);
 
   int setViewport({
     required int windowId,

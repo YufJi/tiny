@@ -250,3 +250,28 @@ export function collectDescendantNativeElements(
   visit(root, true)
   return out
 }
+
+/** Count direct rendered element children inside `root`, unwrapping glass-easel `VirtualNode`s (`wx:for`, `wx:if`, `<block>`). */
+export function countDirectElements(root: glassEasel.Node): number {
+  let count = 0
+  const visit = (node: unknown, isRoot: boolean): void => {
+    if (!node || typeof node !== 'object') return
+    if (!isRoot) {
+      const n = node as {
+        asVirtualNode?: () => unknown
+        asNativeNode?: () => unknown
+        asGeneralComponent?: () => unknown
+      }
+      if (!n.asVirtualNode?.() && (n.asNativeNode?.() || n.asGeneralComponent?.())) {
+        count += 1
+        return
+      }
+    }
+    const children = (node as { childNodes?: unknown[] }).childNodes
+    if (Array.isArray(children)) {
+      for (const child of children) visit(child, false)
+    }
+  }
+  visit(root, true)
+  return count
+}

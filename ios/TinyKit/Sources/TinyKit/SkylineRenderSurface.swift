@@ -75,6 +75,36 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
   private var messageCounter = 0
   private var destroyed = false
   private var canvasTextures: [String: Int64] = [:]
+  private var canvasContexts: [String: CanvasSurfaceState] = [:]
+
+  private final class CanvasSurfaceState {
+    var pb: CVPixelBuffer
+    var width: Int
+    var height: Int
+    var transform: CGAffineTransform = .identity
+    var fillColor: UIColor = .black
+    var strokeColor: UIColor = .black
+    var lineWidth: CGFloat = 1.0
+    var alpha: CGFloat = 1.0
+    var fontStr: String = "10px sans-serif"
+    var stack: [(CGAffineTransform, UIColor, UIColor, CGFloat, CGFloat, String)] = []
+
+    init(pb: CVPixelBuffer, width: Int, height: Int) {
+      self.pb = pb
+      self.width = width
+      self.height = height
+    }
+
+    func resetState() {
+      transform = .identity
+      fillColor = .black
+      strokeColor = .black
+      lineWidth = 1.0
+      alpha = 1.0
+      fontStr = "10px sans-serif"
+      stack.removeAll()
+    }
+  }
 
   // Hover & gesture state driven by raw pointer events forwarded from Flutter over dart:ffi.
   private var activeHoverIds = Set<String>()
@@ -168,8 +198,17 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
       let nodeId = (obj["viewId"] as? String) ?? (obj["canvasId"] as? String),
       !nodeId.isEmpty
     else { return }
-    let width = max(1, Int((obj["width"] as? NSNumber)?.doubleValue ?? 300))
-    let height = max(1, Int((obj["height"] as? NSNumber)?.doubleValue ?? 150))
+    let dpr = max(1.0, (obj["dpr"] as? NSNumber)?.doubleValue ?? Double(UIScreen.main.scale))
+    var width = max(1, Int((obj["width"] as? NSNumber)?.doubleValue ?? 300))
+    var height = max(1, Int((obj["height"] as? NSNumber)?.doubleValue ?? 150))
+    if let ops = obj["ops"] as? [[Any]] {
+      for op in ops {
+        if let cmd = op.first as? String, cmd == "resize", op.count >= 3 {
+          width = max(1, Int((op[1] as? NSNumber)?.doubleValue ?? Double(width)))
+          height = max(1, Int((op[2] as? NSNumber)?.doubleValue ?? Double(height)))
+        }
+      }
+    }
     let texId: Int64
     if let existing = canvasTextures[nodeId] {
       texId = existing
@@ -182,20 +221,29 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
         _ = tiny_skyline_page_set_texture_id(windowId, numericPageId, ptr, len, texId)
       }
     }
-    var pixelBuffer: CVPixelBuffer?
-    let attrs: [String: Any] = [
-      kCVPixelBufferCGImageCompatibilityKey as String: true,
-      kCVPixelBufferCGBitmapContextCompatibilityKey as String: true,
-      kCVPixelBufferIOSurfacePropertiesKey as String: [:],
-    ]
-    guard CVPixelBufferCreate(
-      kCFAllocatorDefault,
-      width,
-      height,
-      kCVPixelFormatType_32BGRA,
-      attrs as CFDictionary,
-      &pixelBuffer
-    ) == kCVReturnSuccess, let pb = pixelBuffer else { return }
+    let state: CanvasSurfaceState
+    if let cached = canvasContexts[nodeId], cached.width == width, cached.height == height {
+      state = cached
+    } else {
+      var pixelBuffer: CVPixelBuffer?
+      let attrs: [String: Any] = [
+        kCVPixelBufferCGImageCompatibilityKey as String: true,
+        kCVPixelBufferCGBitmapContextCompatibilityKey as String: true,
+        kCVPixelBufferIOSurfacePropertiesKey as String: [:],
+      ]
+      guard CVPixelBufferCreate(
+        kCFAllocatorDefault,
+        width,
+        height,
+        kCVPixelFormatType_32BGRA,
+        attrs as CFDictionary,
+        &pixelBuffer
+      ) == kCVReturnSuccess, let created = pixelBuffer else { return }
+      let nextState = CanvasSurfaceState(pb: created, width: width, height: height)
+      canvasContexts[nodeId] = nextState
+      state = nextState
+    }
+    let pb = state.pb
 
     CVPixelBufferLockBaseAddress(pb, [])
     if let base = CVPixelBufferGetBaseAddress(pb),
@@ -208,48 +256,191 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
          space: CGColorSpaceCreateDeviceRGB(),
          bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
        ) {
-      ctx.clear(CGRect(x: 0, y: 0, width: width, height: height))
-      // Flip to top-left canvas coordinate space.
-      ctx.translateBy(x: 0, y: CGFloat(height))
-      ctx.scaleBy(x: 1, y: -1)
+      let baseTransform = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: CGFloat(height))
+      ctx.concatenate(baseTransform)
+      ctx.concatenate(state.transform)
+      ctx.setFillColor(state.fillColor.cgColor)
+      ctx.setStrokeColor(state.strokeColor.cgColor)
+      ctx.setLineWidth(state.lineWidth)
+      ctx.setAlpha(state.alpha)
       if let ops = obj["ops"] as? [[Any]] {
-        var fillColor = UIColor.black.cgColor
         for op in ops {
           guard let cmd = op.first as? String else { continue }
-          if cmd == "fillStyle", op.count >= 2, let hex = op[1] as? String {
-            fillColor = parseCanvasColor(hex).cgColor
-            ctx.setFillColor(fillColor)
-          } else if cmd == "fillRect", op.count >= 5 {
-            let x = (op[1] as? NSNumber)?.doubleValue ?? 0
-            let y = (op[2] as? NSNumber)?.doubleValue ?? 0
-            let w = (op[3] as? NSNumber)?.doubleValue ?? 0
-            let h = (op[4] as? NSNumber)?.doubleValue ?? 0
-            ctx.setFillColor(fillColor)
-            ctx.fill(CGRect(x: x, y: y, width: w, height: h))
-          } else if cmd == "clearRect", op.count >= 5 {
-            let x = (op[1] as? NSNumber)?.doubleValue ?? 0
-            let y = (op[2] as? NSNumber)?.doubleValue ?? 0
-            let w = (op[3] as? NSNumber)?.doubleValue ?? 0
-            let h = (op[4] as? NSNumber)?.doubleValue ?? 0
-            ctx.clear(CGRect(x: x, y: y, width: w, height: h))
+          let num = { (idx: Int) -> CGFloat in
+            idx < op.count ? CGFloat((op[idx] as? NSNumber)?.doubleValue ?? 0) : 0
+          }
+          switch cmd {
+          case "resize":
+            state.resetState()
+            let inv = ctx.ctm.inverted()
+            ctx.concatenate(inv)
+            ctx.clear(CGRect(x: 0, y: 0, width: width, height: height))
+            ctx.concatenate(baseTransform)
+            ctx.setFillColor(state.fillColor.cgColor)
+            ctx.setStrokeColor(state.strokeColor.cgColor)
+            ctx.setLineWidth(state.lineWidth)
+            ctx.setAlpha(state.alpha)
+          case "set":
+            guard op.count >= 3, let prop = op[1] as? String else { continue }
+            switch prop {
+            case "fillStyle":
+              if let hex = op[2] as? String {
+                state.fillColor = parseCanvasColor(hex)
+                ctx.setFillColor(state.fillColor.cgColor)
+              }
+            case "strokeStyle":
+              if let hex = op[2] as? String {
+                state.strokeColor = parseCanvasColor(hex)
+                ctx.setStrokeColor(state.strokeColor.cgColor)
+              }
+            case "lineWidth":
+              state.lineWidth = max(0.5, num(2))
+              ctx.setLineWidth(state.lineWidth)
+            case "globalAlpha":
+              state.alpha = max(0, min(1, num(2)))
+              ctx.setAlpha(state.alpha)
+            case "font":
+              if let f = op[2] as? String { state.fontStr = f }
+            default:
+              break
+            }
+          case "fillStyle":
+            if op.count >= 2, let hex = op[1] as? String {
+              state.fillColor = parseCanvasColor(hex)
+              ctx.setFillColor(state.fillColor.cgColor)
+            }
+          case "save":
+            state.stack.append((state.transform, state.fillColor, state.strokeColor, state.lineWidth, state.alpha, state.fontStr))
+            ctx.saveGState()
+          case "restore":
+            if let prev = state.stack.popLast() {
+              (state.transform, state.fillColor, state.strokeColor, state.lineWidth, state.alpha, state.fontStr) = prev
+            }
+            ctx.restoreGState()
+          case "scale":
+            let sx = num(1), sy = num(2)
+            state.transform = state.transform.scaledBy(x: sx, y: sy)
+            ctx.scaleBy(x: sx, y: sy)
+          case "translate":
+            let tx = num(1), ty = num(2)
+            state.transform = state.transform.translatedBy(x: tx, y: ty)
+            ctx.translateBy(x: tx, y: ty)
+          case "rotate":
+            let angle = num(1)
+            state.transform = state.transform.rotated(by: angle)
+            ctx.rotate(by: angle)
+          case "fillRect":
+            ctx.setFillColor(state.fillColor.cgColor)
+            ctx.fill(CGRect(x: num(1), y: num(2), width: num(3), height: num(4)))
+          case "strokeRect":
+            ctx.setStrokeColor(state.strokeColor.cgColor)
+            ctx.setLineWidth(state.lineWidth)
+            ctx.stroke(CGRect(x: num(1), y: num(2), width: num(3), height: num(4)))
+          case "clearRect":
+            ctx.clear(CGRect(x: num(1), y: num(2), width: num(3), height: num(4)))
+          case "beginPath":
+            ctx.beginPath()
+          case "closePath":
+            ctx.closePath()
+          case "moveTo":
+            ctx.move(to: CGPoint(x: num(1), y: num(2)))
+          case "lineTo":
+            ctx.addLine(to: CGPoint(x: num(1), y: num(2)))
+          case "quadraticCurveTo":
+            ctx.addQuadCurve(to: CGPoint(x: num(3), y: num(4)), control: CGPoint(x: num(1), y: num(2)))
+          case "bezierCurveTo":
+            ctx.addCurve(to: CGPoint(x: num(5), y: num(6)), control1: CGPoint(x: num(1), y: num(2)), control2: CGPoint(x: num(3), y: num(4)))
+          case "rect":
+            ctx.addRect(CGRect(x: num(1), y: num(2), width: num(3), height: num(4)))
+          case "arc":
+            let ccw = op.count >= 7 && ((op[6] as? Bool) == true)
+            ctx.addArc(
+              center: CGPoint(x: num(1), y: num(2)),
+              radius: num(3),
+              startAngle: num(4),
+              endAngle: num(5),
+              clockwise: ccw
+            )
+          case "fill":
+            ctx.setFillColor(state.fillColor.cgColor)
+            ctx.fillPath()
+          case "stroke":
+            ctx.setStrokeColor(state.strokeColor.cgColor)
+            ctx.setLineWidth(state.lineWidth)
+            ctx.strokePath()
+          case "clip":
+            ctx.clip()
+          case "fillText", "strokeText":
+            guard op.count >= 4, let text = op[1] as? String else { continue }
+            let tx = num(2)
+            let ty = num(3)
+            let fontSize = parseCanvasFontSize(state.fontStr)
+            let isBold = state.fontStr.lowercased().contains("bold")
+            let uiFont = isBold ? UIFont.boldSystemFont(ofSize: fontSize) : UIFont.systemFont(ofSize: fontSize)
+            let attrs: [NSAttributedString.Key: Any] = [
+              .font: uiFont,
+              .foregroundColor: cmd == "strokeText" ? state.strokeColor : state.fillColor,
+            ]
+            UIGraphicsPushContext(ctx)
+            (text as NSString).draw(at: CGPoint(x: tx, y: ty - uiFont.ascender), withAttributes: attrs)
+            UIGraphicsPopContext()
+          default:
+            break
           }
         }
       }
+      _ = dpr
     }
     CVPixelBufferUnlockBaseAddress(pb, [])
     session.textureHost.submitFrame(textureId: texId, pixelBuffer: pb)
   }
 
+  func hideKeyboard() {
+    guard !destroyed else { return }
+    _ = tiny_skyline_page_set_input_focused(windowId, numericPageId, 0)
+    session.hostView.endEditing(true)
+  }
+
+  private func parseCanvasFontSize(_ font: String) -> CGFloat {
+    if let range = font.range(of: #"(\d+(?:\.\d+)?)px"#, options: [.regularExpression, .caseInsensitive]) {
+      let token = font[range].dropLast(2)
+      if let val = Double(token), val > 0 { return CGFloat(val) }
+    }
+    return 14.0
+  }
+
   private func parseCanvasColor(_ raw: String) -> UIColor {
-    let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    let s = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     if s.hasPrefix("#") {
       let hex = String(s.dropFirst())
+      if hex.count == 3, let val = UInt32(hex, radix: 16) {
+        let r = ((val >> 8) & 0xf) * 17
+        let g = ((val >> 4) & 0xf) * 17
+        let b = (val & 0xf) * 17
+        return UIColor(red: CGFloat(r) / 255.0, green: CGFloat(g) / 255.0, blue: CGFloat(b) / 255.0, alpha: 1.0)
+      }
       if hex.count == 6, let val = UInt32(hex, radix: 16) {
         return UIColor(
           red: CGFloat((val >> 16) & 0xff) / 255.0,
           green: CGFloat((val >> 8) & 0xff) / 255.0,
           blue: CGFloat(val & 0xff) / 255.0,
           alpha: 1.0
+        )
+      }
+    }
+    if s.hasPrefix("rgb(") || s.hasPrefix("rgba("),
+       let open = s.firstIndex(of: "("),
+       let close = s.lastIndex(of: ")") {
+      let parts = s[s.index(after: open)..<close].split(separator: ",").compactMap {
+        Double($0.trimmingCharacters(in: .whitespaces))
+      }
+      if parts.count >= 3 {
+        let a = parts.count >= 4 ? parts[3] : 1.0
+        return UIColor(
+          red: CGFloat(max(0, min(255, parts[0]))) / 255.0,
+          green: CGFloat(max(0, min(255, parts[1]))) / 255.0,
+          blue: CGFloat(max(0, min(255, parts[2]))) / 255.0,
+          alpha: CGFloat(max(0, min(1, a)))
         )
       }
     }
@@ -269,6 +460,7 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
       session.textureHost.unregisterTexture(texId)
     }
     canvasTextures.removeAll()
+    canvasContexts.removeAll()
     activeTouch?.longpressTimer?.invalidate()
     activeTouch = nil
     session.detachPage(numericPageId: numericPageId, animated: true)
@@ -370,6 +562,19 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
       if let nodeStr = resolveNodeStringId(numericNodeId) {
         let value = jsonObj["value"] as? String ?? ""
         emitTreeEvent(name: "input", nodeId: nodeStr, detail: ["value": value, "cursor": value.count])
+        let lineCount = max(1, value.components(separatedBy: "\n").count)
+        let lineH = 22 * lineCount
+        emitTreeEvent(name: "linechange", nodeId: nodeStr, detail: [
+          "height": lineH,
+          "heightRpx": lineH * 2,
+          "lineCount": lineCount,
+        ])
+      }
+
+    case TINY_SKYLINE_EVT_INPUT_CONFIRM:
+      if let nodeStr = resolveNodeStringId(numericNodeId) {
+        let value = jsonObj["value"] as? String ?? ""
+        emitTreeEvent(name: "confirm", nodeId: nodeStr, detail: ["value": value])
       }
 
     case TINY_SKYLINE_EVT_INPUT_FOCUS:
@@ -400,9 +605,17 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
 
     case TINY_SKYLINE_EVT_SWIPER_CHANGE:
       if let nodeStr = resolveNodeStringId(numericNodeId) {
+        let cur = jsonObj["current"] ?? 0
+        let src = (jsonObj["source"] as? String) ?? "touch"
         emitTreeEvent(name: "change", nodeId: nodeStr, detail: [
-          "current": jsonObj["current"] ?? 0,
-          "source": "touch",
+          "current": cur,
+          "currentItemId": "",
+          "source": src,
+        ])
+        emitTreeEvent(name: "animationfinish", nodeId: nodeStr, detail: [
+          "current": cur,
+          "currentItemId": "",
+          "source": src,
         ])
       }
 

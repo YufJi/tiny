@@ -86,7 +86,7 @@ void main() {
         const SkylineLayoutRect(nodeId: 4, left: 0, top: 0, width: 300, height: 140),
         const SkylineLayoutRect(nodeId: 5, left: 0, top: 180, width: 300, height: 200),
       ],
-      onSwiperChanged: (int nodeId, int idx) => swiperPage = idx,
+      onSwiperChanged: (int nodeId, int idx, String source) => swiperPage = idx,
       onSheetSizeChanged: (int nodeId, double size) => sheetSize = size,
     );
 
@@ -129,16 +129,16 @@ void main() {
     );
     await tester.pump();
 
-    // Swipe left across swiper -> page advances 0 -> 1.
+    // Swipe left across swiper -> page advances 0 -> 1 and eases smoothly to rest.
     final center = tester.getCenter(find.byType(SkylinePageSurface));
     final topLeft = tester.getTopLeft(find.byType(SkylinePageSurface));
     await tester.dragFrom(topLeft + const Offset(240, 70), const Offset(-140, 0));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(swiperPage, 1);
 
     // Drag sheet up near top -> snaps to maxChildSize (0.9).
     await tester.dragFrom(Offset(center.dx, topLeft.dy + 250), const Offset(0, -140));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(sheetSize, closeTo(0.9, 0.05));
 
     controller.dispose();
@@ -265,5 +265,145 @@ void main() {
 
     sheet.dispose();
     cache.dispose();
+  });
+
+  testWidgets('scroll-view with snapInterval snaps to exact row multiples and isolates from outer scroll-view', (
+    WidgetTester tester,
+  ) async {
+    double? outerTop;
+    double? wheelTop;
+    final controller = SkylinePageController(
+      calculateLayout: (int rootId, double availW, double availH) => <SkylineLayoutRect>[
+        SkylineLayoutRect(nodeId: 1, left: 0, top: 0, width: availW, height: availH),
+        const SkylineLayoutRect(nodeId: 2, left: 0, top: 0, width: 300, height: 300),
+        const SkylineLayoutRect(nodeId: 3, left: 0, top: 0, width: 300, height: 900),
+        const SkylineLayoutRect(nodeId: 4, left: 0, top: 20, width: 300, height: 220),
+        const SkylineLayoutRect(nodeId: 5, left: 0, top: 0, width: 300, height: 660),
+      ],
+      onScrollChanged: (int nodeId, double left, double top) {
+        if (nodeId == 2) outerTop = top;
+        if (nodeId == 4) wheelTop = top;
+      },
+    );
+
+    controller.applyOps(const <RenderOp>[
+      CreateNodeOp(nodeId: 1, kind: RenderNodeKind.view),
+      CreateNodeOp(nodeId: 2, kind: RenderNodeKind.scrollView),
+      CreateNodeOp(nodeId: 3, kind: RenderNodeKind.view),
+      CreateNodeOp(nodeId: 4, kind: RenderNodeKind.scrollView),
+      CreateNodeOp(nodeId: 5, kind: RenderNodeKind.view),
+      AppendChildOp(parent: 1, child: 2),
+      AppendChildOp(parent: 2, child: 3),
+      AppendChildOp(parent: 3, child: 4),
+      AppendChildOp(parent: 4, child: 5),
+      SetRootOp(nodeId: 1),
+      SetScrollPropsOp(
+        nodeId: 2,
+        scrollX: false,
+        scrollY: true,
+        bounces: true,
+        showScrollbar: false,
+        refresherEnabled: false,
+        scrollLeft: 0,
+        scrollTop: 0,
+        cacheExtent: 0,
+      ),
+      SetScrollPropsOp(
+        nodeId: 4,
+        scrollX: false,
+        scrollY: true,
+        bounces: true,
+        showScrollbar: false,
+        refresherEnabled: false,
+        scrollLeft: 0,
+        scrollTop: 0,
+        cacheExtent: 0,
+        snapInterval: 44,
+      ),
+    ]);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SizedBox(width: 300, height: 300, child: SkylinePageSurface(controller: controller)),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final topLeft = tester.getTopLeft(find.byType(SkylinePageSurface));
+    // Drag wheel up by ~70px (between row 1=44 and row 2=88) -> snaps to exact multiple of 44!
+    await tester.dragFrom(topLeft + const Offset(150, 150), const Offset(0, -70));
+    await tester.pumpAndSettle();
+    expect(wheelTop, isNotNull);
+    expect(wheelTop! % 44.0, closeTo(0.0, 0.05));
+    expect(wheelTop!, greaterThanOrEqualTo(44.0));
+    // Outer scroll-view must NOT have been scrolled by dragging inside the wheel.
+    expect(outerTop, isNull);
+
+    controller.dispose();
+  });
+
+  testWidgets('swiper supports indicator dot tap and circular backward wrap', (
+    WidgetTester tester,
+  ) async {
+    final changes = <(int, String)>[];
+    final controller = SkylinePageController(
+      calculateLayout: (int rootId, double availW, double availH) => <SkylineLayoutRect>[
+        SkylineLayoutRect(nodeId: 1, left: 0, top: 0, width: availW, height: availH),
+        const SkylineLayoutRect(nodeId: 2, left: 0, top: 0, width: 300, height: 150),
+        const SkylineLayoutRect(nodeId: 3, left: 0, top: 0, width: 300, height: 150),
+        const SkylineLayoutRect(nodeId: 4, left: 0, top: 0, width: 300, height: 150),
+        const SkylineLayoutRect(nodeId: 5, left: 0, top: 0, width: 300, height: 150),
+      ],
+      onSwiperChanged: (int nodeId, int idx, String src) => changes.add((idx, src)),
+    );
+
+    controller.applyOps(const <RenderOp>[
+      CreateNodeOp(nodeId: 1, kind: RenderNodeKind.view),
+      CreateNodeOp(nodeId: 2, kind: RenderNodeKind.swiper),
+      CreateNodeOp(nodeId: 3, kind: RenderNodeKind.view),
+      CreateNodeOp(nodeId: 4, kind: RenderNodeKind.view),
+      CreateNodeOp(nodeId: 5, kind: RenderNodeKind.view),
+      AppendChildOp(parent: 1, child: 2),
+      AppendChildOp(parent: 2, child: 3),
+      AppendChildOp(parent: 2, child: 4),
+      AppendChildOp(parent: 2, child: 5),
+      SetRootOp(nodeId: 1),
+      SetSwiperPropsOp(
+        nodeId: 2,
+        current: 0,
+        vertical: false,
+        circular: true,
+        autoplay: false,
+        intervalMs: 3000,
+        indicatorDots: true,
+        durationMs: 200,
+      ),
+    ]);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SizedBox(width: 300, height: 150, child: SkylinePageSurface(controller: controller)),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // Drag right from index 0 with circular=true -> wraps backward to index 2!
+    final topLeft = tester.getTopLeft(find.byType(SkylinePageSurface));
+    await tester.dragFrom(topLeft + const Offset(60, 75), const Offset(140, 0));
+    await tester.pumpAndSettle();
+    expect(changes.last, (2, 'touch'));
+
+    // Tap center dot (index 1, at x=150, y=138) -> jumps smoothly to index 1!
+    await tester.tapAt(topLeft + const Offset(150, 138));
+    await tester.pumpAndSettle();
+    expect(changes.last, (1, 'touch'));
+
+    controller.dispose();
   });
 }

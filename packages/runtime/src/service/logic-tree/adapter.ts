@@ -201,7 +201,14 @@ export class LogicTreeAdapter {
     this.resolveSelectorNode = options.resolveSelectorNode
     const recordNodeOp = options.nodeOperations || options.nodeOperationLedger
       ? (operation: NodeOperation) => {
-          this.nodeOperationLedger?.record(operation)
+          if (this.nodeOperationLedger) {
+            if (!this.nodeOperationLedger.hasActivePage && this.activePageId) {
+              this.nodeOperationLedger.recordFor(this.activePageId, operation)
+              this.onDataChange?.(this.activePageId)
+            } else {
+              this.nodeOperationLedger.record(operation)
+            }
+          }
           options.nodeOperations?.(operation)
         }
       : undefined
@@ -1284,6 +1291,8 @@ export class LogicTreeAdapter {
           ?? ownerShadow?._$host
       }
     }
+    const eventPageId = payload.pageId ?? this.pageIdFor(element)
+    if (eventPageId) this.nodeOperationLedger?.begin(eventPageId)
     try {
       // WXML/WXS handlers read `event.touches` directly (not `detail.touches`),
       // so touch payloads ride along as extra event fields.
@@ -1317,12 +1326,19 @@ export class LogicTreeAdapter {
           attributes: composedNode.attributes,
           element,
           detail,
+          listenerReturn,
         })
       }
       onListenerReturn?.(listenerReturn)
     } finally {
       this.activeTouches = undefined
       this.activeChangedTouches = undefined
+      if (eventPageId) {
+        this.nodeOperationLedger?.end(eventPageId)
+        if (this.nodeOperationLedger?.hasPending(eventPageId)) {
+          this.onDataChange?.(eventPageId)
+        }
+      }
     }
     return true
   }

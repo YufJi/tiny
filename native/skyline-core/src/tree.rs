@@ -153,6 +153,9 @@ struct ShadowNode {
     /// Decoded intrinsic dimensions for `<image>` nodes (updated by host).
     natural_width: f32,
     natural_height: f32,
+    /// Native `<swiper>` active slide index and explicit programmatic update sequence.
+    swiper_current: u32,
+    swiper_current_seq: u32,
     /// Optional native `FlutterTexture` handle bound to `<canvas>` / `<video>` / `<camera>`.
     texture_id: Option<i64>,
 }
@@ -220,6 +223,8 @@ impl ShadowNode {
             at_lower: false,
             natural_width: 0.0,
             natural_height: 0.0,
+            swiper_current: 0,
+            swiper_current_seq: 0,
             texture_id: None,
         }
     }
@@ -277,6 +282,8 @@ impl ShadowNode {
             at_lower: false,
             natural_width: 0.0,
             natural_height: 0.0,
+            swiper_current: 0,
+            swiper_current_seq: 0,
             texture_id: None,
         }
     }
@@ -332,6 +339,8 @@ impl ShadowNode {
             at_lower: false,
             natural_width: 0.0,
             natural_height: 0.0,
+            swiper_current: 0,
+            swiper_current_seq: 0,
             texture_id: None,
         }
     }
@@ -1034,9 +1043,35 @@ impl SkylinePage {
                             node.refresher_triggered_seq =
                                 node.refresher_triggered_seq.wrapping_add(1);
                         }
+                        "current" if node.tag == "swiper" => {
+                            let next = value
+                                .as_u64()
+                                .or_else(|| value.as_i64().map(|v| v.max(0) as u64))
+                                .or_else(|| value.as_str().and_then(|s| s.trim().parse::<u64>().ok()))
+                                .unwrap_or(0) as u32;
+                            node.swiper_current = next;
+                            node.swiper_current_seq = node.swiper_current_seq.wrapping_add(1);
+                        }
+                        "focus" => {}
                         _ => {}
                     }
+                    let focus_change = if name == "focus"
+                        && (node.tag == "input" || node.tag == "textarea")
+                    {
+                        if is_truthy_attr(value) {
+                            Some(Some(id.clone()))
+                        } else if self.focused_input_id.as_deref() == Some(id.as_str()) {
+                            Some(None)
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
                     node.attributes.insert(name.clone(), value.clone());
+                    if let Some(next_focus) = focus_change {
+                        self.focused_input_id = next_focus;
+                    }
                 }
             }
             SkylineOp::RemoveAttribute { id, name } => {
@@ -1250,6 +1285,22 @@ impl SkylinePage {
         }
     }
 
+    /// Sync native `<swiper>` current slide index after a user swipe / autoplay tick in Flutter.
+    pub fn set_swiper_current_by_numeric_id(&mut self, node_id: NodeId, current: u32) -> bool {
+        let Some(str_id) = self.num_to_str.get(&node_id).cloned() else {
+            return false;
+        };
+        let Some(node) = self.nodes.get_mut(&str_id) else {
+            return false;
+        };
+        if node.tag != "swiper" || node.swiper_current == current {
+            return false;
+        }
+        node.swiper_current = current;
+        self.paint_dirty = true;
+        true
+    }
+
     /// Sync a live value typed into a host `<input>` / `<textarea>` directly onto the ShadowNode.
     pub fn set_input_value(&mut self, id: &str, value: &str) -> bool {
         let Some(node) = self.nodes.get_mut(id) else {
@@ -1269,8 +1320,26 @@ impl SkylinePage {
     }
 
     /// Bind or clear a native `FlutterTexture` handle on a Skyline node (e.g. `<canvas>`, `<video>`).
+    /// Accepts either internal node id, DOM id (`#foo` or `foo`), or `canvas-id` attribute.
     pub fn set_texture_id(&mut self, id: &str, texture_id: Option<i64>) -> bool {
-        let Some(node) = self.nodes.get_mut(id) else {
+        let target_key = if self.nodes.contains_key(id) {
+            Some(id.to_string())
+        } else {
+            let trimmed = id.strip_prefix('#').unwrap_or(id);
+            self.nodes
+                .iter()
+                .find(|(_, n)| {
+                    (!n.dom_id.is_empty() && n.dom_id == trimmed)
+                        || attr_string(&n.attributes, &["canvas-id", "canvasId"])
+                            .as_deref()
+                            == Some(trimmed)
+                })
+                .map(|(k, _)| k.clone())
+        };
+        let Some(key) = target_key else {
+            return false;
+        };
+        let Some(node) = self.nodes.get_mut(&key) else {
             return false;
         };
         if node.texture_id == texture_id {
@@ -1454,7 +1523,21 @@ impl SkylinePage {
         }
         let root_num = self.nodes[&root_str].numeric_id;
         let mut materialized = HashMap::new();
-        self.materialize_subtree(&root_str, false, &mut materialized);
+        let mut hoisted_fixed = Vec::new();
+        self.materialize_subtree(
+            &root_str,
+            false,
+            false,
+            true,
+            false,
+            &mut hoisted_fixed,
+            &mut materialized,
+        );
+        if !hoisted_fixed.is_empty() {
+            if let Some(root_mat) = materialized.get_mut(&root_num) {
+                root_mat.children.extend(hoisted_fixed);
+            }
+        }
         self.update_implicit_transitions();
         self.commit_tracker
             .diff_and_encode(Some(root_num), materialized, force_layout)
@@ -1849,8 +1932,21 @@ impl SkylinePage {
 
         self.dirty = false;
         self.paint_dirty = false;
-        self.last_hit_tree =
-            self.collect_layout_and_hit_tree(&root_id, 0.0, 0.0, Some((0.0, self.scroll_top)));
+        let mut hoisted_fixed = Vec::new();
+        let mut hit_tree = self.collect_layout_and_hit_tree(
+            &root_id,
+            0.0,
+            0.0,
+            Some((0.0, self.scroll_top)),
+            true,
+            false,
+            false,
+            &mut hoisted_fixed,
+        );
+        if let Some(root_hit) = hit_tree.as_mut() {
+            root_hit.children.extend(hoisted_fixed);
+        }
+        self.last_hit_tree = hit_tree;
 
         let mut rects = Vec::new();
         self.collect_computed_rects(&root_id, &mut rects);
@@ -1944,8 +2040,20 @@ impl SkylinePage {
             return;
         }
 
-        let snapshot =
-            self.collect_layout_and_hit_tree(&root_id, 0.0, 0.0, Some((0.0, self.scroll_top)));
+        let mut hoisted_fixed = Vec::new();
+        let mut snapshot = self.collect_layout_and_hit_tree(
+            &root_id,
+            0.0,
+            0.0,
+            Some((0.0, self.scroll_top)),
+            true,
+            false,
+            false,
+            &mut hoisted_fixed,
+        );
+        if let Some(root_hit) = snapshot.as_mut() {
+            root_hit.children.extend(hoisted_fixed);
+        }
         self.last_hit_tree = snapshot;
         self.paint_dirty = false;
     }
@@ -2024,6 +2132,19 @@ impl SkylinePage {
         };
 
         let mut visual = resolve_visual_style(&props, &self.viewport);
+        if !is_text
+            && ancestors
+                .last()
+                .and_then(|q| q.attributes.get("data-portal-content"))
+                .map(|v| v.as_str())
+                == Some("1")
+        {
+            // Match WeChat 3.17.5 `__wx_portal-content` + `__wx_portal-content-events-auto`:
+            // the full-viewport portal container itself passes hits through to the page below,
+            // while its children inherit `pointer-events: auto` normally unless author CSS
+            // explicitly sets `pointer-events: none`.
+            visual.pointer_events = PointerEvents::None;
+        }
         if let Some(spec) = ResolvedAnimationSpec::from_properties(&props, anim_scope) {
             visual.animation = Some(spec);
         }
@@ -2496,6 +2617,10 @@ impl SkylinePage {
         &self,
         node_id: &str,
         inside_rich_text: bool,
+        ancestor_hidden: bool,
+        is_root: bool,
+        suppress_fixed_hoist: bool,
+        hoisted_fixed: &mut Vec<NodeId>,
         out: &mut HashMap<NodeId, MaterializedNode>,
     ) -> Vec<NodeId> {
         let Some(node) = self.nodes.get(node_id) else {
@@ -2504,7 +2629,15 @@ impl SkylinePage {
         if node.kind == ShadowNodeKind::Fragment {
             let mut flat = Vec::new();
             for child_id in &node.children {
-                flat.extend(self.materialize_subtree(child_id, inside_rich_text, out));
+                flat.extend(self.materialize_subtree(
+                    child_id,
+                    inside_rich_text,
+                    ancestor_hidden,
+                    false,
+                    suppress_fixed_hoist,
+                    hoisted_fixed,
+                    out,
+                ));
             }
             return flat;
         }
@@ -2512,6 +2645,14 @@ impl SkylinePage {
             return Vec::new();
         }
 
+        let self_hidden = ancestor_hidden || matches!(node.visual.display, LayoutDisplay::None);
+        let child_suppress_fixed = suppress_fixed_hoist
+            || (node.tag == "root-portal"
+                && !node
+                    .attributes
+                    .get("enable")
+                    .map(is_truthy_attr)
+                    .unwrap_or(true));
         let is_text = node.kind == ShadowNodeKind::Text;
         let is_rich_root = node.kind == ShadowNodeKind::Element && node.tag == "text";
         let kind = if is_text {
@@ -2525,13 +2666,37 @@ impl SkylinePage {
         let mut child_ids = Vec::new();
         if !is_text && !is_rich_root {
             if let Some(before) = &node.pseudo_before_id {
-                child_ids.extend(self.materialize_subtree(before, false, out));
+                child_ids.extend(self.materialize_subtree(
+                    before,
+                    false,
+                    self_hidden,
+                    false,
+                    child_suppress_fixed,
+                    hoisted_fixed,
+                    out,
+                ));
             }
             for cid in &node.children {
-                child_ids.extend(self.materialize_subtree(cid, false, out));
+                child_ids.extend(self.materialize_subtree(
+                    cid,
+                    false,
+                    self_hidden,
+                    false,
+                    child_suppress_fixed,
+                    hoisted_fixed,
+                    out,
+                ));
             }
             if let Some(after) = &node.pseudo_after_id {
-                child_ids.extend(self.materialize_subtree(after, false, out));
+                child_ids.extend(self.materialize_subtree(
+                    after,
+                    false,
+                    self_hidden,
+                    false,
+                    child_suppress_fixed,
+                    hoisted_fixed,
+                    out,
+                ));
             }
         }
 
@@ -2854,6 +3019,9 @@ impl SkylinePage {
                 programmatic_scroll_seq: node.programmatic_scroll_seq,
                 refresher_triggered_seq: node.refresher_triggered_seq,
                 refresher_slot_node_id,
+                snap_interval: attr_f32(&node.attributes, &["snap-interval", "snapInterval"])
+                    .unwrap_or(0.0)
+                    .max(0.0),
             })
         } else {
             None
@@ -2905,18 +3073,53 @@ impl SkylinePage {
         };
 
         let swiper_props = if node.tag == "swiper" {
+            let ind_color = attr_string(&node.attributes, &["indicator-color", "indicatorColor"])
+                .and_then(|s| crate::style::parse_css_color(&s))
+                .unwrap_or([0, 0, 0, 77]);
+            let ind_active = attr_string(
+                &node.attributes,
+                &["indicator-active-color", "indicatorActiveColor"],
+            )
+            .and_then(|s| crate::style::parse_css_color(&s))
+            .unwrap_or([0, 0, 0, 255]);
+            let prev_margin = node
+                .attributes
+                .get("previous-margin")
+                .or_else(|| node.attributes.get("previousMargin"))
+                .and_then(|v| parse_scroll_attr_px(v, self.viewport.width))
+                .unwrap_or(0.0)
+                .max(0.0);
+            let next_margin = node
+                .attributes
+                .get("next-margin")
+                .or_else(|| node.attributes.get("nextMargin"))
+                .and_then(|v| parse_scroll_attr_px(v, self.viewport.width))
+                .unwrap_or(0.0)
+                .max(0.0);
             Some(MaterializedSwiper {
-                current: attr_u64(&node.attributes, &["current"], 0) as u32,
+                current: node.swiper_current,
                 vertical: node.attributes.get("vertical").map(is_truthy_attr).unwrap_or(false),
                 circular: node.attributes.get("circular").map(is_truthy_attr).unwrap_or(false),
                 autoplay: node.attributes.get("autoplay").map(is_truthy_attr).unwrap_or(false),
-                interval_ms: attr_u64(&node.attributes, &["interval"], 5000) as u32,
+                interval_ms: attr_u64(&node.attributes, &["interval"], 5000).max(200) as u32,
+                duration_ms: attr_u64(&node.attributes, &["duration"], 500) as u32,
                 indicator_dots: node
                     .attributes
                     .get("indicator-dots")
                     .or_else(|| node.attributes.get("indicatorDots"))
                     .map(is_truthy_attr)
                     .unwrap_or(false),
+                indicator_color: ind_color,
+                indicator_active_color: ind_active,
+                previous_margin: prev_margin,
+                next_margin,
+                display_multiple_items: attr_u64(
+                    &node.attributes,
+                    &["display-multiple-items", "displayMultipleItems"],
+                    1,
+                )
+                .max(1) as u32,
+                current_seq: node.swiper_current_seq,
             })
         } else {
             None
@@ -2971,8 +3174,18 @@ impl SkylinePage {
             texture_id: node.texture_id,
             layout_signature: self.layout_epoch,
         };
+        let hoist = !is_root
+            && !self_hidden
+            && !suppress_fixed_hoist
+            && visible
+            && matches!(node.visual.position, float_pigment_css::typing::Position::Fixed);
         out.insert(node.numeric_id, materialized);
-        vec![node.numeric_id]
+        if hoist {
+            hoisted_fixed.push(node.numeric_id);
+            Vec::new()
+        } else {
+            vec![node.numeric_id]
+        }
     }
 
     fn collect_layout_and_hit_tree(
@@ -2981,12 +3194,48 @@ impl SkylinePage {
         parent_abs_x: f32,
         parent_abs_y: f32,
         sticky_ctx: Option<(f32, f32)>,
+        is_root: bool,
+        ancestor_hidden: bool,
+        suppress_fixed_hoist: bool,
+        hoisted_fixed: &mut Vec<HitTestNode>,
     ) -> Option<HitTestNode> {
         let is_rich_root = self
             .nodes
             .get(node_id)
             .map(|n| n.kind == ShadowNodeKind::Element && n.tag == "text")
             .unwrap_or(false);
+        let is_fixed_hoisted = !is_root
+            && !ancestor_hidden
+            && !suppress_fixed_hoist
+            && self.nodes.get(node_id).map(|n| {
+                !matches!(n.visual.display, LayoutDisplay::None)
+                    && matches!(n.visual.position, float_pigment_css::typing::Position::Fixed)
+            }).unwrap_or(false);
+        if is_fixed_hoisted {
+            let vw = self.viewport.width.max(1.0);
+            let vh = self.viewport.height.max(1.0);
+            if let Some(ptr) = self
+                .nodes
+                .get(node_id)
+                .and_then(|n| n.forest.as_ref().map(ForestHandle::ptr))
+            {
+                unsafe {
+                    let f = &*ptr;
+                    f.mark_dirty_propagate_to_descendants();
+                    f.layout_with_containing_size(
+                        OptionSize::new(
+                            OptionNum::some(Len::from_f32(vw)),
+                            OptionNum::some(Len::from_f32(vh)),
+                        ),
+                        Size::new(Len::from_f32(vw), Len::from_f32(vh)),
+                        OptionSize::new(
+                            OptionNum::some(Len::from_f32(vw)),
+                            OptionNum::some(Len::from_f32(vh)),
+                        ),
+                    );
+                }
+            }
+        }
         let (
             tag,
             is_text,
@@ -3005,6 +3254,13 @@ impl SkylinePage {
             grid_cross_gap,
             grid_main_gap,
             cur_scroll_top,
+            is_swiper,
+            swiper_vertical,
+            swiper_prev_margin,
+            swiper_next_margin,
+            swiper_display_multi,
+            swiper_current,
+            child_suppress_fixed,
         ) = {
             let node = self.nodes.get_mut(node_id)?;
             let pos = node
@@ -3016,18 +3272,66 @@ impl SkylinePage {
             let top = pos.top.to_f32();
             let w = pos.width.to_f32().max(0.0);
             let h = pos.height.to_f32().max(0.0);
-            let (abs_x, abs_y) = if matches!(node.visual.position, float_pigment_css::typing::Position::Fixed) {
-                (left, top + self.scroll_top)
+            let (abs_x, abs_y, rel_x, rel_y) = if is_fixed_hoisted {
+                let ax = left;
+                let ay = top + self.scroll_top;
+                // Hoisted directly under root (0, 0), so rel == abs.
+                (ax, ay, ax, ay)
+            } else if matches!(node.visual.position, float_pigment_css::typing::Position::Fixed) {
+                let ax = left;
+                let ay = top + self.scroll_top;
+                (ax, ay, ax - parent_abs_x, ay - parent_abs_y)
             } else {
-                (parent_abs_x + left, parent_abs_y + top)
+                (parent_abs_x + left, parent_abs_y + top, left, top)
             };
-            node.rel_x = left;
-            node.rel_y = top;
+            node.rel_x = rel_x;
+            node.rel_y = rel_y;
             node.abs_x = abs_x;
             node.abs_y = abs_y;
             node.width = w;
             node.height = h;
             let is_grid_view = node.tag == "grid-view";
+            let is_swiper = node.tag == "swiper";
+            let swiper_vertical = is_swiper
+                && node.attributes.get("vertical").map(is_truthy_attr).unwrap_or(false);
+            let swiper_prev_margin = if is_swiper {
+                node.attributes
+                    .get("previous-margin")
+                    .or_else(|| node.attributes.get("previousMargin"))
+                    .and_then(|v| parse_scroll_attr_px(v, self.viewport.width))
+                    .unwrap_or(0.0)
+                    .max(0.0)
+            } else {
+                0.0
+            };
+            let swiper_next_margin = if is_swiper {
+                node.attributes
+                    .get("next-margin")
+                    .or_else(|| node.attributes.get("nextMargin"))
+                    .and_then(|v| parse_scroll_attr_px(v, self.viewport.width))
+                    .unwrap_or(0.0)
+                    .max(0.0)
+            } else {
+                0.0
+            };
+            let swiper_display_multi = if is_swiper {
+                attr_u64(
+                    &node.attributes,
+                    &["display-multiple-items", "displayMultipleItems"],
+                    1,
+                )
+                .max(1) as usize
+            } else {
+                1
+            };
+            let swiper_current = node.swiper_current as usize;
+            let child_suppress_fixed = suppress_fixed_hoist
+                || (node.tag == "root-portal"
+                    && !node
+                        .attributes
+                        .get("enable")
+                        .map(is_truthy_attr)
+                        .unwrap_or(true));
             let is_grid_masonry = is_grid_view
                 && attr_string(&node.attributes, &["type"]).as_deref() == Some("masonry");
             let grid_cols = attr_f32(&node.attributes, &["cross-axis-count", "crossAxisCount"])
@@ -3063,8 +3367,73 @@ impl SkylinePage {
                 grid_cross_gap,
                 grid_main_gap,
                 node.scroll_top,
+                is_swiper,
+                swiper_vertical,
+                swiper_prev_margin,
+                swiper_next_margin,
+                swiper_display_multi,
+                swiper_current,
+                child_suppress_fixed,
             )
         };
+
+        // Re-layout `<swiper>` slides to exact viewport-derived slide size so Flutter paints
+        // all slides smoothly side-by-side (including previous/next-margin & display-multiple-items).
+        if is_swiper && width > 0.0 && height > 0.0 && !children.is_empty() {
+            let vw = self.viewport.width.max(1.0);
+            let vh = self.viewport.height.max(1.0);
+            let slide_w = if swiper_vertical {
+                width
+            } else {
+                ((width - swiper_prev_margin - swiper_next_margin) / (swiper_display_multi as f32))
+                    .max(1.0)
+            };
+            let slide_h = if swiper_vertical {
+                ((height - swiper_prev_margin - swiper_next_margin) / (swiper_display_multi as f32))
+                    .max(1.0)
+            } else {
+                height
+            };
+            let mut flat_slides = Vec::new();
+            let mut stack = children.clone();
+            stack.reverse();
+            while let Some(cid) = stack.pop() {
+                if let Some(cn) = self.nodes.get(&cid) {
+                    if cn.kind == ShadowNodeKind::Fragment {
+                        for sub in cn.children.iter().rev() {
+                            stack.push(sub.clone());
+                        }
+                    } else {
+                        flat_slides.push(cid);
+                    }
+                }
+            }
+            for slide_id in &flat_slides {
+                if let Some(child_ptr) = self
+                    .nodes
+                    .get(slide_id)
+                    .and_then(|n| n.forest.as_ref().map(ForestHandle::ptr))
+                {
+                    unsafe {
+                        let cf = &*child_ptr;
+                        cf.set_width(float_pigment_layout::DefLength::Points(Len::from_f32(slide_w)));
+                        cf.set_height(float_pigment_layout::DefLength::Points(Len::from_f32(slide_h)));
+                        cf.mark_dirty_propagate_to_descendants();
+                        cf.layout_with_containing_size(
+                            OptionSize::new(
+                                OptionNum::some(Len::from_f32(slide_w)),
+                                OptionNum::some(Len::from_f32(slide_h)),
+                            ),
+                            Size::new(Len::from_f32(vw), Len::from_f32(vh)),
+                            OptionSize::new(
+                                OptionNum::some(Len::from_f32(slide_w)),
+                                OptionNum::some(Len::from_f32(slide_h)),
+                            ),
+                        );
+                    }
+                }
+            }
+        }
 
         // Re-layout `<grid-view>` direct children using the actual laid-out grid container width
         // (not `viewport.width`) so padded/nested cards never wrap to 1 column or overlap horizontally.
@@ -3094,6 +3463,7 @@ impl SkylinePage {
             }
         }
 
+        let self_hidden = ancestor_hidden || matches!(visual.display, LayoutDisplay::None);
         let child_sticky_ctx = if is_scroll_view {
             Some((y, cur_scroll_top))
         } else {
@@ -3101,11 +3471,73 @@ impl SkylinePage {
         };
         let mut child_snapshots = Vec::with_capacity(children.len());
         for child_id in children {
-            if let Some(child_snap) =
-                self.collect_layout_and_hit_tree(&child_id, x, y, child_sticky_ctx)
-            {
+            if let Some(child_snap) = self.collect_layout_and_hit_tree(
+                &child_id,
+                x,
+                y,
+                child_sticky_ctx,
+                false,
+                self_hidden,
+                child_suppress_fixed,
+                hoisted_fixed,
+            ) {
                 child_snapshots.push(child_snap);
             }
+        }
+
+        // Normalize `<swiper>` slide relative offsets to (0, 0) for Flutter track rendering,
+        // and position active slide(s) accurately inside the HitTestNode.
+        if is_swiper && !child_snapshots.is_empty() {
+            // Unwrap fragment wrappers if any (`wx:for` inside `<swiper>`).
+            let mut flat_snaps = Vec::new();
+            let mut queue: Vec<HitTestNode> = child_snapshots;
+            queue.reverse();
+            while let Some(snap) = queue.pop() {
+                if snap.tag == "#fragment" {
+                    for sub in snap.children.into_iter().rev() {
+                        queue.push(sub);
+                    }
+                } else {
+                    flat_snaps.push(snap);
+                }
+            }
+            let count = flat_snaps.len();
+            let active = if count > 0 { swiper_current % count } else { 0 };
+            let slide_extent = if swiper_vertical {
+                ((height - swiper_prev_margin - swiper_next_margin) / (swiper_display_multi as f32))
+                    .max(1.0)
+            } else {
+                ((width - swiper_prev_margin - swiper_next_margin) / (swiper_display_multi as f32))
+                    .max(1.0)
+            };
+            let mut hit_snaps = Vec::new();
+            for (idx, mut snap) in flat_snaps.into_iter().enumerate() {
+                if let Some(cn) = self.nodes.get_mut(&snap.id) {
+                    cn.rel_x = 0.0;
+                    cn.rel_y = 0.0;
+                }
+                let slot = idx as isize - active as isize;
+                let target_x = if swiper_vertical {
+                    x
+                } else {
+                    x + swiper_prev_margin + (slot as f32) * slide_extent
+                };
+                let target_y = if swiper_vertical {
+                    y + swiper_prev_margin + (slot as f32) * slide_extent
+                } else {
+                    y
+                };
+                let dx = target_x - snap.x;
+                let dy = target_y - snap.y;
+                if dx.abs() > 0.01 || dy.abs() > 0.01 {
+                    snap.translate_subtree(dx, dy);
+                    self.translate_shadow_coords(&snap.id, dx, dy);
+                }
+                if slot >= 0 && (slot as usize) < swiper_display_multi {
+                    hit_snaps.push(snap);
+                }
+            }
+            child_snapshots = hit_snaps;
         }
 
         // Position `<grid-view>` children (both `aligned` and `masonry`) cleanly into `grid_cols` columns.
@@ -3293,7 +3725,7 @@ impl SkylinePage {
             (0.0, 0.0)
         };
 
-        Some(HitTestNode {
+        let hit_node = HitTestNode {
             id: node_id.to_string(),
             tag,
             is_text,
@@ -3308,7 +3740,13 @@ impl SkylinePage {
             height,
             visual,
             children: child_snapshots,
-        })
+        };
+        if is_fixed_hoisted {
+            hoisted_fixed.push(hit_node);
+            None
+        } else {
+            Some(hit_node)
+        }
     }
 
     fn translate_shadow_coords(&mut self, node_id: &str, dx: f32, dy: f32) {
@@ -3344,6 +3782,25 @@ impl SkylinePage {
             }
         }
         None
+    }
+
+    /// Fast zero-allocation query returning a bitmask of drag gesture axes active at `(x, y)`:
+    /// bit 0 (`1`) = horizontal drag / pan, bit 1 (`2`) = vertical drag / pan, bit 2 (`4`) = scale.
+    pub fn gesture_axes_at(&mut self, viewport_x: f32, viewport_y: f32) -> u32 {
+        let Some(hit) = self.hit_test(viewport_x, viewport_y) else {
+            return 0;
+        };
+        let mut mask = 0u32;
+        for g in &hit.gestures {
+            match g.kind.as_str() {
+                "pan" => mask |= 0b011,
+                "horizontal-drag" => mask |= 0b001,
+                "vertical-drag" => mask |= 0b010,
+                "scale" => mask |= 0b100,
+                _ => {}
+            }
+        }
+        mask
     }
 
     /// Hit-test viewport coordinates `(x, y)` against the laid-out Skyline tree.

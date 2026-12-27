@@ -199,4 +199,261 @@ describe('Skyline built-in component provider (host glue layer)', () => {
     ])
     void runtime
   })
+
+  test('verifies end-to-end interactions for label, slider, swiper, movable-view, picker, picker-view, and nested text', async () => {
+    const templateGroup = compileTemplates({
+      'pages/interact/interact': [
+        '<view>',
+        '  <checkbox-group bindchange="onCb">',
+        '    <label id="lbl-cb"><checkbox value="x" /><text>Option X</text></label>',
+        '  </checkbox-group>',
+        '  <radio-group bindchange="onRadio">',
+        '    <radio id="r1" value="r1" checked="{{true}}" />',
+        '    <radio id="r2" value="r2" />',
+        '    <label id="lbl-for" for="r2"><text>Pick R2</text></label>',
+        '  </radio-group>',
+        '  <slider id="sl" min="0" max="100" value="20" bindchanging="onSlChanging" bindchange="onSlChange" />',
+        '  <swiper id="sw" indicator-dots="{{true}}" bindchange="onSwiper">',
+        '    <swiper-item><view>S0</view></swiper-item>',
+        '    <swiper-item><view>S1</view></swiper-item>',
+        '  </swiper>',
+        '  <movable-area style="width: 200px; height: 200px;">',
+        '    <movable-view id="mv" direction="all" x="10" y="10" bindchange="onMove"><text>Drag</text></movable-view>',
+        '  </movable-area>',
+        '  <picker id="pk-time" mode="time" value="09:30" start="09:00" end="12:00" bindchange="onTime"><text>Time</text></picker>',
+        '  <picker id="pk-date" mode="date" value="2026-05-01" start="2025-01-01" end="2027-12-31" bindchange="onDate"><text>Date</text></picker>',
+        '  <picker-view id="pv" value="{{[0, 0]}}" indicator-style="height: 44px;" bindchange="onPv">',
+        '    <picker-view-column><view wx:for="{{pvA}}" wx:key="*this">{{item}}</view></picker-view-column>',
+        '    <picker-view-column><view>B0</view><view>B1</view></picker-view-column>',
+        '  </picker-view>',
+        '  <root-portal id="rp-on" enable="{{true}}"><view>PortalOn</view></root-portal>',
+        '  <root-portal id="rp-off" enable="{{false}}"><view>PortalOff</view></root-portal>',
+        '  <text id="outer-txt">Prefix <text id="inner-link" bindtap="onLink">Link</text></text>',
+        '</view>',
+      ].join(''),
+    })
+
+    const manifest: Manifest = {
+      schemaVersion: 2,
+      runtimeCompatibility: WECHAT_RUNTIME_COMPATIBILITY,
+      entries: { service: 'service.js', templates: 'templates.js' },
+      app: {
+        path: 'app',
+        configuration: { path: 'app.json', sourcePath: 'app.json', effective: { renderer: 'skyline' } },
+      },
+      pages: [
+        {
+          path: 'pages/interact/interact',
+          configuration: { path: 'pages/interact/interact.json', sourcePath: 'pages/interact/interact.json', effective: { renderer: 'skyline' } },
+        },
+      ],
+      components: [],
+      styles: [],
+      assets: [],
+    }
+
+    const sent: TransportFrame[] = []
+    let onFrame: ((frame: TransportFrame) => void) | undefined
+    installHostBridge({
+      send(frame) { sent.push(frame) },
+      close() {},
+      onFrame(cb) { onFrame = cb; return () => { onFrame = undefined } },
+    })
+    const connection = connectHostBridge({ localRole: 'service', peerRole: 'host' })
+
+    const events: Record<string, unknown[]> = {
+      cb: [], radio: [], slChanging: [], slChange: [],
+      swiper: [], move: [], time: [], date: [], pv: [], link: [],
+    }
+
+    const hostRequests: Array<{ method: string; payload: Record<string, unknown> }> = []
+    const runtime = bootServiceThread({
+      connection,
+      manifest,
+      initialPath: 'pages/interact/interact',
+      builtinComponents: createSkylineBuiltinComponentProvider({
+        hostRequest: async (method, payload) => {
+          hostRequests.push({ method, payload })
+          if (method === 'showPicker') {
+            return { status: 'ok', value: payload.value }
+          }
+          return { status: 'ok', events: [] }
+        },
+      }),
+      loadTemplates: () => Promise.resolve(templateGroup),
+      loadArtifacts: async () => {
+        ;(globalThis as Record<string, (o: unknown) => void>).App?.({})
+        ;(globalThis as Record<string, (o: unknown) => void>).Page?.({
+          data: { pvA: ['A0', 'A1', 'A2'] },
+          onCb(e: { detail: unknown }) { events.cb!.push(e.detail) },
+          onRadio(e: { detail: unknown }) { events.radio!.push(e.detail) },
+          onSlChanging(e: { detail: unknown }) { events.slChanging!.push(e.detail) },
+          onSlChange(e: { detail: unknown }) { events.slChange!.push(e.detail) },
+          onSwiper(e: { detail: unknown }) { events.swiper!.push(e.detail) },
+          onMove(e: { detail: unknown }) { events.move!.push(e.detail) },
+          onTime(e: { detail: unknown }) { events.time!.push(e.detail) },
+          onDate(e: { detail: unknown }) { events.date!.push(e.detail) },
+          onPv(e: { detail: unknown }) { events.pv!.push(e.detail) },
+          onLink() { events.link!.push('tapped') },
+        })
+      },
+    })
+
+    onFrame?.({
+      protocolVersion: 1,
+      messages: [
+        {
+          protocolVersion: 1,
+          messageId: 'm-boot-2',
+          kind: 'control',
+          domain: 'runtime',
+          method: 'bootstrap',
+          source: 'host',
+          target: 'service',
+          payload: { initialPath: 'pages/interact/interact' },
+          timestamp: Date.now(),
+        },
+      ],
+    })
+    await new Promise((r) => setTimeout(r, 40))
+
+    const allOps = () => sent
+      .flatMap((f) => f.messages)
+      .filter((m) => m.domain === 'tree' && (m.method === 'flow' || m.method === 'patch'))
+      .flatMap((m) => ((m.payload as { nodeOps?: Array<Record<string, unknown>> })?.nodeOps ?? []))
+
+    const flowMsg = sent.flatMap((f) => f.messages).find((m) => m.domain === 'tree' && m.method === 'flow')
+    const pageId = String((flowMsg?.payload as { pageId?: string })?.pageId ?? '')
+
+    const sendEvent = (viewId: string, name: string, detail: Record<string, unknown> = {}) => {
+      onFrame?.({
+        protocolVersion: 1,
+        messages: [
+          {
+            protocolVersion: 1,
+            messageId: `ev-${Math.random()}`,
+            kind: 'event',
+            domain: 'tree',
+            method: 'event',
+            source: 'host',
+            target: 'service',
+            pageId,
+            payload: { id: viewId, targetId: viewId, name, pageId, detail },
+            timestamp: Date.now(),
+          },
+        ],
+      })
+    }
+
+    const ops = allOps()
+    const childIdsOf = (list: Array<Record<string, unknown>>, parentId: string): string[] => {
+      const out: string[] = []
+      for (const op of list) {
+        if (String(op.parent) !== parentId) continue
+        if (op.op === 'appendChild' || op.op === 'insertBefore') out.push(String(op.child))
+        else if (op.op === 'spliceChildren' && Array.isArray(op.children)) {
+          for (const id of op.children) out.push(String(id))
+        }
+      }
+      return out
+    }
+    const parentOf = (list: Array<Record<string, unknown>>, childId: string): string => {
+      for (let i = list.length - 1; i >= 0; i -= 1) {
+        const op = list[i]!
+        if ((op.op === 'appendChild' || op.op === 'insertBefore') && String(op.child) === childId) {
+          return String(op.parent)
+        }
+        if (op.op === 'spliceChildren' && Array.isArray(op.children) && op.children.map(String).includes(childId)) {
+          return String(op.parent)
+        }
+      }
+      return ''
+    }
+    const findChildElement = (list: Array<Record<string, unknown>>, parentId: string, tag?: string): string => {
+      const tagById = new Map<string, string>()
+      for (const op of list) {
+        if (op.op === 'createElement') tagById.set(String(op.id), String(op.tag ?? ''))
+        else if (op.op === 'createFragment') tagById.set(String(op.id), '#fragment')
+      }
+      const queue = [parentId]
+      const seen = new Set<string>()
+      while (queue.length > 0) {
+        const cur = queue.shift()!
+        if (seen.has(cur)) continue
+        seen.add(cur)
+        for (const cid of childIdsOf(list, cur)) {
+          const ctag = tagById.get(cid) ?? ''
+          if (ctag && ctag !== '#fragment' && (!tag || ctag === tag)) return cid
+          queue.push(cid)
+        }
+      }
+      return ''
+    }
+
+    // 1. Checkbox inside <label>: tapping checkbox must toggle ONCE (not double-toggle)
+    const cbWrapId = String(ops.find((op) => op.op === 'addClass' && op.value === 'sky-check-wrap')?.id ?? '')
+    sendEvent(cbWrapId, 'tap')
+    // 2. <label for="r2">: tapping text inside label selects r2
+    const lblForHostId = String(ops.find((op) => op.op === 'setId' && op.value === 'lbl-for')?.id ?? '')
+    sendEvent(findChildElement(ops, lblForHostId, 'text') || lblForHostId, 'tap')
+    // 3. Slider horizontal drag
+    const sliderGhId = String(ops.find((op) => op.op === 'setAttribute' && op.name === 'tag' && op.value === 'sky-slider-drag')?.id ?? '')
+    sendEvent(sliderGhId, 'ongesture', { state: 1, translationX: 0 })
+    sendEvent(sliderGhId, 'ongesture', { state: 2, translationX: 60 })
+    sendEvent(sliderGhId, 'ongesture', { state: 3, translationX: 120 })
+    // 4. Swiper native host: no competing horizontal-drag-gesture-handler, mirrors props & handles native change event
+    expect(ops.some((op) => op.op === 'setAttribute' && op.name === 'tag' && op.value === 'sky-swiper-drag')).toBe(false)
+    const swiperHostId = String(ops.find((op) => op.op === 'setId' && op.value === 'sw')?.id ?? '')
+    expect(ops.some((op) => op.op === 'setAttribute' && op.id === swiperHostId && op.name === 'indicator-dots' && op.value === 'true')).toBe(true)
+    sendEvent(swiperHostId, 'change', { current: 1, currentItemId: '', source: 'touch' })
+    // 4b. Root-portal enable=true vs enable=false attributes & portal content container
+    const rpOnId = String(ops.find((op) => op.op === 'setId' && op.value === 'rp-on')?.id ?? '')
+    const rpOffId = String(ops.find((op) => op.op === 'setId' && op.value === 'rp-off')?.id ?? '')
+    expect(ops.some((op) => op.op === 'setAttribute' && op.id === rpOnId && op.name === 'enable' && op.value === 'true')).toBe(true)
+    expect(ops.some((op) => op.op === 'setAttribute' && op.id === rpOffId && op.name === 'enable' && op.value === 'false')).toBe(true)
+    expect(ops.some((op) => op.op === 'setAttribute' && op.name === 'data-portal-content' && op.value === '1')).toBe(true)
+    // 5. Movable-view pan
+    const movableGhId = String(ops.find((op) => op.op === 'setAttribute' && op.name === 'tag' && op.value === 'sky-movable-pan')?.id ?? '')
+    sendEvent(movableGhId, 'ongesture', { state: 1, translationX: 0, translationY: 0 })
+    sendEvent(movableGhId, 'ongesture', { state: 2, translationX: 30, translationY: 40 })
+    // 6. Picker-view column with wx:for VirtualNode unwrapping + snap-interval attribute
+    const pvCols = ops.filter((op) => op.op === 'createElement' && op.tag === 'picker-view-column')
+    const pvCol0Sv = findChildElement(ops, String(pvCols[0]?.id ?? ''), 'scroll-view')
+    expect(ops.some((op) => op.op === 'setAttribute' && op.id === pvCol0Sv && op.name === 'snap-interval')).toBe(true)
+    sendEvent(pvCol0Sv, 'scrollend', { scrollTop: 88 })
+    // 7. Nested <text bindtap>
+    const outerTxtId = String(ops.find((op) => op.op === 'setId' && op.value === 'outer-txt')?.id ?? '')
+    sendEvent(outerTxtId, 'tap')
+
+    // 8. Picker mode="time" delegates to shared host showPicker
+    const pkTimeId = String(ops.find((op) => op.op === 'setId' && op.value === 'pk-time')?.id ?? '')
+    expect(pkTimeId).not.toBe('')
+    sendEvent(pkTimeId, 'tap')
+    await new Promise((r) => setTimeout(r, 30))
+
+    // 9. Picker mode="date" delegates to shared host showPicker
+    const pkDateId = String(ops.find((op) => op.op === 'setId' && op.value === 'pk-date')?.id ?? '')
+    expect(pkDateId).not.toBe('')
+    sendEvent(pkDateId, 'tap')
+    await new Promise((r) => setTimeout(r, 30))
+
+    expect(hostRequests.map((r) => ({ method: r.method, mode: r.payload.mode, value: r.payload.value }))).toEqual([
+      { method: 'showPicker', mode: 'time', value: '09:30' },
+      { method: 'showPicker', mode: 'date', value: '2026-05-01' },
+    ])
+
+    expect(events).toEqual({
+      cb: [{ value: ['x'] }],
+      radio: [{ value: 'r2' }],
+      slChanging: [{ value: 45 }],
+      slChange: [{ value: 70 }],
+      swiper: [{ current: 1, currentItemId: '', source: 'touch' }],
+      move: [{ x: 40, y: 50, source: 'touch' }],
+      time: [{ value: '09:30' }],
+      date: [{ value: '2026-05-01' }],
+      pv: [{ value: [2, 0] }],
+      link: ['tapped'],
+    })
+    void runtime
+  })
 })

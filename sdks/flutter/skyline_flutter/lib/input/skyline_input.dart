@@ -47,7 +47,7 @@ class _SkylineInputOverlayState extends State<SkylineInputOverlay> {
   void didUpdateWidget(covariant SkylineInputOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.nodeId != widget.nodeId ||
-        (oldWidget.props.value != widget.props.value &&
+        (!identical(oldWidget.props, widget.props) &&
             _controller.text != widget.props.value)) {
       _controller.value = TextEditingValue(
         text: widget.props.value,

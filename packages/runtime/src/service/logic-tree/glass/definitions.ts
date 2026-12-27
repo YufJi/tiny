@@ -51,6 +51,7 @@ export type BuiltinComponentProvider = {
     attributes: Map<string, unknown>
     element: glassEasel.Element
     detail: unknown
+    listenerReturn?: unknown
   }): void
 }
 import type { TemplateRegistry } from '../../../shared/template'

@@ -107,6 +107,7 @@ pub struct MaterializedScroll {
     pub programmatic_scroll_seq: u32,
     pub refresher_triggered_seq: u32,
     pub refresher_slot_node_id: NodeId,
+    pub snap_interval: f32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -124,7 +125,14 @@ pub struct MaterializedSwiper {
     pub circular: bool,
     pub autoplay: bool,
     pub interval_ms: u32,
+    pub duration_ms: u32,
     pub indicator_dots: bool,
+    pub indicator_color: [u8; 4],
+    pub indicator_active_color: [u8; 4],
+    pub previous_margin: f32,
+    pub next_margin: f32,
+    pub display_multiple_items: u32,
+    pub current_seq: u32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -476,6 +484,7 @@ fn emit_content_props(enc: &mut RenderOpEncoder, n: &MaterializedNode) {
             programmatic_scroll_seq: sc.programmatic_scroll_seq,
             refresher_triggered_seq: sc.refresher_triggered_seq,
             refresher_slot_node_id: sc.refresher_slot_node_id,
+            snap_interval: sc.snap_interval,
         });
     }
     if let Some((child_count, default_item_extent)) = n.list_builder_props {
@@ -509,7 +518,14 @@ fn emit_content_props(enc: &mut RenderOpEncoder, n: &MaterializedNode) {
             circular: sw.circular,
             autoplay: sw.autoplay,
             interval_ms: sw.interval_ms,
+            duration_ms: sw.duration_ms,
             indicator_dots: sw.indicator_dots,
+            indicator_color: sw.indicator_color,
+            indicator_active_color: sw.indicator_active_color,
+            previous_margin: sw.previous_margin,
+            next_margin: sw.next_margin,
+            display_multiple_items: sw.display_multiple_items,
+            current_seq: sw.current_seq,
         });
     }
     if let Some(sh) = &n.sheet_props {
@@ -713,6 +729,7 @@ fn emit_changed_props(
                 programmatic_scroll_seq: sc.programmatic_scroll_seq,
                 refresher_triggered_seq: sc.refresher_triggered_seq,
                 refresher_slot_node_id: sc.refresher_slot_node_id,
+                snap_interval: sc.snap_interval,
             });
         }
     }
@@ -756,7 +773,14 @@ fn emit_changed_props(
                 circular: sw.circular,
                 autoplay: sw.autoplay,
                 interval_ms: sw.interval_ms,
+                duration_ms: sw.duration_ms,
                 indicator_dots: sw.indicator_dots,
+                indicator_color: sw.indicator_color,
+                indicator_active_color: sw.indicator_active_color,
+                previous_margin: sw.previous_margin,
+                next_margin: sw.next_margin,
+                display_multiple_items: sw.display_multiple_items,
+                current_seq: sw.current_seq,
             });
         }
     }

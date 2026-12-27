@@ -513,7 +513,17 @@ export function startTinyService(app: TinyIOSApp): void {
       manifest: app.manifest,
       initialPath,
       launchOptions,
-      builtinComponents: createSkylineBuiltinComponentProvider(),
+      builtinComponents: createSkylineBuiltinComponentProvider({
+        hostRequest: (method, payload) => connection.call(
+          'tree',
+          'hostRequest',
+          { method, payload },
+          {
+            ...(runtime?.activePage?.pageId ? { pageId: runtime.activePage.pageId } : {}),
+            timeoutMs: 0,
+          },
+        ),
+      }),
       skylineBackend: typeof host.__tinySkylineApplyOps === 'function'
         ? {
             ensurePage() {},
@@ -551,6 +561,18 @@ export function startTinyService(app: TinyIOSApp): void {
       },
       events,
       onPageRelease: (pageId) => canvas.releaseCanvasNode?.({ pageId }),
+      resolveSelectorNode: async ({ selector, pageId, id, width, height }) => (
+        (await canvas.acquireCanvasNode?.({
+          selector,
+          pageId: pageId ?? runtime?.activePage?.pageId,
+          canvasId: id ?? '',
+          width,
+          height,
+          resolveAssetUrl: (src) => (
+            apiContext.resolveAssetUrl?.(src, { sourcePath: runtime?.activePage?.path ?? '' }) ?? undefined
+          ),
+        })) ?? null
+      ),
     })
   } catch (error) {
     reportError(`service bootstrap: ${errorText(error)}`)

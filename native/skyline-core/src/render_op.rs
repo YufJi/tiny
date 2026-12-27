@@ -576,6 +576,7 @@ pub enum RenderOp {
         programmatic_scroll_seq: u32,
         refresher_triggered_seq: u32,
         refresher_slot_node_id: NodeId,
+        snap_interval: f32,
     },
     SetListBuilderProps {
         node_id: NodeId,
@@ -601,7 +602,14 @@ pub enum RenderOp {
         circular: bool,
         autoplay: bool,
         interval_ms: u32,
+        duration_ms: u32,
         indicator_dots: bool,
+        indicator_color: [u8; 4],
+        indicator_active_color: [u8; 4],
+        previous_margin: f32,
+        next_margin: f32,
+        display_multiple_items: u32,
+        current_seq: u32,
     },
     SetDraggableSheetProps {
         node_id: NodeId,
@@ -962,6 +970,7 @@ impl RenderOpEncoder {
                 programmatic_scroll_seq,
                 refresher_triggered_seq,
                 refresher_slot_node_id,
+                snap_interval,
             } => {
                 self.u8(RenderOpCode::SetScrollProps as u8);
                 self.u32(*node_id);
@@ -985,6 +994,7 @@ impl RenderOpEncoder {
                 self.u32(*programmatic_scroll_seq);
                 self.u32(*refresher_triggered_seq);
                 self.u32(*refresher_slot_node_id);
+                self.f32(*snap_interval);
             }
             RenderOp::SetListBuilderProps {
                 node_id,
@@ -1027,7 +1037,14 @@ impl RenderOpEncoder {
                 circular,
                 autoplay,
                 interval_ms,
+                duration_ms,
                 indicator_dots,
+                indicator_color,
+                indicator_active_color,
+                previous_margin,
+                next_margin,
+                display_multiple_items,
+                current_seq,
             } => {
                 self.u8(RenderOpCode::SetSwiperProps as u8);
                 self.u32(*node_id);
@@ -1038,6 +1055,13 @@ impl RenderOpEncoder {
                     | (u8::from(*indicator_dots) << 3);
                 self.u8(flags);
                 self.u32(*interval_ms);
+                self.u32(*duration_ms);
+                self.rgba(*indicator_color);
+                self.rgba(*indicator_active_color);
+                self.f32(*previous_margin);
+                self.f32(*next_margin);
+                self.u32(*display_multiple_items);
+                self.u32(*current_seq);
             }
             RenderOp::SetDraggableSheetProps {
                 node_id,
@@ -1513,6 +1537,7 @@ impl<'a> RenderOpDecoder<'a> {
                 let programmatic_scroll_seq = self.u32()?;
                 let refresher_triggered_seq = self.u32()?;
                 let refresher_slot_node_id = self.u32()?;
+                let snap_interval = self.f32()?;
                 RenderOp::SetScrollProps {
                     node_id,
                     scroll_x: (flags & 1) != 0,
@@ -1534,6 +1559,7 @@ impl<'a> RenderOpDecoder<'a> {
                     programmatic_scroll_seq,
                     refresher_triggered_seq,
                     refresher_slot_node_id,
+                    snap_interval,
                 }
             }
             RenderOpCode::SetListBuilderProps => RenderOp::SetListBuilderProps {
@@ -1571,6 +1597,13 @@ impl<'a> RenderOpDecoder<'a> {
                 let current = self.u32()?;
                 let flags = self.u8()?;
                 let interval_ms = self.u32()?;
+                let duration_ms = self.u32()?;
+                let indicator_color = self.rgba()?;
+                let indicator_active_color = self.rgba()?;
+                let previous_margin = self.f32()?;
+                let next_margin = self.f32()?;
+                let display_multiple_items = self.u32()?;
+                let current_seq = self.u32()?;
                 RenderOp::SetSwiperProps {
                     node_id,
                     current,
@@ -1579,6 +1612,13 @@ impl<'a> RenderOpDecoder<'a> {
                     autoplay: (flags & 4) != 0,
                     indicator_dots: (flags & 8) != 0,
                     interval_ms,
+                    duration_ms,
+                    indicator_color,
+                    indicator_active_color,
+                    previous_margin,
+                    next_margin,
+                    display_multiple_items,
+                    current_seq,
                 }
             }
             RenderOpCode::SetDraggableSheetProps => RenderOp::SetDraggableSheetProps {
@@ -1905,6 +1945,7 @@ mod tests {
                 programmatic_scroll_seq: 1,
                 refresher_triggered_seq: 2,
                 refresher_slot_node_id: 99,
+                snap_interval: 44.0,
             },
             RenderOp::SetListBuilderProps {
                 node_id: 7,
@@ -1930,7 +1971,14 @@ mod tests {
                 circular: true,
                 autoplay: true,
                 interval_ms: 3000,
+                duration_ms: 400,
                 indicator_dots: true,
+                indicator_color: [255, 255, 255, 115],
+                indicator_active_color: [255, 255, 255, 255],
+                previous_margin: 12.0,
+                next_margin: 12.0,
+                display_multiple_items: 1,
+                current_seq: 2,
             },
             RenderOp::SetDraggableSheetProps {
                 node_id: 13,

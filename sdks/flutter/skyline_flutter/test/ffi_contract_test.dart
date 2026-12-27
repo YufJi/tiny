@@ -94,6 +94,25 @@ void main() {
           scrollLeft: 0,
           scrollTop: 48,
           cacheExtent: 250,
+          snapInterval: 40,
+        ),
+      )
+      ..add(
+        const SetSwiperPropsOp(
+          nodeId: 6,
+          current: 1,
+          vertical: false,
+          circular: true,
+          autoplay: true,
+          intervalMs: 3000,
+          indicatorDots: true,
+          durationMs: 400,
+          indicatorColor: RgbaColor(255, 255, 255, 115),
+          indicatorActiveColor: RgbaColor(255, 255, 255, 255),
+          previousMargin: 12,
+          nextMargin: 16,
+          displayMultipleItems: 1,
+          currentSeq: 3,
         ),
       )
       ..add(const SetInspectorHighlightOp(nodeId: 2, visible: true))
@@ -103,15 +122,23 @@ void main() {
 
     final bytes = enc.toBytes();
     final ops = RenderOpDecoder.decodeAll(bytes);
-    expect(ops.length, 16);
+    expect(ops.length, 17);
     expect((ops[8] as SetBackgroundImageOp).url, startsWith('data:image/svg+xml'));
     final textOp = ops[9] as SetTextContentOp;
     expect(textOp.text, '微信 Skyline 按钮');
     final richOp = ops[10] as SetRichTextContentOp;
     expect(richOp.runs.length, 2);
     expect(richOp.runs[1].fontWeight, 700);
-    expect((ops[13] as TakeSnapshotOp).requestId, 9001);
-    expect((ops[14] as SetTextureIdOp).textureId, 77);
+    final scrollOp = ops[11] as SetScrollPropsOp;
+    expect(scrollOp.snapInterval, closeTo(40.0, 0.01));
+    final swiperOp = ops[12] as SetSwiperPropsOp;
+    expect(swiperOp.durationMs, 400);
+    expect(swiperOp.indicatorActiveColor, const RgbaColor(255, 255, 255, 255));
+    expect(swiperOp.previousMargin, closeTo(12.0, 0.01));
+    expect(swiperOp.nextMargin, closeTo(16.0, 0.01));
+    expect(swiperOp.currentSeq, 3);
+    expect((ops[14] as TakeSnapshotOp).requestId, 9001);
+    expect((ops[15] as SetTextureIdOp).textureId, 77);
 
     expect(
       () => RenderOpDecoder.decodeAll(Uint8List.fromList(<int>[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])),

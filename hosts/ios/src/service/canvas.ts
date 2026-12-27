@@ -280,12 +280,14 @@ class RemoteCanvas2D {
     this.push('set', property, serializeStyle(this.state[property]))
   }
 
-  resize(width: number, height: number): void {
+  resize(width: number, height: number, force = false): void {
     const nextWidth = Math.max(0, Math.round(Number(width) || 0))
     const nextHeight = Math.max(0, Math.round(Number(height) || 0))
-    if (nextWidth === this.width && nextHeight === this.height) return
+    if (!force && nextWidth === this.width && nextHeight === this.height) return
     this.width = nextWidth
     this.height = nextHeight
+    this.state = { ...INITIAL_STATE }
+    this.stateStack.length = 0
     this.push('resize', nextWidth, nextHeight)
   }
 
@@ -486,9 +488,9 @@ class RemoteCanvasNode {
   constructor(private readonly recorder: RemoteCanvas2D) {}
 
   get width(): number { return this.recorder.width }
-  set width(value: number) { this.recorder.resize(Number(value) || 0, this.recorder.height) }
+  set width(value: number) { this.recorder.resize(Number(value) || 0, this.recorder.height, true) }
   get height(): number { return this.recorder.height }
-  set height(value: number) { this.recorder.resize(this.recorder.width, Number(value) || 0) }
+  set height(value: number) { this.recorder.resize(this.recorder.width, Number(value) || 0, true) }
 
   getContext(type: string): RemoteCanvas2D | null {
     return type === '2d' ? this.recorder : null

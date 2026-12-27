@@ -57,6 +57,7 @@ pub const TINY_SKYLINE_EVT_SCROLL_END: u32 = 24;
 pub const TINY_SKYLINE_EVT_DRAG_START: u32 = 25;
 pub const TINY_SKYLINE_EVT_DRAGGING: u32 = 26;
 pub const TINY_SKYLINE_EVT_DRAG_END: u32 = 27;
+pub const TINY_SKYLINE_EVT_INPUT_CONFIRM: u32 = 28;
 
 /// Bidirectional callback table registered by Dart's UI isolate once per `SkylineWindow`.
 #[repr(C)]
@@ -291,7 +292,7 @@ pub extern "C" fn tiny_skyline_abi_version() -> u32 {
 /// Linker retention anchor for static-library hosts (iOS `DynamicLibrary.process()`).
 #[no_mangle]
 pub extern "C" fn tiny_skyline_ffi_ensure_linked() -> u32 {
-    let fns: [usize; 16] = [
+    let fns: [usize; 17] = [
         tiny_skyline_abi_version as *const () as usize,
         tiny_skyline_window_create as *const () as usize,
         tiny_skyline_window_destroy as *const () as usize,
@@ -300,6 +301,7 @@ pub extern "C" fn tiny_skyline_ffi_ensure_linked() -> u32 {
         tiny_skyline_unregister_dart_table as *const () as usize,
         tiny_skyline_page_create as *const () as usize,
         tiny_skyline_page_set_scroll_top as *const () as usize,
+        tiny_skyline_page_gesture_axes_at as *const () as usize,
         tiny_skyline_begin_frame as *const () as usize,
         tiny_skyline_calculate_layout as *const () as usize,
         tiny_skyline_dispatch_event as *const () as usize,
@@ -548,6 +550,25 @@ pub extern "C" fn tiny_skyline_page_set_scroll_top(
     };
     entry.page.set_scroll_top(scroll_top.max(0.0));
     TINY_SKYLINE_OK
+}
+
+#[no_mangle]
+pub extern "C" fn tiny_skyline_page_gesture_axes_at(
+    window_id: u32,
+    page_id: u32,
+    x: f32,
+    y: f32,
+) -> u32 {
+    let Ok(mut reg) = registry().lock() else {
+        return 0;
+    };
+    let Some(win) = reg.windows.get_mut(&window_id) else {
+        return 0;
+    };
+    let Some(entry) = win.pages.get_mut(&page_id) else {
+        return 0;
+    };
+    entry.page.gesture_axes_at(x, y)
 }
 
 #[no_mangle]
@@ -1470,6 +1491,17 @@ pub unsafe extern "C" fn tiny_skyline_dispatch_event(
             event_kind,
             payload: payload.to_vec(),
         });
+        if event_kind == TINY_SKYLINE_EVT_SWIPER_CHANGE && node_id > 0 {
+            if let Ok(text) = std::str::from_utf8(payload) {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(text) {
+                    if let Some(cur) = v.get("current").and_then(|c| c.as_u64()) {
+                        if let Some(entry) = win.pages.get_mut(&page_id) {
+                            entry.page.set_swiper_current_by_numeric_id(node_id, cur as u32);
+                        }
+                    }
+                }
+            }
+        }
         let evt_name = match event_kind {
             TINY_SKYLINE_EVT_SCROLL => Some("onscrollupdate"),
             TINY_SKYLINE_EVT_POINTER_DOWN

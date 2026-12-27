@@ -14,16 +14,22 @@ class SkylineNodeRegistry {
   SkylineNodeRegistry({
     required this.imageCache,
     this.onImageMetrics,
+    this.onImageError,
     this.onRootChanged,
     this.onInspectorHighlightChanged,
     this.onLayoutDirty,
     this.onListBuilderUpdated,
     this.onScrollPropsUpdated,
+    this.onSwiperPropsUpdated,
+    this.onInputFocusRequested,
+    this.onInputPropsUpdated,
     this.onTakeSnapshot,
+    this.onNodeDisposed,
   });
 
   final SkylineImageCache imageCache;
   final void Function(int nodeId, double natW, double natH)? onImageMetrics;
+  final void Function(int nodeId, String errMsg)? onImageError;
   final void Function(int? rootId, RenderSkylineBox? rootBox)? onRootChanged;
   final void Function(int? highlightedNodeId)? onInspectorHighlightChanged;
   final VoidCallback? onLayoutDirty;
@@ -35,7 +41,16 @@ class SkylineNodeRegistry {
     required bool programmaticChanged,
     required bool refresherChanged,
   })? onScrollPropsUpdated;
+  final void Function(
+    RenderSkylineBox box,
+    SetSwiperPropsOp? prev,
+    SetSwiperPropsOp next, {
+    required bool currentChanged,
+  })? onSwiperPropsUpdated;
+  final void Function(int nodeId, bool focused)? onInputFocusRequested;
+  final void Function(int nodeId, SetInputPropsOp next)? onInputPropsUpdated;
   final void Function(int nodeId, int requestId, RenderSkylineBox box)? onTakeSnapshot;
+  final void Function(int nodeId)? onNodeDisposed;
 
   final Map<int, RenderSkylineBox> _nodes = <int, RenderSkylineBox>{};
   final Map<int, String> _heroNodes = <int, String>{};
@@ -71,12 +86,14 @@ class SkylineNodeRegistry {
             kind: op.kind,
             imageCache: imageCache,
             onImageMetrics: onImageMetrics,
+            onImageError: onImageError,
           );
           needsLayout = true;
 
         case DisposeNodeOp():
           final removed = _nodes.remove(op.nodeId);
           _heroNodes.remove(op.nodeId);
+          onNodeDisposed?.call(op.nodeId);
           if (removed != null) {
             if (removed.parent is RenderSkylineBox) {
               (removed.parent! as RenderSkylineBox).remove(removed);
@@ -205,9 +222,7 @@ class SkylineNodeRegistry {
         case SetZIndexOp():
           final node = _nodes[op.nodeId];
           if (node != null) {
-            node.zIndex = op.zIndex;
-            node.hasZIndex = op.hasZIndex;
-            node.parent?.markNeedsPaint();
+            node.setZIndex(op.zIndex, op.hasZIndex);
           }
 
         case SetLinearGradientOp():
@@ -258,8 +273,12 @@ class SkylineNodeRegistry {
         case SetInputPropsOp():
           final node = _nodes[op.nodeId];
           if (node != null) {
-            node.inputProps = op;
-            node.markNeedsPaint();
+            final bool wasFocused = node.inputProps?.focused == true;
+            node.setInputProps(op);
+            if (op.focused != wasFocused) {
+              onInputFocusRequested?.call(op.nodeId, op.focused);
+            }
+            onInputPropsUpdated?.call(op.nodeId, op);
           }
 
         case SetScrollPropsOp():
@@ -333,11 +352,22 @@ class SkylineNodeRegistry {
         case SetSwiperPropsOp():
           final node = _nodes[op.nodeId];
           if (node != null) {
-            if (node.swiperState == null) {
+            final prevState = node.swiperState;
+            if (prevState == null) {
               node.swiperState = SkylineSwiperState(props: op);
+              onSwiperPropsUpdated?.call(node, null, op, currentChanged: false);
             } else {
-              node.swiperState!.props = op;
-              node.swiperState!.currentIndex = op.current;
+              final prevProps = prevState.props;
+              final bool currentChanged = op.currentSeq != prevState.lastCurrentSeq;
+              prevState.props = op;
+              if (currentChanged) {
+                prevState.lastCurrentSeq = op.currentSeq;
+              }
+              if (onSwiperPropsUpdated != null) {
+                onSwiperPropsUpdated!(node, prevProps, op, currentChanged: currentChanged);
+              } else if (currentChanged) {
+                prevState.currentIndex = op.current;
+              }
             }
             node.markNeedsPaint();
           }

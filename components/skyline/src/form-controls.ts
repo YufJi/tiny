@@ -353,7 +353,7 @@ export function registerSkylineFormControlComponents(
                 {
                   class: checked ? 'sky-check-box sky-check-box-checked' : 'sky-check-box',
                   style: disabled ? 'opacity: 0.3;' : '',
-                  on: { tap: '_toggle' },
+                  catch: { tap: '_toggle' },
                 },
                 (c) => {
                   c.if(checked ? 1 : 0, (cc) => {
@@ -375,7 +375,7 @@ export function registerSkylineFormControlComponents(
                         ? 'sky-switch-input sky-switch-input-checked'
                         : 'sky-switch-input',
                       style: `${checked ? `background-color: ${color}; border-color: ${color};` : ''}${disabled ? ' opacity: 0.3;' : ''}`.trim(),
-                      on: { tap: '_toggle' },
+                      catch: { tap: '_toggle' },
                     },
                     (track) => {
                       track.if(checked ? 0 : 1, (pc) => {
@@ -467,7 +467,7 @@ export function registerSkylineFormControlComponents(
             'view',
             {
               class: 'sky-check-wrap',
-              on: { tap: '_toggle' },
+              catch: { tap: '_toggle' },
             },
             (c) => {
               c.el(
@@ -564,7 +564,7 @@ export function registerSkylineFormControlComponents(
             'view',
             {
               class: 'sky-check-wrap',
-              on: { tap: '_select' },
+              catch: { tap: '_select' },
             },
             (c) => {
               c.el(
@@ -662,18 +662,27 @@ export function registerSkylineFormControlComponents(
                   gh.el(
                     'view',
                     {
-                      class: 'sky-slider-rail',
-                      style: `background-color: ${bgColor}; height: 2px; margin: 10px 0;`,
-                      on: { tap: '_onTrackTap' },
+                      id: 'sky-slider-touch',
+                      style: 'position: relative; width: 100%; height: 36px; display: flex; flex-direction: row; align-items: center;',
+                      catch: { tap: '_onTrackTap' },
                     },
-                    (rail) => {
-                      rail.el('view', {
-                        style: `width: ${pct}; height: 2px; border-radius: 6px; background-color: ${activeColor};`,
-                      })
-                      rail.el('view', {
-                        class: 'sky-slider-thumb',
-                        style: `left: ${pct}; width: ${blockSize}px; height: ${blockSize}px; margin-left: -${blockSize / 2}px; top: 50%; margin-top: -${blockSize / 2}px; background-color: ${blockColor};`,
-                      })
+                    (touchArea) => {
+                      touchArea.el(
+                        'view',
+                        {
+                          class: 'sky-slider-rail',
+                          style: `background-color: ${bgColor}; height: 2px; width: 100%;`,
+                        },
+                        (rail) => {
+                          rail.el('view', {
+                            style: `width: ${pct}; height: 2px; border-radius: 6px; background-color: ${activeColor};`,
+                          })
+                          rail.el('view', {
+                            class: 'sky-slider-thumb',
+                            style: `left: ${pct}; width: ${blockSize}px; height: ${blockSize}px; margin-left: -${blockSize / 2}px; top: 50%; margin-top: -${blockSize / 2}px; background-color: ${blockColor};`,
+                          })
+                        },
+                      )
                     },
                   )
                 },
@@ -713,8 +722,34 @@ export function registerSkylineFormControlComponents(
       .lifetime('attached', function (this: glassEasel.GeneralComponent) {
         const data = this.data as Record<string, unknown>
         this.setData({ _value: Number(data.value ?? data.min ?? 0) })
+        ;(this.getMethodCaller?.() as unknown as { _measureTrack?: () => void })?._measureTrack?.()
       })
       .methods({
+        _measureTrack(this: glassEasel.GeneralComponent, onMeasured?: (left: number, width: number) => void) {
+          const self = this as unknown as {
+            _trackLeft?: number
+            _trackWidth?: number
+            createSelectorQuery?: () => {
+              select: (s: string) => {
+                boundingClientRect: (cb?: (r: { left?: number; width?: number } | null) => void) => {
+                  exec: (cb?: (res: Array<{ left?: number; width?: number } | null>) => void) => void
+                }
+              }
+            }
+          }
+          if (typeof self.createSelectorQuery !== 'function') {
+            onMeasured?.(self._trackLeft ?? 0, self._trackWidth ?? 240)
+            return
+          }
+          self.createSelectorQuery().select('#sky-slider-touch').boundingClientRect().exec((res) => {
+            const rect = Array.isArray(res) ? res[0] : null
+            if (rect && Number(rect.width) > 1) {
+              self._trackLeft = Number(rect.left ?? 0)
+              self._trackWidth = Number(rect.width)
+            }
+            onMeasured?.(self._trackLeft ?? 0, self._trackWidth ?? 240)
+          })
+        },
         _snap(this: glassEasel.GeneralComponent, raw: number): number {
           const d = this.data as Record<string, unknown>
           const min = Number(d.min ?? 0)
@@ -732,28 +767,48 @@ export function registerSkylineFormControlComponents(
           if (d.disabled) return
           const min = Number(d.min ?? 0)
           const max = Math.max(min + 1, Number(d.max ?? 100))
-          const left = Number(evt?.currentTarget?.offsetLeft ?? 0)
-          const width = Math.max(1, Number(evt?.currentTarget?.offsetWidth ?? 200))
-          const x = Number(evt?.detail?.x ?? left)
-          const ratio = Math.max(0, Math.min(1, (x - left) / width))
-          const caller = this.getMethodCaller?.() as unknown as { _snap: (n: number) => number }
-          const next = caller._snap(min + ratio * (max - min))
-          this.setData({ _value: next })
-          this.triggerEvent('change', { value: next })
+          const tapX = Number(evt?.detail?.x ?? evt?.currentTarget?.offsetLeft ?? 0)
+          const caller = this.getMethodCaller?.() as unknown as {
+            _snap: (n: number) => number
+            _measureTrack: (cb: (left: number, width: number) => void) => void
+          }
+          const applyAt = (left: number, width: number): void => {
+            const ratio = Math.max(0, Math.min(1, (tapX - left) / Math.max(1, width)))
+            const next = caller._snap(min + ratio * (max - min))
+            this.setData({ _value: next })
+            this.triggerEvent('change', { value: next })
+          }
+          const self = this as unknown as { _trackLeft?: number; _trackWidth?: number }
+          if (self._trackWidth && self._trackWidth > 1) {
+            applyAt(self._trackLeft ?? 0, self._trackWidth)
+          } else if (typeof caller._measureTrack === 'function') {
+            caller._measureTrack((left, width) => applyAt(left, width))
+          } else {
+            applyAt(
+              Number(evt?.currentTarget?.offsetLeft ?? 0),
+              Math.max(1, Number(evt?.currentTarget?.offsetWidth ?? 240)),
+            )
+          }
         },
         _onDrag(this: glassEasel.GeneralComponent, detail: { state?: number; translationX?: number }) {
           const d = this.data as Record<string, unknown>
           if (d.disabled) return
           const min = Number(d.min ?? 0)
           const max = Math.max(min + 1, Number(d.max ?? 100))
+          const caller = this.getMethodCaller?.() as unknown as {
+            _snap: (n: number) => number
+            _measureTrack?: () => void
+          }
           if (detail?.state === 1) {
             this.setData({ _dragStartValue: Number(d._value ?? min) })
+            caller._measureTrack?.()
             return
           }
+          const self = this as unknown as { _trackWidth?: number }
+          const trackW = Math.max(40, Number(self._trackWidth ?? 240))
           const start = Number(d._dragStartValue ?? d._value ?? min)
           const dx = Number(detail?.translationX ?? 0)
-          const ratioDelta = dx / 240
-          const caller = this.getMethodCaller?.() as unknown as { _snap: (n: number) => number }
+          const ratioDelta = dx / trackW
           const next = caller._snap(start + ratioDelta * (max - min))
           this.setData({ _value: next })
           if (detail?.state === 2) {
@@ -787,18 +842,16 @@ export function registerSkylineFormControlComponents(
       .defineWithMethodCaller(skylineBuiltinTag('label'))
       .template(
         createSkylineTemplate((ctx) => {
-          ctx.el(
-            'view',
-            {
-              style: 'display: flex; flex-direction: row; align-items: center; gap: 6px; width: 100%;',
-              on: { tap: '_onTap' },
-            },
-            (c) => c.slot(),
-          )
+          ctx.slot()
         }) as never,
       )
       .options({ multipleSlots: false, writeIdToDOM: true })
       .property('for', { type: String, value: '' })
+      .lifetime('attached', function (this: glassEasel.GeneralComponent) {
+        this.addListener('tap', () => {
+          ;(this.getMethodCaller?.() as unknown as { _onTap?: () => void })?._onTap?.()
+        })
+      })
       .methods({
         _onTap(this: glassEasel.GeneralComponent) {
           const targetId = String((this.data as Record<string, unknown>).for ?? '')

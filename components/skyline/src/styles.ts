@@ -364,64 +364,10 @@ slider {
   text-align: center;
 }
 
-.sky-swiper {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-}
-
-.sky-swiper-dots {
-  display: flex;
+root-portal.wx-root-portal-enabled {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 8px;
-  flex-direction: row;
-  justify-content: center;
-  gap: 6px;
-}
-
-.sky-swiper-dots-vertical {
-  display: flex;
-  position: absolute;
-  right: 8px;
-  top: 0;
-  bottom: 0;
-  flex-direction: column;
-  justify-content: center;
-  gap: 6px;
-}
-
-.sky-swiper-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 4px;
-}
-
-.sky-picker-backdrop {
-  position: fixed;
-  left: 0;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  background-color: rgba(0, 0, 0, 0.45);
-  justify-content: flex-end;
-  z-index: 9500;
-}
-
-.sky-picker-sheet {
-  background-color: #ffffff;
-  border-radius: 16px 16px 0 0;
-  padding: 12px 16px 24px 16px;
-  gap: 6px;
-}
-
-.sky-picker-item {
-  padding: 12px 10px;
-  border-radius: 8px;
-  align-items: center;
-  justify-content: center;
+  width: 0;
+  height: 0;
 }
 
 .sky-page-container-mask {

@@ -1,10 +1,17 @@
 import type * as glassEasel from '@tiny/runtime/glass-easel'
 import { resolveAssetReference } from '@tiny/manifest'
 import type { BuiltinComponentProvider } from '@tiny/runtime'
-import { registerSkylineCoreComponents } from './components'
+import { registerSkylineCoreComponents, type SkylineHostRequestFn } from './components'
 import { registerSkylineFormControlComponents } from './form-controls'
 import { SKYLINE_BUILTIN_COMPONENT_STYLES } from './styles'
 import { createSkylineTemplate, skylineBuiltinTag } from './template'
+
+export type { SkylineHostRequestFn }
+
+export type SkylineBuiltinProviderOptions = {
+  /** Shared host request transport (`showPicker` / `updatePicker` / `pollPicker`, etc.). */
+  hostRequest?: SkylineHostRequestFn
+}
 
 const SKYLINE_GESTURE_TAGS = [
   'tap-gesture-handler',
@@ -108,17 +115,25 @@ function camelToKebab(name: string): string {
 
 const spaceCache = new WeakMap<
   glassEasel.ComponentSpace,
-  Map<string, glassEasel.GeneralComponentDefinition>
+  {
+    table: Map<string, glassEasel.GeneralComponentDefinition>
+    hostRequestRef: { current?: SkylineHostRequestFn }
+  }
 >()
 
 function ensureSkylineBuiltins(
   componentSpace: glassEasel.ComponentSpace,
+  hostRequest?: SkylineHostRequestFn,
 ): Map<string, glassEasel.GeneralComponentDefinition> {
-  let table = spaceCache.get(componentSpace)
-  if (table) return table
-  table = new Map<string, glassEasel.GeneralComponentDefinition>()
+  let cached = spaceCache.get(componentSpace)
+  if (cached) {
+    if (hostRequest !== undefined) cached.hostRequestRef.current = hostRequest
+    return cached.table
+  }
+  const table = new Map<string, glassEasel.GeneralComponentDefinition>()
+  const hostRequestRef: { current?: SkylineHostRequestFn } = { current: hostRequest }
   const register = (tag: string, definition: glassEasel.GeneralComponentDefinition): void => {
-    table!.set(tag, definition)
+    table.set(tag, definition)
   }
 
   for (const tag of SKYLINE_GESTURE_TAGS) {
@@ -185,8 +200,11 @@ function ensureSkylineBuiltins(
   }
 
   registerSkylineFormControlComponents(componentSpace, register)
-  registerSkylineCoreComponents(componentSpace, register)
-  spaceCache.set(componentSpace, table)
+  registerSkylineCoreComponents(componentSpace, register, {
+    getHostRequest: () => hostRequestRef.current,
+  })
+  cached = { table, hostRequestRef }
+  spaceCache.set(componentSpace, cached)
   return table
 }
 
@@ -198,11 +216,13 @@ function ensureSkylineBuiltins(
  * while sharing one cross-platform component library across Web Canvas2D and iOS
  * native `SkylineRenderSurface`.
  */
-export function createSkylineBuiltinComponentProvider(): BuiltinComponentProvider {
+export function createSkylineBuiltinComponentProvider(
+  options: SkylineBuiltinProviderOptions = {},
+): BuiltinComponentProvider {
   return {
     attach(componentSpace, using, context) {
       if (context.renderer !== 'skyline') return
-      const table = ensureSkylineBuiltins(componentSpace)
+      const table = ensureSkylineBuiltins(componentSpace, options.hostRequest)
       for (const [tag, definition] of table) {
         if (!using[tag]) using[tag] = definition
       }
@@ -219,8 +239,9 @@ export function createSkylineBuiltinComponentProvider(): BuiltinComponentProvide
     },
     transformAttribute(tagName, name, value, ctx) {
       if (
-        tagName === 'image'
-        && name === 'src'
+        ((tagName === 'image' && name === 'src')
+          || ((tagName === 'video' || tagName === 'audio') && name === 'poster')
+          || (tagName === 'cover-image' && name === 'src'))
         && typeof value === 'string'
         && value.length > 0
         && ctx.resolveAssetUrl
@@ -234,8 +255,9 @@ export function createSkylineBuiltinComponentProvider(): BuiltinComponentProvide
       }
       return value
     },
-    onViewEvent({ name, tagName, attributes, element, detail }) {
-      // 1. Keep live typed `<input>` / `<textarea>` value synced for `<form>` submit.
+    onViewEvent({ name, tagName, attributes, element, detail, listenerReturn }) {
+      // 1. Keep live typed `<input>` / `<textarea>` value synced for `<form>` submit,
+      // and honor WeChat's `bindinput` return-value replacement (string or `{ value }`).
       if (
         name === 'input'
         && (tagName === 'input' || tagName === 'textarea')
@@ -243,7 +265,27 @@ export function createSkylineBuiltinComponentProvider(): BuiltinComponentProvide
         && typeof detail === 'object'
         && 'value' in (detail as Record<string, unknown>)
       ) {
-        attributes.set('value', (detail as Record<string, unknown>).value)
+        const incoming = String((detail as Record<string, unknown>).value ?? '')
+        let nextValue = incoming
+        let replaced = false
+        if (typeof listenerReturn === 'string') {
+          nextValue = listenerReturn
+          replaced = nextValue !== incoming
+        } else if (
+          listenerReturn
+          && typeof listenerReturn === 'object'
+          && typeof (listenerReturn as Record<string, unknown>).value === 'string'
+        ) {
+          nextValue = (listenerReturn as Record<string, unknown>).value as string
+          replaced = nextValue !== incoming
+        }
+        attributes.set('value', nextValue)
+        if (replaced) {
+          const backend = (element as unknown as {
+            getBackendElement?: () => { setAttribute?: (k: string, v: unknown) => void } | null
+          })?.getBackendElement?.()
+          backend?.setAttribute?.('value', nextValue)
+        }
       }
       // 2. Forward `<list-builder>` / `<grid-builder>` Sliver mount/unmount callbacks.
       if (name === 'slivermount' || name === 'sliverunmount') {
@@ -253,7 +295,33 @@ export function createSkylineBuiltinComponentProvider(): BuiltinComponentProvide
         const evName = name === 'slivermount' ? 'itemmount' : 'itemunmount'
         comp.triggerEvent?.(evName, detail)
       }
-      // 3. Invoke Skyline `worklet:ongesture` / `on-gesture-event` handlers on gesture nodes.
+      // 3. Forward tap on a rich `<text>` block to a nested `<text bindtap>` child
+      // when the outer `<text>` itself has no tap listener (Skyline flattens nested
+      // `<text>` runs into one paragraph box).
+      if (name === 'tap' && tagName === 'text') {
+        const hasTapListener = (el: unknown): boolean => {
+          const backend = (el as { getBackendElement?: () => { listeners?: Array<{ type?: string }> } | null })
+            ?.getBackendElement?.()
+          return Array.isArray(backend?.listeners) && backend.listeners.some((l) => l?.type === 'tap')
+        }
+        if (!hasTapListener(element)) {
+          const findNestedTapText = (node: unknown): unknown => {
+            const children = (node as { childNodes?: unknown[] })?.childNodes
+            if (!Array.isArray(children)) return null
+            for (const child of children) {
+              if (hasTapListener(child)) return child
+              const deeper = findNestedTapText(child)
+              if (deeper) return deeper
+            }
+            return null
+          }
+          const nested = findNestedTapText(element) as {
+            triggerEvent?: (ev: string, d?: unknown, opts?: Record<string, unknown>) => void
+          } | null
+          nested?.triggerEvent?.('tap', detail, { bubbles: false, composed: false })
+        }
+      }
+      // 4. Invoke Skyline `worklet:ongesture` / `on-gesture-event` handlers on gesture nodes.
       if (name === 'ongesture') {
         const handlerName = attributes.get('worklet:ongesture')
           ?? attributes.get('worklet:on-gesture-event')

@@ -1239,4 +1239,206 @@ mod tests {
         assert!((r2.top - r1.top).abs() < 0.5, "t1 and t2 should be in same row");
         assert!((r3.top - (r1.top + 88.0)).abs() < 0.5, "t3 should be in row 2 with 8px gap, got {}", r3.top);
     }
+
+    #[test]
+    fn fixed_position_overlay_hoists_above_overflow_hidden_parent() {
+        let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+        page.append_style_sheet(StyleSheetInput {
+            path: "test.wxss".into(),
+            content: r#"
+                .outer { margin-top: 120px; margin-left: 20px; width: 300px; height: 64px; overflow: hidden; }
+                .overlay { position: fixed; left: 0px; top: 0px; right: 0px; bottom: 0px; }
+            "#
+            .into(),
+            scope_id: None,
+        });
+        page.apply_ops(&[
+            SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+            SkylineOp::SetRoot { id: "root".into() },
+            SkylineOp::CreateElement { id: "outer".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::AddClass { id: "outer".into(), value: "outer".into(), scope: None },
+            SkylineOp::AppendChild { parent: "root".into(), child: "outer".into() },
+            SkylineOp::CreateElement { id: "overlay".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::AddClass { id: "overlay".into(), value: "overlay".into(), scope: None },
+            SkylineOp::AppendChild { parent: "outer".into(), child: "overlay".into() },
+        ]);
+        let ops = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("ops");
+        let root_id = page.numeric_id("root").unwrap();
+        let overlay_id = page.numeric_id("overlay").unwrap();
+        assert!(ops.iter().any(|op| matches!(
+            op,
+            RenderOp::AppendChild { parent, child } if *parent == root_id && *child == overlay_id
+        )), "Position::Fixed overlay must be hoisted under root above overflow:hidden parent");
+        let rects = page.calculate_layout_for_dart(375.0, 667.0, |_, _, _| (0.0, 0.0));
+        let layout = rects
+            .iter()
+            .find(|r| r.node_id == overlay_id)
+            .expect("overlay ComputedLayoutRect");
+        assert!(layout.left.abs() < 0.5, "expected hoisted rel_x=0, got {}", layout.left);
+        assert!(layout.top.abs() < 0.5, "expected hoisted rel_y=0, got {}", layout.top);
+        assert!((layout.width - 375.0).abs() < 0.5, "expected viewport width 375, got {}", layout.width);
+        assert!((layout.height - 667.0).abs() < 0.5, "expected viewport height 667, got {}", layout.height);
+        let hit = page.hit_test(180.0, 400.0).expect("hit_test outside 64px clip-box must hit hoisted overlay");
+        assert_eq!(hit.target_id, "overlay");
+    }
+
+    #[test]
+    fn gesture_axes_focus_and_canvas_texture_binding_by_dom_id() {
+        let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+        page.append_style_sheet(StyleSheetInput {
+            path: "test.wxss".into(),
+            content: ".box { width: 200px; height: 60px; }".into(),
+            scope_id: None,
+        });
+        page.apply_ops(&[
+            SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+            SkylineOp::SetRoot { id: "root".into() },
+            SkylineOp::CreateElement { id: "h".into(), tag: "horizontal-drag-gesture-handler".into(), styling_name: Some("horizontal-drag-gesture-handler".into()) },
+            SkylineOp::AddClass { id: "h".into(), value: "box".into(), scope: None },
+            SkylineOp::AppendChild { parent: "root".into(), child: "h".into() },
+            SkylineOp::CreateElement { id: "v".into(), tag: "vertical-drag-gesture-handler".into(), styling_name: Some("vertical-drag-gesture-handler".into()) },
+            SkylineOp::AddClass { id: "v".into(), value: "box".into(), scope: None },
+            SkylineOp::AppendChild { parent: "root".into(), child: "v".into() },
+            SkylineOp::CreateElement { id: "p".into(), tag: "pan-gesture-handler".into(), styling_name: Some("pan-gesture-handler".into()) },
+            SkylineOp::AddClass { id: "p".into(), value: "box".into(), scope: None },
+            SkylineOp::AppendChild { parent: "root".into(), child: "p".into() },
+            SkylineOp::CreateElement { id: "inp".into(), tag: "input".into(), styling_name: Some("input".into()) },
+            SkylineOp::AddClass { id: "inp".into(), value: "box".into(), scope: None },
+            SkylineOp::SetAttribute { id: "inp".into(), name: "focus".into(), value: json!(true) },
+            SkylineOp::AppendChild { parent: "root".into(), child: "inp".into() },
+            SkylineOp::CreateElement { id: "cv".into(), tag: "canvas".into(), styling_name: Some("canvas".into()) },
+            SkylineOp::AddClass { id: "cv".into(), value: "box".into(), scope: None },
+            SkylineOp::SetId { id: "cv".into(), value: "parity-canvas".into() },
+            SkylineOp::AppendChild { parent: "root".into(), child: "cv".into() },
+        ]);
+        let ops = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("ops");
+        let inp_id = page.numeric_id("inp").unwrap();
+        assert!(ops.iter().any(|op| matches!(
+            op,
+            RenderOp::SetInputProps { node_id, focused: true, .. } if *node_id == inp_id
+        )), "focus=true attribute must emit focused=true in SetInputProps");
+
+        assert_eq!(page.gesture_axes_at(50.0, 20.0), 1, "horizontal-drag => bit 0");
+        assert_eq!(page.gesture_axes_at(50.0, 80.0), 2, "vertical-drag => bit 1");
+        assert_eq!(page.gesture_axes_at(50.0, 140.0), 3, "pan => bits 0|1");
+
+        assert!(page.set_texture_id("#parity-canvas", Some(77)), "set_texture_id must match dom_id with #");
+        let tex_ops = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("tex ops");
+        let cv_id = page.numeric_id("cv").unwrap();
+        assert!(tex_ops.iter().any(|op| matches!(
+            op,
+            RenderOp::SetTextureId { node_id, texture_id: 77 } if *node_id == cv_id
+        )));
+    }
+
+    #[test]
+    fn swiper_multi_slide_layout_props_and_hit_test() {
+        let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+        page.append_style_sheet(StyleSheetInput {
+            path: "test.wxss".into(),
+            content: ".sw { width: 320px; height: 150px; } .s { width: 100%; height: 100%; }".into(),
+            scope_id: None,
+        });
+        page.apply_ops(&[
+            SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+            SkylineOp::SetRoot { id: "root".into() },
+            SkylineOp::CreateElement { id: "sw".into(), tag: "swiper".into(), styling_name: Some("swiper".into()) },
+            SkylineOp::AddClass { id: "sw".into(), value: "sw".into(), scope: None },
+            SkylineOp::SetAttribute { id: "sw".into(), name: "current".into(), value: json!(1) },
+            SkylineOp::SetAttribute { id: "sw".into(), name: "duration".into(), value: json!(400) },
+            SkylineOp::SetAttribute { id: "sw".into(), name: "circular".into(), value: json!(true) },
+            SkylineOp::SetAttribute { id: "sw".into(), name: "indicator-dots".into(), value: json!(true) },
+            SkylineOp::SetAttribute { id: "sw".into(), name: "indicator-active-color".into(), value: json!("#ffffff") },
+            SkylineOp::AppendChild { parent: "root".into(), child: "sw".into() },
+            SkylineOp::CreateElement { id: "s0".into(), tag: "swiper-item".into(), styling_name: Some("swiper-item".into()) },
+            SkylineOp::AddClass { id: "s0".into(), value: "s".into(), scope: None },
+            SkylineOp::CreateElement { id: "s1".into(), tag: "swiper-item".into(), styling_name: Some("swiper-item".into()) },
+            SkylineOp::AddClass { id: "s1".into(), value: "s".into(), scope: None },
+            SkylineOp::AppendChild { parent: "sw".into(), child: "s0".into() },
+            SkylineOp::AppendChild { parent: "sw".into(), child: "s1".into() },
+        ]);
+        let ops = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("ops");
+        let sw_id = page.numeric_id("sw").unwrap();
+        let s0_id = page.numeric_id("s0").unwrap();
+        let s1_id = page.numeric_id("s1").unwrap();
+        assert!(ops.iter().any(|op| matches!(
+            op,
+            RenderOp::SetSwiperProps {
+                node_id,
+                current: 1,
+                circular: true,
+                indicator_dots: true,
+                duration_ms: 400,
+                indicator_active_color: [255, 255, 255, 255],
+                ..
+            } if *node_id == sw_id
+        )));
+        let rects = page.calculate_layout_for_dart(375.0, 667.0, |_, _, _| (0.0, 0.0));
+        let r0 = rects.iter().find(|r| r.node_id == s0_id).unwrap();
+        let r1 = rects.iter().find(|r| r.node_id == s1_id).unwrap();
+        assert!((r0.width - 320.0).abs() < 0.5 && (r0.height - 150.0).abs() < 0.5);
+        assert!((r1.width - 320.0).abs() < 0.5 && (r1.height - 150.0).abs() < 0.5);
+        let hit = page.hit_test(100.0, 60.0).expect("hit active slide s1");
+        assert_eq!(hit.target_id, "s1");
+
+        // Native swipe update syncs hit-test without bumping current_seq
+        assert!(page.set_swiper_current_by_numeric_id(sw_id, 0));
+        page.ensure_layout();
+        let hit0 = page.hit_test(100.0, 60.0).expect("hit slide s0 after native swipe");
+        assert_eq!(hit0.target_id, "s0");
+    }
+
+    #[test]
+    fn root_portal_enable_false_suppresses_fixed_hoist_and_portal_content_passes_pointer_events() {
+        let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+        page.append_style_sheet(StyleSheetInput {
+            path: "test.wxss".into(),
+            content: r#"
+                .clip { position: relative; width: 300px; height: 64px; overflow: hidden; }
+                .fixed-child { position: fixed; left: 0px; top: 0px; right: 0px; bottom: 0px; }
+                .btn { width: 100px; height: 40px; }
+            "#
+            .into(),
+            scope_id: None,
+        });
+        page.apply_ops(&[
+            SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+            SkylineOp::SetRoot { id: "root".into() },
+            SkylineOp::CreateElement { id: "clip".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::AddClass { id: "clip".into(), value: "clip".into(), scope: None },
+            SkylineOp::AppendChild { parent: "root".into(), child: "clip".into() },
+            SkylineOp::CreateElement { id: "rp-off".into(), tag: "root-portal".into(), styling_name: Some("root-portal".into()) },
+            SkylineOp::SetAttribute { id: "rp-off".into(), name: "enable".into(), value: json!("false") },
+            SkylineOp::AppendChild { parent: "clip".into(), child: "rp-off".into() },
+            SkylineOp::CreateElement { id: "in-place".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::AddClass { id: "in-place".into(), value: "fixed-child".into(), scope: None },
+            SkylineOp::AppendChild { parent: "rp-off".into(), child: "in-place".into() },
+            SkylineOp::CreateElement { id: "portal-wrap".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::SetAttribute { id: "portal-wrap".into(), name: "data-portal-content".into(), value: json!("1") },
+            SkylineOp::AddClass { id: "portal-wrap".into(), value: "fixed-child".into(), scope: None },
+            SkylineOp::AppendChild { parent: "root".into(), child: "portal-wrap".into() },
+            SkylineOp::CreateElement { id: "portal-btn".into(), tag: "view".into(), styling_name: Some("view".into()) },
+            SkylineOp::AddClass { id: "portal-btn".into(), value: "btn".into(), scope: None },
+            SkylineOp::AppendChild { parent: "portal-wrap".into(), child: "portal-btn".into() },
+        ]);
+        let ops = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("ops");
+        let root_id = page.numeric_id("root").unwrap();
+        let in_place_id = page.numeric_id("in-place").unwrap();
+        let portal_wrap_id = page.numeric_id("portal-wrap").unwrap();
+        let portal_btn_id = page.numeric_id("portal-btn").unwrap();
+        // `in-place` inside `<root-portal enable="false">` must NOT hoist to root!
+        assert!(!ops.iter().any(|op| matches!(
+            op,
+            RenderOp::AppendChild { parent, child } if *parent == root_id && *child == in_place_id
+        )));
+        // `portal-wrap` (`data-portal-content="1"`) gets PointerEventsMode::None, while its child stays Auto!
+        assert!(ops.iter().any(|op| matches!(
+            op,
+            RenderOp::SetVisibility { node_id, pointer_events: PointerEventsMode::None, .. } if *node_id == portal_wrap_id
+        )));
+        assert!(!ops.iter().any(|op| matches!(
+            op,
+            RenderOp::SetVisibility { node_id, pointer_events: PointerEventsMode::None, .. } if *node_id == portal_btn_id
+        )));
+    }
 }

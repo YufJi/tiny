@@ -532,6 +532,7 @@ final class SetScrollPropsOp extends RenderOp {
     this.programmaticScrollSeq = 0,
     this.refresherTriggeredSeq = 0,
     this.refresherSlotNodeId = 0,
+    this.snapInterval = 0.0,
   });
   final int nodeId;
   final bool scrollX;
@@ -553,6 +554,7 @@ final class SetScrollPropsOp extends RenderOp {
   final int programmaticScrollSeq;
   final int refresherTriggeredSeq;
   final int refresherSlotNodeId;
+  final double snapInterval;
 }
 
 final class SetListBuilderPropsOp extends RenderOp {
@@ -601,6 +603,13 @@ final class SetSwiperPropsOp extends RenderOp {
     required this.autoplay,
     required this.intervalMs,
     required this.indicatorDots,
+    this.durationMs = 500,
+    this.indicatorColor = const RgbaColor(0, 0, 0, 77),
+    this.indicatorActiveColor = const RgbaColor(0, 0, 0, 255),
+    this.previousMargin = 0.0,
+    this.nextMargin = 0.0,
+    this.displayMultipleItems = 1,
+    this.currentSeq = 0,
   });
   final int nodeId;
   final int current;
@@ -609,6 +618,13 @@ final class SetSwiperPropsOp extends RenderOp {
   final bool autoplay;
   final int intervalMs;
   final bool indicatorDots;
+  final int durationMs;
+  final RgbaColor indicatorColor;
+  final RgbaColor indicatorActiveColor;
+  final double previousMargin;
+  final double nextMargin;
+  final int displayMultipleItems;
+  final int currentSeq;
 }
 
 final class SetDraggableSheetPropsOp extends RenderOp {
@@ -863,6 +879,7 @@ class RenderOpEncoder {
         _u32(op.programmaticScrollSeq);
         _u32(op.refresherTriggeredSeq);
         _u32(op.refresherSlotNodeId);
+        _f32(op.snapInterval);
       case SetListBuilderPropsOp():
         _u8(RenderOpCode.setListBuilderProps);
         _u32(op.nodeId);
@@ -891,6 +908,13 @@ class RenderOpEncoder {
             (op.indicatorDots ? 8 : 0);
         _u8(flags);
         _u32(op.intervalMs);
+        _u32(op.durationMs);
+        _rgba(op.indicatorColor);
+        _rgba(op.indicatorActiveColor);
+        _f32(op.previousMargin);
+        _f32(op.nextMargin);
+        _u32(op.displayMultipleItems);
+        _u32(op.currentSeq);
       case SetDraggableSheetPropsOp():
         _u8(RenderOpCode.setDraggableSheetProps);
         _u32(op.nodeId);
@@ -1237,6 +1261,7 @@ class RenderOpDecoder {
         final programmaticScrollSeq = _u32();
         final refresherTriggeredSeq = _u32();
         final refresherSlotNodeId = _u32();
+        final snapInterval = _f32();
         return SetScrollPropsOp(
           nodeId: nodeId,
           scrollX: (flags & 1) != 0,
@@ -1258,6 +1283,7 @@ class RenderOpDecoder {
           programmaticScrollSeq: programmaticScrollSeq,
           refresherTriggeredSeq: refresherTriggeredSeq,
           refresherSlotNodeId: refresherSlotNodeId,
+          snapInterval: snapInterval,
         );
       case RenderOpCode.setListBuilderProps:
         return SetListBuilderPropsOp(
@@ -1290,6 +1316,13 @@ class RenderOpDecoder {
         final current = _u32();
         final flags = _u8();
         final intervalMs = _u32();
+        final durationMs = _u32();
+        final indicatorColor = _rgba();
+        final indicatorActiveColor = _rgba();
+        final previousMargin = _f32();
+        final nextMargin = _f32();
+        final displayMultipleItems = _u32();
+        final currentSeq = _u32();
         return SetSwiperPropsOp(
           nodeId: nodeId,
           current: current,
@@ -1298,6 +1331,13 @@ class RenderOpDecoder {
           autoplay: (flags & 4) != 0,
           indicatorDots: (flags & 8) != 0,
           intervalMs: intervalMs,
+          durationMs: durationMs,
+          indicatorColor: indicatorColor,
+          indicatorActiveColor: indicatorActiveColor,
+          previousMargin: previousMargin,
+          nextMargin: nextMargin,
+          displayMultipleItems: displayMultipleItems,
+          currentSeq: currentSeq,
         );
       case RenderOpCode.setDraggableSheetProps:
         return SetDraggableSheetPropsOp(

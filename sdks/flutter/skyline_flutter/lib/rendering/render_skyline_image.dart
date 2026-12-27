@@ -21,7 +21,8 @@ class SkylineImageCache {
   String? appRootPath;
   String? appId;
   final Map<String, ui.Image> _decoded = <String, ui.Image>{};
-  final Map<String, List<ImageLoadedCallback>> _pending = <String, List<ImageLoadedCallback>>{};
+  final Map<String, List<({ImageLoadedCallback onLoaded, ImageErrorCallback? onError})>> _pending =
+      <String, List<({ImageLoadedCallback onLoaded, ImageErrorCallback? onError})>>{};
   final Set<String> _failed = <String>{};
 
   ui.Image? get(String src) => _decoded[src];
@@ -43,14 +44,16 @@ class SkylineImageCache {
     }
     final waiters = _pending[src];
     if (waiters != null) {
-      waiters.add(onLoaded);
+      waiters.add((onLoaded: onLoaded, onError: onError));
       return;
     }
-    _pending[src] = <ImageLoadedCallback>[onLoaded];
-    unawaited(_loadAndDecode(src, onError));
+    _pending[src] = <({ImageLoadedCallback onLoaded, ImageErrorCallback? onError})>[
+      (onLoaded: onLoaded, onError: onError),
+    ];
+    unawaited(_loadAndDecode(src));
   }
 
-  Future<void> _loadAndDecode(String src, ImageErrorCallback? onError) async {
+  Future<void> _loadAndDecode(String src) async {
     try {
       final bytes = await _fetchBytes(src);
       if (bytes == null || bytes.isEmpty) {
@@ -61,14 +64,17 @@ class SkylineImageCache {
       codec.dispose();
       final image = frame.image;
       _decoded[src] = image;
-      final waiters = _pending.remove(src) ?? const <ImageLoadedCallback>[];
-      for (final cb in waiters) {
-        cb(src, image);
+      final waiters = _pending.remove(src) ?? const [];
+      for (final w in waiters) {
+        w.onLoaded(src, image);
       }
     } catch (e) {
-      _pending.remove(src);
+      final waiters = _pending.remove(src) ?? const [];
       _failed.add(src);
-      onError?.call(src, e.toString());
+      final msg = e.toString();
+      for (final w in waiters) {
+        w.onError?.call(src, msg);
+      }
     }
   }
 

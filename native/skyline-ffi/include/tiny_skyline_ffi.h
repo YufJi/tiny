@@ -45,6 +45,7 @@ extern "C" {
 #define TINY_SKYLINE_EVT_DRAG_START 25u
 #define TINY_SKYLINE_EVT_DRAGGING 26u
 #define TINY_SKYLINE_EVT_DRAG_END 27u
+#define TINY_SKYLINE_EVT_INPUT_CONFIRM 28u
 
 typedef struct SkylineDartFfiTable {
   uint32_t abi_version;
@@ -137,6 +138,11 @@ int32_t tiny_skyline_page_set_viewport(uint32_t window_id,
 int32_t tiny_skyline_page_set_scroll_top(uint32_t window_id,
                                          uint32_t page_id,
                                          float scroll_top);
+
+uint32_t tiny_skyline_page_gesture_axes_at(uint32_t window_id,
+                                           uint32_t page_id,
+                                           float x,
+                                           float y);
 int32_t tiny_skyline_page_set_feature_flags_json(uint32_t window_id,
                                                  uint32_t page_id,
                                                  const uint8_t* json_ptr,

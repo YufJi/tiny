@@ -286,13 +286,25 @@ async function buildApp(appDef) {
   }
 }
 
+function newestMtimeIn(dirOrFile) {
+  if (!fs.existsSync(dirOrFile)) return 0
+  const stat = fs.statSync(dirOrFile)
+  if (!stat.isDirectory()) return stat.mtimeMs
+  let newest = stat.mtimeMs
+  for (const entry of fs.readdirSync(dirOrFile, { withFileTypes: true })) {
+    const child = newestMtimeIn(path.join(dirOrFile, entry.name))
+    if (child > newest) newest = child
+  }
+  return newest
+}
+
 async function ensureFlutterFrameworks() {
-  const markers = ['Debug', 'Release'].map((mode) => path.join(iosDir, `Vendor/Flutter/${mode}/Flutter.xcframework`))
-  const mainDart = path.join(rootDir, 'sdks/flutter/skyline_flutter/lib/main.dart')
-  const pubspec = path.join(rootDir, 'sdks/flutter/skyline_flutter/pubspec.yaml')
-  const stale = markers.some((marker) => !fs.existsSync(marker) || [mainDart, pubspec].some((file) => (
-    fs.existsSync(file) && fs.statSync(file).mtimeMs > fs.statSync(marker).mtimeMs
-  )))
+  const markers = ['Debug', 'Release'].map((mode) => path.join(iosDir, `Vendor/Flutter/${mode}/App.xcframework`))
+  const newestSource = Math.max(
+    newestMtimeIn(path.join(rootDir, 'sdks/flutter/skyline_flutter/lib')),
+    newestMtimeIn(path.join(rootDir, 'sdks/flutter/skyline_flutter/pubspec.yaml')),
+  )
+  const stale = markers.some((marker) => !fs.existsSync(marker) || newestSource > fs.statSync(marker).mtimeMs)
   if (!stale) return
   console.log('Building Flutter xcframeworks for the iOS Skyline renderer...')
   run('node', [path.join(iosDir, 'scripts/build-flutter-framework.mjs')])
