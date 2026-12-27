@@ -5,7 +5,7 @@ Built-in Skyline component definitions and UA stylesheets registered into the cl
 ## Module Layout
 
 - `src/runtime/`: shared Skyline component helpers (`types.ts`, `template.ts`, `shared-behaviors.ts`, `worklet-events.ts`, `asset-transform.ts`, `view-events.ts`). Consumes canonical Worklet symbols/serializer from `@tiny/manifest` and `TINY_ENGINE_NAMING.skylineBuiltinPrefix`.
-- `src/styles/`: domain-split UA CSS fragments (`base.ts`, `button.ts`, `form-controls.ts`, `overlay-feedback.ts`, `index.ts`).
+- `src/styles/`: domain-split pure UA CSS files (`base.css`, `button.css`, `form-controls.css`, `overlay-feedback.css`) compiled by `scripts/build-styles.mjs` into gitignored `src/generated/styles.ts` and re-exported from `src/styles/index.ts`.
 - `src/components/`:
   - `gesture/`: Skyline gesture-handler wrappers
   - `scroll/`: `sliver-builders.ts`, `swiper.ts`, `picker-view.ts` (resolves `rpx` scale dynamically from `wx.getSystemInfoSync().windowWidth`)

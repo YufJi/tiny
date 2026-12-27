@@ -764,6 +764,14 @@ final class TinyKitTests: XCTestCase {
             .first(where: { collectAllText($0).contains("页面主操作 Normal") })
         )
         let normalBtnId = try XCTUnwrap(normalBtn["id"] as? String)
+        let normalRect = normalBtn["rect"] as? [String: Any]
+        let normalWidth = (normalRect?["width"] as? NSNumber)?.doubleValue ?? 0
+        XCTAssertGreaterThan(normalWidth, 80, "v1 button must have non-zero width")
+        XCTAssertLessThan(
+          normalWidth,
+          260,
+          "v1 Skyline button inside flex-column align-items:center must shrink-to-fit instead of stretching 100%, got width=\(normalWidth)"
+        )
         let normalPt = try XCTUnwrap(findTextCenter(t1, "页面主操作 Normal", true))
         let baseBg = try XCTUnwrap(buttonBg(normalBtnId))
 

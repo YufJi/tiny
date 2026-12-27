@@ -50,6 +50,15 @@
         "dist/**",
         "src/generated/**"
       ]
+    },
+    "@tiny/components-skyline#build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "outputs": [
+        "dist/**",
+        "src/generated/**"
+      ]
     }
   }
 }

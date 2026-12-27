@@ -15,8 +15,12 @@
     }
   },
   "scripts": {
-    "build": "tsc",
+    "styles": "node scripts/build-styles.mjs",
+    "prebuild": "node scripts/build-styles.mjs",
+    "build": "rm -rf dist && tsc",
+    "pretypecheck": "node scripts/build-styles.mjs",
     "typecheck": "tsc --noEmit",
+    "pretest": "node scripts/build-styles.mjs",
     "test": "vitest run",
     "test:watch": "vitest"
   },

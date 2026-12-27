@@ -9,6 +9,7 @@ tests/apps/**/project.private.config.json
 tests/e2e/**/project.private.config.json
 tests/parity-demo/project.private.config.json
 components/web/src/generated/
+components/skyline/src/generated/
 sdks/*/src/generated/
 examples/*/public/miniprogram/
 skills-lock.json

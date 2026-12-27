@@ -5,6 +5,7 @@ import { bootServiceThread } from '@tiny/runtime'
 import { connectHostBridge, installHostBridge } from '@tiny/bridge'
 import type { TransportFrame } from '@tiny/bridge'
 import { createSkylineBuiltinComponentProvider } from '../src/provider'
+import { SKYLINE_BUILTIN_COMPONENT_STYLES } from '../src/styles'
 
 function compileTemplates(entries: Record<string, string>) {
   const group = TmplGroup.newDev({
@@ -455,5 +456,26 @@ describe('Skyline built-in component provider (host glue layer)', () => {
       link: ['tapped'],
     })
     void runtime
+  })
+
+  test('built-in styles strictly follow WeChat 3.17.5 v1 WASkylineStyle without v2 overrides', () => {
+    const buttonBaseMatch = SKYLINE_BUILTIN_COMPONENT_STYLES.match(/button\s*\{([^}]*)\}/)
+    expect(buttonBaseMatch?.[1]).toBeTruthy()
+    const buttonBase = buttonBaseMatch![1]!
+    expect(buttonBase).not.toContain('width: 100%')
+    expect(buttonBase).toContain('margin-left: auto;')
+    expect(buttonBase).toContain('margin-right: auto;')
+    expect(buttonBase).toContain('border-radius: 5px;')
+    expect(buttonBase).toContain('font-size: 18px;')
+    expect(buttonBase).toContain('line-height: 2.55555556;')
+
+    expect(SKYLINE_BUILTIN_COMPONENT_STYLES).toContain('button.wx-button-type-primary { background-color: #1aad19; color: #ffffff; }')
+    expect(SKYLINE_BUILTIN_COMPONENT_STYLES).toContain('button.wx-button-type-warn { background-color: #e64340; color: #ffffff; }')
+    expect(SKYLINE_BUILTIN_COMPONENT_STYLES).not.toContain('#07c160')
+    expect(SKYLINE_BUILTIN_COMPONENT_STYLES).toContain('.navigator-hover')
+
+    const loadingBeforeMatch = SKYLINE_BUILTIN_COMPONENT_STYLES.match(/button\.wx-button-loading::before\s*\{([^}]*)\}/)
+    expect(loadingBeforeMatch?.[1]).toBeTruthy()
+    expect(loadingBeforeMatch![1]).not.toContain('margin-right')
   })
 })

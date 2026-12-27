@@ -14,15 +14,15 @@ export function registerSkylineSwitchComponent(
         createSkylineTemplate((ctx, d) => {
           const checked = Boolean(d._checked)
           const disabled = Boolean(d.disabled)
-          const color = String(d.color || '#04be02')
           const isCheckbox = String(d.type || 'switch') === 'checkbox'
+          const color = String(d.color || (isCheckbox ? '#09bb07' : '#04be02'))
           ctx.if(isCheckbox ? 1 : 0, (bc) => {
             if (isCheckbox) {
               bc.el(
                 'view',
                 {
                   class: checked ? 'sky-check-box sky-check-box-checked' : 'sky-check-box',
-                  style: disabled ? 'opacity: 0.3;' : '',
+                  style: disabled ? 'background-color: #e1e1e1;' : '',
                   catch: { tap: '_toggle' },
                 },
                 (c) => {
@@ -30,7 +30,7 @@ export function registerSkylineSwitchComponent(
                     if (checked) {
                       cc.el(
                         'text',
-                        { style: `color: ${color}; font-size: 18px; line-height: 1; font-weight: 700;` },
+                        { style: `color: ${disabled ? '#adadad' : color}; font-size: 18px; line-height: 1; font-weight: 700;` },
                         (t) => t.text('✓'),
                       )
                     }
@@ -75,7 +75,7 @@ export function registerSkylineSwitchComponent(
       })
       .property('disabled', { type: Boolean, value: false })
       .property('type', { type: String, value: 'switch' })
-      .property('color', { type: String, value: '#07c160' })
+      .property('color', { type: String, value: '' })
       .property('name', { type: String, value: '' })
       .lifetime('attached', function (this: glassEasel.GeneralComponent) {
         const init = Boolean((this.data as Record<string, unknown>).checked)

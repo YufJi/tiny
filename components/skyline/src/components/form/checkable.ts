@@ -136,16 +136,16 @@ export function registerSkylineCheckableComponents(
               'view',
               {
                 class: checked ? 'sky-radio-box sky-radio-box-checked' : 'sky-radio-box',
-                style: checked
-                  ? `background-color: ${color}; border-color: ${color};${disabled ? ' opacity: 0.35;' : ''}`
-                  : (disabled ? 'background-color: #e1e1e1;' : ''),
+                style: disabled
+                  ? 'background-color: #e1e1e1; border-color: #d1d1d1;'
+                  : (checked ? `background-color: ${color}; border-color: ${color};` : ''),
               },
               (inner) => {
                 inner.if(checked ? 1 : 0, (cc) => {
                   if (checked) {
                     cc.el(
                       'text',
-                      { style: 'color: #ffffff; font-size: 16px; line-height: 1; font-weight: 700;' },
+                      { style: `color: ${disabled ? '#adadad' : '#ffffff'}; font-size: 16px; line-height: 1; font-weight: 700;` },
                       (t) => t.text('✓'),
                     )
                   }
@@ -167,7 +167,7 @@ export function registerSkylineCheckableComponents(
         },
       })
       .property('disabled', { type: Boolean, value: false })
-      .property('color', { type: String, value: '#07c160' })
+      .property('color', { type: String, value: '#09bb07' })
       .lifetime('attached', function (this: glassEasel.GeneralComponent) {
         this.setData({ _checked: Boolean((this.data as Record<string, unknown>).checked) })
       })

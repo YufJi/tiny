@@ -1,7 +1,22 @@
-export const SKYLINE_BASE_STYLES = `
-form, radio-group, checkbox-group, swiper, swiper-item, navigator,
-picker, picker-view, picker-view-column, rich-text, movable-area, movable-view,
-page-container, root-portal, cover-view, cover-image, slider, progress, match-media {
+form,
+radio-group,
+checkbox-group,
+swiper,
+swiper-item,
+navigator,
+picker,
+picker-view,
+picker-view-column,
+rich-text,
+movable-area,
+movable-view,
+page-container,
+root-portal,
+cover-view,
+cover-image,
+slider,
+progress,
+match-media {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
@@ -9,6 +24,20 @@ page-container, root-portal, cover-view, cover-image, slider, progress, match-me
 
 cover-image {
   overflow: hidden;
+}
+
+navigator {
+  height: auto;
+  width: auto;
+}
+
+.navigator-hover {
+  background-color: rgba(0, 0, 0, 0.1);
+  opacity: 0.7;
+}
+
+scroll-view {
+  width: 100%;
 }
 
 match-media {
@@ -62,11 +91,13 @@ label {
   box-sizing: border-box;
 }
 
-switch, checkbox, radio, icon {
+switch,
+checkbox,
+radio,
+icon {
   display: flex;
   flex-direction: row;
   align-items: center;
   flex-shrink: 0;
   box-sizing: border-box;
 }
-`
