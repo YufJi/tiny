@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { DESKTOP_IPC, type DesktopSkylineFrameNotice } from '../shared/protocol.js'
 import { DesktopCompilerService } from './compiler-service.js'
 import { DesktopWebViewManager, type ContentViewHostLike, type WebContentsViewLike } from './webview-manager.js'
-import { DesktopSkylineWorkerHost, type SkylineWorkerCommand } from '../utility/skyline-worker.js'
+import type { SkylineWorkerCommand } from '../utility/skyline-session.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -140,30 +140,14 @@ export async function launchDesktopDevtools(): Promise<void> {
   }
 
   const workerEntry = path.resolve(__dirname, '../utility/skyline-worker.js')
-  const skylineWorker: SkylineWorkerClient = electron.utilityProcess
-    ? createUtilityProcessWorkerClient(electron.utilityProcess, workerEntry, sendFrameNotice)
-    : (() => {
-        const host = new DesktopSkylineWorkerHost(sendFrameNotice)
-        return {
-          async call<T = unknown>(cmd: SkylineWorkerCommand): Promise<T> {
-            if (cmd.type === 'inspectPoint') {
-              return host.inspectPoint(cmd.pageId, cmd.x, cmd.y) as T
-            }
-            if (cmd.type === 'applyScene') {
-              return { ok: host.applyScene(cmd.pageId, cmd.styles, cmd.opsJson) } as T
-            }
-            if (cmd.type === 'drainEvents') return host.drainEvents() as T
-            if (cmd.type === 'drainSlivers') return host.drainSliverRequests() as T
-            return host.handleCommand(cmd) as T
-          },
-          send(cmd: SkylineWorkerCommand): void {
-            host.handleCommand(cmd)
-          },
-          dispose(): void {
-            host.dispose()
-          },
-        }
-      })()
+  if (!electron.utilityProcess) {
+    throw new Error('Electron utilityProcess API is required for Desktop Skyline worker')
+  }
+  const skylineWorker: SkylineWorkerClient = createUtilityProcessWorkerClient(
+    electron.utilityProcess,
+    workerEntry,
+    sendFrameNotice,
+  )
 
   const compiler = new DesktopCompilerService()
 

@@ -1,48 +1,13 @@
 import * as glassEasel from 'glass-easel'
+import {
+  WORKLET_SYMBOLS,
+  getGlobalNativeWorkletHost,
+  getGlobalWorkletTrackReads,
+  serializeWorkletClosure,
+  type CompiledWorkletFn,
+  type WorkletTrackedDep,
+} from '@tiny/manifest'
 import { ComposedLogicBackendElement } from './composed-backend'
-
-const WORKLET_TRACK_SYMBOL = Symbol.for('tiny.worklet.trackReads')
-const WORKLET_SUBSCRIBE_SYMBOL = Symbol.for('tiny.worklet.subscribe')
-const WORKLET_NATIVE_HOST_SYMBOL = Symbol.for('tiny.worklet.nativeHost')
-
-type TrackedDep = {
-  [WORKLET_SUBSCRIBE_SYMBOL]?: (listener: () => void) => () => void
-  __tinySharedId?: number
-}
-
-type NativeWorkletHostBridge = {
-  registerStyleMapper(params: {
-    pageId: string
-    nodeId: string
-    deps: number[]
-    workletHash: number
-    asString: string
-    closureJson: string
-  }): number
-  unregisterStyleMapper(mapperId: number): void
-}
-
-type CompiledWorkletFn = (() => unknown) & {
-  __worklet?: boolean
-  __workletHash?: number
-  asString?: string
-  _closure?: Record<string, unknown>
-}
-
-function serializeWorkletClosure(closure: Record<string, unknown> | undefined): string {
-  if (!closure) return '{}'
-  const out: Record<string, unknown> = {}
-  for (const [k, v] of Object.entries(closure)) {
-    if (v && typeof v === 'object' && typeof (v as TrackedDep).__tinySharedId === 'number') {
-      out[k] = { __tinySharedId: (v as TrackedDep).__tinySharedId }
-    } else if (typeof v !== 'function') {
-      out[k] = v
-    }
-  }
-  return JSON.stringify(out)
-}
-
-type TrackReadsFn = <T>(fn: () => T) => { result: T; deps: Set<TrackedDep> }
 
 /** Convert a camelCase or kebab-case style object into CSS inline declarations. */
 export function styleObjectToCssText(styleObj: unknown): string {
@@ -125,21 +90,17 @@ export class AnimatedStyleController {
       }
     }
 
-    const tracker = (globalThis as Record<symbol, unknown>)[WORKLET_TRACK_SYMBOL] as
-      | TrackReadsFn
-      | undefined
+    const tracker = getGlobalWorkletTrackReads()
     const tracked = tracker
       ? tracker(() => updater())
-      : { result: updater(), deps: new Set<TrackedDep>() }
+      : { result: updater(), deps: new Set<WorkletTrackedDep>() }
 
     applyToNodes(styleObjectToCssText(tracked.result))
     onUpdate(pageId)
 
     const unsubscribes: Array<() => void> = []
     const nativeMapperIds: number[] = []
-    const nativeHost = (globalThis as Record<symbol, unknown>)[WORKLET_NATIVE_HOST_SYMBOL] as
-      | NativeWorkletHostBridge
-      | undefined
+    const nativeHost = getGlobalNativeWorkletHost()
     const compiled = updater as CompiledWorkletFn
     const nativeDepIds = [...tracked.deps]
       .map((d) => d.__tinySharedId)
@@ -175,7 +136,7 @@ export class AnimatedStyleController {
     }
     if (nativeMapperIds.length === 0) {
       for (const dep of tracked.deps) {
-        const sub = dep[WORKLET_SUBSCRIBE_SYMBOL]
+        const sub = dep[WORKLET_SYMBOLS.subscribe]
         if (typeof sub === 'function') {
           unsubscribes.push(sub(rerun))
         }
@@ -218,9 +179,7 @@ export class AnimatedStyleController {
     const list = this.bindingsByPage.get(pageId)
     if (list) {
       const keep: ActiveBinding[] = []
-      const nativeHost = (globalThis as Record<symbol, unknown>)[WORKLET_NATIVE_HOST_SYMBOL] as
-        | NativeWorkletHostBridge
-        | undefined
+      const nativeHost = getGlobalNativeWorkletHost()
       for (const binding of list) {
         if (binding.selector === selector && (!properties || properties.length === 0)) {
           for (const unsub of binding.unsubscribes) unsub()
@@ -265,9 +224,7 @@ export class AnimatedStyleController {
     const list = this.bindingsByPage.get(pageId)
     if (!list) return
     this.bindingsByPage.delete(pageId)
-    const nativeHost = (globalThis as Record<symbol, unknown>)[WORKLET_NATIVE_HOST_SYMBOL] as
-      | NativeWorkletHostBridge
-      | undefined
+    const nativeHost = getGlobalNativeWorkletHost()
     for (const binding of list) {
       for (const unsub of binding.unsubscribes) unsub()
       for (const mid of binding.nativeMapperIds ?? []) {

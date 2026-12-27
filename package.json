@@ -27,6 +27,7 @@
     "check:gallery": "node scripts/checks/check-gallery-coverage.mjs",
     "check:runtime-purity": "node scripts/checks/check-runtime-purity.mjs",
     "check:runtime-layers": "node scripts/checks/check-runtime-layers.mjs",
+    "check:skyline-layers": "node scripts/checks/check-skyline-layers.mjs",
     "parity:probe": "node scripts/tests/parity/parity-probe.mjs",
     "parity:wechat:trace": "node scripts/tests/parity/wechat-parity-trace.mjs",
     "parity:wechat:oracle": "node scripts/tests/parity/wechat-parity-oracle.mjs",

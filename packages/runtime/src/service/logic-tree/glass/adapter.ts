@@ -422,6 +422,32 @@ export class GlassEaselRuntimeAdapter {
     return undefined
   }
 
+  pageIdForNode(node: unknown): string | undefined {
+    let current = node as {
+      parentNode?: unknown
+      ownerShadowRoot?: { getHostNode?: () => unknown } | null
+      getHostNode?: () => unknown
+    } | null | undefined
+    for (let depth = 0; current && depth < 64; depth += 1) {
+      if (typeof current === 'object') {
+        const pageId = this.pageIdsByComponent.get(current as object)
+        if (pageId) return pageId
+      }
+      const owner = current.ownerShadowRoot?.getHostNode?.()
+      if (owner && owner !== current) {
+        current = owner as typeof current
+        continue
+      }
+      const host = current.getHostNode?.()
+      if (host && host !== current) {
+        current = host as typeof current
+        continue
+      }
+      current = (current.parentNode ?? null) as typeof current
+    }
+    return undefined
+  }
+
   registerPageArtifact(page: PageArtifact): void {
     this.definitions.registerPageArtifact(page)
   }

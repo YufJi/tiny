@@ -22,11 +22,13 @@ type ComposedOperationHost = {
   idFor: (node: ComposedLogicBackendElement) => string
   resolveAssetUrl?: AssetUrlResolver
   resolveSourcePath?: (node: unknown) => string | undefined
+  resolvePageId?: (node: unknown) => string | undefined
   transformAttribute?: AttributeTransformHook
 }
 
 const SCOPE_MARKER_CLASS = TINY_ENGINE_NAMING.scopeMarkerClass
 const TAG_CLASS_PREFIX = TINY_ENGINE_NAMING.tagClassPrefix
+const SKYLINE_BUILTIN_PREFIX = TINY_ENGINE_NAMING.skylineBuiltinPrefix
 
 /** Strip WebView-only Flat-DOM scope marker classes so `float-pigment-css` sees clean classes. */
 function isWebviewMarkerClass(className: string): boolean {
@@ -35,7 +37,9 @@ function isWebviewMarkerClass(className: string): boolean {
 
 function normalizeSkylineTag(tagName: string): string {
   if (tagName === TINY_ENGINE_NAMING.pageTag) return 'page'
-  if (tagName.startsWith('__skyline_builtin__:')) return tagName.slice('__skyline_builtin__:'.length)
+  if (tagName.startsWith(SKYLINE_BUILTIN_PREFIX)) {
+    return tagName.slice(SKYLINE_BUILTIN_PREFIX.length)
+  }
   return tagName
 }
 
@@ -88,6 +92,11 @@ export class ComposedLogicBackendElement implements glassEasel.composedBackend.E
 
   private operationId(): string | undefined {
     return this.opHost?.idFor(this)
+  }
+
+  /** Owning page id resolved dynamically from the glass-easel ancestor chain. */
+  get pageId(): string | undefined {
+    return this.opHost?.resolvePageId?.(this.__wxElement)
   }
 
   private emit(operation: NodeOperation): void {
@@ -486,6 +495,8 @@ export type ComposedLogicBackendOptions = {
   resolveAssetUrl?: AssetUrlResolver
   /** Optional resolver mapping a glass-easel node to its owning page/component source path. */
   resolveSourcePath?: (node: unknown) => string | undefined
+  /** Optional resolver mapping a glass-easel node to its owning page id. */
+  resolvePageId?: (node: unknown) => string | undefined
   /** Optional host/renderer attribute transform hook (keeps kernel free of tag-specific logic). */
   transformAttribute?: AttributeTransformHook
 }
@@ -498,26 +509,22 @@ export class ComposedLogicBackendContext implements glassEasel.composedBackend.C
   private readonly nodesByViewId = new Map<string, ComposedLogicBackendElement>()
   private readonly opHost?: ComposedOperationHost
   private readonly root: ComposedLogicBackendElement
+  private readonly nextViewId: () => string
   private counter = 0
 
   constructor(options: ComposedLogicBackendOptions = {}) {
-    const nextId = options.allocateViewId ?? (() => {
+    this.nextViewId = options.allocateViewId ?? (() => {
       this.counter += 1
       return `${TINY_ENGINE_NAMING.viewIdPrefix}s${this.counter}`
     })
-    const ensureId = (node: ComposedLogicBackendElement): string => {
-      if (!node.viewId) {
-        node.viewId = nextId()
-        this.nodesByViewId.set(node.viewId, node)
-      }
-      return node.viewId
-    }
+    const ensureId = (node: ComposedLogicBackendElement): string => this.ensureViewId(node)
     this.opHost = options.nodeOperations
       ? {
           emit: options.nodeOperations,
           idFor: ensureId,
           ...(options.resolveAssetUrl ? { resolveAssetUrl: options.resolveAssetUrl } : {}),
           ...(options.resolveSourcePath ? { resolveSourcePath: options.resolveSourcePath } : {}),
+          ...(options.resolvePageId ? { resolvePageId: options.resolvePageId } : {}),
           ...(options.transformAttribute ? { transformAttribute: options.transformAttribute } : {}),
         }
       : undefined
@@ -602,8 +609,7 @@ export class ComposedLogicBackendContext implements glassEasel.composedBackend.C
 
   ensureViewId(node: ComposedLogicBackendElement): string {
     if (!node.viewId) {
-      this.counter += 1
-      node.viewId = `${TINY_ENGINE_NAMING.viewIdPrefix}s${this.counter}`
+      node.viewId = this.nextViewId()
       this.nodesByViewId.set(node.viewId, node)
     }
     return node.viewId

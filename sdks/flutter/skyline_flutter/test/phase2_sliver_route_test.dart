@@ -1,13 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:skyline_flutter/core/ffi_bindings.dart';
-import 'package:skyline_flutter/core/render_op.dart';
-import 'package:skyline_flutter/gestures/gesture_arena_bridge.dart';
-import 'package:skyline_flutter/rendering/render_skyline_box.dart';
-import 'package:skyline_flutter/rendering/render_skyline_image.dart';
-import 'package:skyline_flutter/routing/skyline_page_stack.dart';
-import 'package:skyline_flutter/skyline_live.dart';
-import 'package:skyline_flutter/slivers/skyline_slivers.dart';
+import 'package:skyline_flutter/skyline_flutter.dart';
 
 void main() {
   testWidgets('list-builder lazily mounts and recycles items as scroll-view scrolls', (

@@ -1,7 +1,8 @@
 import 'dart:ui' as ui;
 
-import '../core/ffi_bindings.dart';
-import '../core/render_op.dart';
+import '../protocol/engine_types.dart';
+import '../protocol/render_op_types.dart';
+import '../protocol/render_ops.dart';
 
 /// Unified Skia/Impeller text measurer & painter backed by `ui.ParagraphBuilder`.
 ///

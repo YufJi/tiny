@@ -17,33 +17,3 @@ export interface SkylineNativeBackend {
   applyOperations(pageId: string, ops: readonly NodeOperation[]): void
   flush?(pageId: string): void
 }
-
-/**
- * Adapter turning a `SkylineNativeBackend` into a `ComposedLogicBackendContext`
- * operation sink so `glass-easel` Composed nodes write directly into Rust `skyline-core`.
- */
-export function createSkylineNativeOperationSink(
-  backend: SkylineNativeBackend,
-  pageId: string,
-): {
-  emit: (op: NodeOperation) => void
-  flush: () => void
-  pendingCount: () => number
-} {
-  let queue: NodeOperation[] = []
-  return {
-    emit(op: NodeOperation): void {
-      queue.push(op)
-    },
-    flush(): void {
-      if (queue.length === 0) return
-      const batch = queue
-      queue = []
-      backend.applyOperations(pageId, batch)
-      backend.flush?.(pageId)
-    },
-    pendingCount(): number {
-      return queue.length
-    },
-  }
-}

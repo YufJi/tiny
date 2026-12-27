@@ -2,7 +2,7 @@
 
 use float_pigment_css::typing::{Display, Overflow, PointerEvents, Visibility};
 
-use crate::animation::{
+use crate::geometry::{
     apply_matrix, compute_element_transform_matrix, invert_matrix, resolve_radii,
 };
 use crate::style::ResolvedVisualStyle;

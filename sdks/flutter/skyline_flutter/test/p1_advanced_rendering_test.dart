@@ -3,11 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:skyline_flutter/core/ffi_bindings.dart';
-import 'package:skyline_flutter/core/render_op.dart';
-import 'package:skyline_flutter/rendering/render_skyline_svg.dart';
-import 'package:skyline_flutter/rendering/render_skyline_text.dart';
-import 'package:skyline_flutter/skyline_live.dart';
+import 'package:skyline_flutter/skyline_flutter.dart';
 
 void main() {
   test('SkylineSvgRenderer parses arbitrary SVG primitives and paints onto Canvas', () {

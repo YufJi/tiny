@@ -94,8 +94,10 @@ export function queryLogicNodes(
   return results
 }
 
+export type LogicViewIdProvider = Pick<LogicBackendContext, 'ensureViewId'>
+
 export function snapshotLogicNode(
-  backend: LogicBackendContext,
+  backend: LogicViewIdProvider,
   node: LogicBackendElement,
 ): QueryNodeSnapshot {
   const dataset: Record<string, unknown> = {}
@@ -154,7 +156,7 @@ export type QueryViewResult = Array<Partial<ViewRect>>
  * (`queryView`), matched to the logic nodes by position.
  */
 export function createLogicSelectorQuery(
-  backend: LogicBackendContext,
+  backend: LogicViewIdProvider,
   root: LogicBackendElement,
   measure?: (viewIds: string[]) => Promise<Record<string, ViewRect>>,
   queryView?: (request: QueryViewRequest) => Promise<QueryViewResult>,

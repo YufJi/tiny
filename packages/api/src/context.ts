@@ -1,6 +1,8 @@
 import type { BridgeConnection } from '@tiny/bridge'
 import type { GlobalEventHub } from './global-events'
-import type { AssetUrlResolver } from '@tiny/manifest'
+import type { AssetUrlResolver, NativeWorkletHost } from '@tiny/manifest'
+
+export type { NativeWorkletHost } from '@tiny/manifest'
 
 /**
  * The `wx.*` API table and the capabilities it runs against.
@@ -168,35 +170,4 @@ export type ApiContext = {
    * `applyAnimatedStyle` execute directly on the Flutter UI thread at VSync.
    */
   nativeWorklet?: NativeWorkletHost
-}
-
-/** Pure native UI-thread Worklet host contract (ADR-0036 Phase 3). */
-export type NativeWorkletHost = {
-  createShared(initialValue: unknown): number
-  getShared(sharedId: number): unknown
-  setShared(sharedId: number, value: unknown): void
-  startAnimation(sharedId: number, spec: Record<string, unknown>): void
-  cancelAnimation(sharedId: number): void
-  registerStyleMapper(params: {
-    pageId: string
-    nodeId: string
-    deps: number[]
-    workletHash: number
-    asString: string
-    closureJson: string
-  }): number
-  unregisterStyleMapper(mapperId: number): void
-  registerEventBinding?(params: {
-    pageId: string
-    nodeId: string
-    eventName: string
-    workletHash: number
-    asString: string
-    closureJson: string
-  }): void
-  unregisterEventBinding?(params: {
-    pageId: string
-    nodeId: string
-    eventName: string
-  }): void
 }

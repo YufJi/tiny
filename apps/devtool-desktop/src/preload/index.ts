@@ -45,18 +45,15 @@ export function copyLatestFrameFromShmFile(
     const needed = header.width * header.height * 4
     const toRead = target.byteLength > 0 ? Math.min(needed, target.byteLength) : needed
     const pixelOffset = SHARED_FRAME_HEADER_BYTES + header.activeSlot * slotCapacityBytes
-    const pixels = new Uint8Array(toRead)
-    const bytesWritten = toRead > 0 ? fs.readSync(fd, pixels, 0, toRead, pixelOffset) : 0
-    if (target.byteLength >= bytesWritten && bytesWritten > 0) {
-      target.set(pixels.subarray(0, bytesWritten), 0)
-    }
+    const out = target.byteLength >= toRead ? target : new Uint8Array(toRead)
+    const bytesWritten = toRead > 0 ? fs.readSync(fd, out, 0, toRead, pixelOffset) : 0
     return {
       updated: true,
       frameId: header.frameId,
       width: header.width,
       height: header.height,
       bytesWritten,
-      pixels: pixels.subarray(0, bytesWritten),
+      pixels: out.subarray(0, bytesWritten),
     }
   } finally {
     fs.closeSync(fd)

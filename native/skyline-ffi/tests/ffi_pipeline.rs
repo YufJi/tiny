@@ -1,0 +1,401 @@
+//! End-to-end pure C ABI integration tests for `tiny-skyline-ffi`.
+
+use std::collections::HashMap;
+use std::ffi::c_void;
+use std::ptr;
+use std::slice;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
+
+use tiny_skyline_core::{RenderNodeKind, RenderOp, RenderOpDecoder, INVALID_NODE_ID};
+use tiny_skyline_ffi::*;
+
+static SCHEDULE_HITS: AtomicUsize = AtomicUsize::new(0);
+static MEASURE_HITS: AtomicUsize = AtomicUsize::new(0);
+static HOST_EVT_HITS: AtomicUsize = AtomicUsize::new(0);
+static RECEIVED_OPS: OnceLock<Mutex<HashMap<u32, Vec<RenderOp>>>> = OnceLock::new();
+
+unsafe extern "C" fn test_apply_render_ops(
+    window_id: u32,
+    _page_id: u32,
+    ptr: *const u8,
+    len: usize,
+) {
+    let bytes = slice::from_raw_parts(ptr, len);
+    let ops = RenderOpDecoder::decode_all(bytes).expect("decode ops in callback");
+    RECEIVED_OPS
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap()
+        .entry(window_id)
+        .or_default()
+        .extend(ops);
+}
+
+unsafe extern "C" fn test_measure_text(
+    _window_id: u32,
+    _page_id: u32,
+    _node_id: u32,
+    max_width: f32,
+    _max_height: f32,
+    out_width: *mut f32,
+    out_height: *mut f32,
+    out_baseline: *mut f32,
+) {
+    MEASURE_HITS.fetch_add(1, Ordering::SeqCst);
+    let natural_w: f32 = 160.0;
+    let w = if max_width > 0.0 {
+        natural_w.min(max_width)
+    } else {
+        natural_w
+    };
+    let lines = if w > 0.0 {
+        (natural_w / w).ceil().max(1.0)
+    } else {
+        1.0
+    };
+    *out_width = w;
+    *out_height = lines * 20.0;
+    *out_baseline = 16.0;
+}
+
+unsafe extern "C" fn test_schedule_frame(_window_id: u32) {
+    SCHEDULE_HITS.fetch_add(1, Ordering::SeqCst);
+}
+
+unsafe extern "C" fn test_host_event(
+    _window_id: u32,
+    _page_id: u32,
+    _node_id: u32,
+    _event_kind: u32,
+    _payload_ptr: *const u8,
+    _payload_len: usize,
+    _user_data: *mut c_void,
+) {
+    HOST_EVT_HITS.fetch_add(1, Ordering::SeqCst);
+}
+
+#[test]
+fn real_skyline_page_end_to_end_ffi_pipeline() {
+    assert_eq!(tiny_skyline_ffi_ensure_linked(), TINY_SKYLINE_FFI_ABI_VERSION);
+
+    let win_id = tiny_skyline_window_create(375.0, 812.0, 2.0);
+    assert_eq!(tiny_skyline_latest_window_id(), win_id);
+
+    let table = SkylineDartFfiTable {
+        abi_version: TINY_SKYLINE_FFI_ABI_VERSION,
+        apply_render_ops: Some(test_apply_render_ops),
+        measure_text: Some(test_measure_text),
+        schedule_frame: Some(test_schedule_frame),
+        ..Default::default()
+    };
+    assert_eq!(
+        unsafe { tiny_skyline_register_dart_table(win_id, &table) },
+        TINY_SKYLINE_OK
+    );
+    assert_eq!(
+        unsafe {
+            tiny_skyline_register_host_event_callback(
+                win_id,
+                Some(test_host_event),
+                ptr::null_mut(),
+            )
+        },
+        TINY_SKYLINE_OK
+    );
+
+    assert_eq!(
+        tiny_skyline_page_create(win_id, 1, 375.0, 812.0, 2.0),
+        TINY_SKYLINE_OK
+    );
+
+    // Compile `.fpcssb` bincode and attach to page.
+    let path = b"pages/index/index.wxss";
+    let css = b".card { width: 200rpx; padding: 10px; background-color: #07c160; }";
+    let mut out_ptr = ptr::null_mut();
+    let mut out_len = 0usize;
+    assert_eq!(
+        unsafe {
+            tiny_skyline_compile_css_bincode(
+                path.as_ptr(),
+                path.len(),
+                css.as_ptr(),
+                css.len(),
+                0,
+                &mut out_ptr,
+                &mut out_len,
+            )
+        },
+        TINY_SKYLINE_OK
+    );
+    assert_eq!(
+        unsafe {
+            tiny_skyline_page_append_bincode_stylesheet(
+                win_id, 1, path.as_ptr(), path.len(), out_ptr, out_len, 1,
+            )
+        },
+        TINY_SKYLINE_OK
+    );
+    unsafe { tiny_skyline_free_buffer(out_ptr, out_len) };
+
+    // Apply SkylineOps (as sent by glass-easel Composed backend).
+    let ops_json = br#"[
+        {"op":"createElement","id":"root","tag":"page","stylingName":"page"},
+        {"op":"setStyleScope","id":"root","styleScope":1},
+        {"op":"setRoot","id":"root"},
+        {"op":"createElement","id":"card","tag":"view","stylingName":"view"},
+        {"op":"setStyleScope","id":"card","styleScope":1},
+        {"op":"addClass","id":"card","value":"card","scope":1},
+        {"op":"createText","id":"t1","text":"Unified Skia Layout"},
+        {"op":"appendChild","parent":"card","child":"t1"},
+        {"op":"appendChild","parent":"root","child":"card"}
+    ]"#;
+    let prev_sched = SCHEDULE_HITS.load(Ordering::SeqCst);
+    assert_eq!(
+        unsafe {
+            tiny_skyline_page_apply_ops_json(win_id, 1, ops_json.as_ptr(), ops_json.len())
+        },
+        TINY_SKYLINE_OK
+    );
+    assert!(SCHEDULE_HITS.load(Ordering::SeqCst) > prev_sched);
+
+    // VSync begin_frame commits incremental binary RenderOps to Dart.
+    assert_eq!(unsafe { tiny_skyline_begin_frame(win_id, 16_666) }, TINY_SKYLINE_OK);
+    let ops = RECEIVED_OPS
+        .get()
+        .unwrap()
+        .lock()
+        .unwrap()
+        .get(&win_id)
+        .cloned()
+        .unwrap_or_default();
+    assert!(ops
+        .iter()
+        .any(|op| matches!(op, RenderOp::CreateNode { kind: RenderNodeKind::Text, .. })));
+    assert!(ops.iter().any(
+        |op| matches!(op, RenderOp::SetBackgroundColor { color, .. } if color == &[7, 193, 96, 255])
+    ));
+
+    // Dart performLayout triggers float-pigment-forest + synchronous Dart measure_text.
+    let prev_measure = MEASURE_HITS.load(Ordering::SeqCst);
+    let root_id = tiny_skyline_page_root_node_id(win_id, 1);
+    assert_ne!(root_id, INVALID_NODE_ID);
+    let mut rects = [SkylineLayoutRect::default(); 8];
+    let count = unsafe {
+        tiny_skyline_calculate_layout(
+            win_id,
+            1,
+            root_id,
+            375.0,
+            -1.0,
+            rects.as_mut_ptr(),
+            rects.len(),
+        )
+    };
+    assert_eq!(count, 3);
+    assert!(MEASURE_HITS.load(Ordering::SeqCst) > prev_measure);
+
+    // Card width = 200rpx on 375px = 100px; padding = 10 -> inner = 80px ->
+    // text natural 160px wraps to 2 lines = 40px -> card height = 10 + 40 + 10 = 60px!
+    let card_rect = rects[1];
+    assert!((card_rect.width - 100.0).abs() < 0.5, "card_w={}", card_rect.width);
+    assert!((card_rect.height - 60.0).abs() < 0.5, "card_h={}", card_rect.height);
+
+    // Verify hit_test & host event callback delivery.
+    let mut hit_ptr = ptr::null_mut();
+    let mut hit_len = 0usize;
+    assert_eq!(
+        unsafe { tiny_skyline_page_hit_test_json(win_id, 1, 20.0, 20.0, &mut hit_ptr, &mut hit_len) },
+        TINY_SKYLINE_OK
+    );
+    let hit_str = unsafe { std::str::from_utf8(slice::from_raw_parts(hit_ptr, hit_len)).unwrap() };
+    assert!(hit_str.contains("\"targetId\":\"card\""), "hit={hit_str}");
+    unsafe { tiny_skyline_free_buffer(hit_ptr, hit_len) };
+
+    let prev_host = HOST_EVT_HITS.load(Ordering::SeqCst);
+    let ev = br#"{"x":20,"y":20}"#;
+    assert_eq!(
+        unsafe {
+            tiny_skyline_dispatch_event(
+                win_id,
+                1,
+                card_rect.node_id,
+                TINY_SKYLINE_EVT_TAP,
+                ev.as_ptr(),
+                ev.len(),
+            )
+        },
+        TINY_SKYLINE_OK
+    );
+    assert_eq!(HOST_EVT_HITS.load(Ordering::SeqCst), prev_host + 1);
+
+    assert_eq!(tiny_skyline_window_destroy(win_id), TINY_SKYLINE_OK);
+}
+
+unsafe extern "C" fn test_worklet_scroll_eval(
+    _hash: u64,
+    _code_ptr: *const u8,
+    _code_len: usize,
+    closure_ptr: *const u8,
+    closure_len: usize,
+    out_ptr: *mut *mut u8,
+    out_len: *mut usize,
+    _user_data: *mut c_void,
+) -> i32 {
+    let input = std::str::from_utf8(slice::from_raw_parts(closure_ptr, closure_len)).unwrap_or("{}");
+    let parsed: serde_json::Value = serde_json::from_str(input).unwrap_or(serde_json::Value::Null);
+    let resp = if let Some(evt) = parsed.get("event") {
+        let scroll_top = evt.get("scrollTop").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let sid = parsed
+            .get("closure")
+            .and_then(|c| c.get("sv"))
+            .and_then(|s| s.get("__tinySharedId"))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+        format!(r#"{{"sharedUpdates":{{"{sid}":{scroll_top}}}}}"#)
+    } else {
+        let v = parsed
+            .get("sv")
+            .and_then(|s| s.get("value"))
+            .and_then(|n| n.as_f64())
+            .unwrap_or(0.0);
+        format!(r#"{{"transform":"translateY({v}px)"}}"#)
+    };
+    let bytes = resp.into_bytes();
+    let buf = tiny_skyline_alloc_zeroed(bytes.len());
+    ptr::copy_nonoverlapping(bytes.as_ptr(), buf, bytes.len());
+    *out_ptr = buf;
+    *out_len = bytes.len();
+    TINY_SKYLINE_OK
+}
+
+#[test]
+fn phase2_3_texture_sliver_and_worklet_event_closure() {
+    let win_id = tiny_skyline_window_create(375.0, 812.0, 2.0);
+    let table = SkylineDartFfiTable {
+        abi_version: TINY_SKYLINE_FFI_ABI_VERSION,
+        apply_render_ops: Some(test_apply_render_ops),
+        measure_text: Some(test_measure_text),
+        schedule_frame: Some(test_schedule_frame),
+        ..Default::default()
+    };
+    assert_eq!(unsafe { tiny_skyline_register_dart_table(win_id, &table) }, TINY_SKYLINE_OK);
+    assert_eq!(tiny_skyline_page_create(win_id, 1, 375.0, 812.0, 2.0), TINY_SKYLINE_OK);
+
+    let ops_json = r#"[
+      {"op":"createElement","id":"root","tag":"view"},
+      {"op":"createElement","id":"cv","tag":"canvas"},
+      {"op":"createElement","id":"lb","tag":"list-builder"},
+      {"op":"appendChild","parent":"root","child":"cv"},
+      {"op":"appendChild","parent":"root","child":"lb"},
+      {"op":"setRoot","id":"root"}
+    ]"#;
+    assert_eq!(
+        unsafe { tiny_skyline_page_apply_ops_json(win_id, 1, ops_json.as_ptr(), ops_json.len()) },
+        TINY_SKYLINE_OK
+    );
+
+    // 1. Bind FlutterTexture to <canvas> node -> emits RenderOp::SetTextureId
+    RECEIVED_OPS.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap().remove(&win_id);
+    assert_eq!(
+        unsafe { tiny_skyline_page_set_texture_id(win_id, 1, b"cv".as_ptr(), 2, 77) },
+        1
+    );
+    assert_eq!(unsafe { tiny_skyline_begin_frame(win_id, 1000) }, TINY_SKYLINE_OK);
+    assert!(RECEIVED_OPS.get().unwrap().lock().unwrap().get(&win_id).into_iter().flatten().any(
+        |op| matches!(op, RenderOp::SetTextureId { texture_id: 77, .. })
+    ));
+
+    // 2. Sliver mount/unmount -> drainable as JSON with containerStrId
+    let lb_num = {
+        let ops_map = RECEIVED_OPS.get().unwrap().lock().unwrap();
+        let created_ids: Vec<u32> = ops_map
+            .get(&win_id)
+            .into_iter()
+            .flatten()
+            .filter_map(|op| match op {
+                RenderOp::CreateNode { node_id, .. } => Some(*node_id),
+                _ => None,
+            })
+            .collect();
+        drop(ops_map);
+        created_ids
+            .into_iter()
+            .find(|&nid| {
+                let mut p = ptr::null_mut();
+                let mut l = 0usize;
+                let rc = unsafe { tiny_skyline_page_node_string_id(win_id, 1, nid, &mut p, &mut l) };
+                if rc != TINY_SKYLINE_OK || p.is_null() {
+                    return false;
+                }
+                let matched = unsafe { slice::from_raw_parts(p, l) } == b"lb";
+                unsafe { tiny_skyline_free_buffer(p, l) };
+                matched
+            })
+            .expect("numeric id for list-builder node `lb`")
+    };
+    assert_eq!(tiny_skyline_mount_sliver_child(win_id, 1, lb_num, 3), TINY_SKYLINE_OK);
+    let mut sliver_ptr = ptr::null_mut();
+    let mut sliver_len = 0usize;
+    assert_eq!(
+        unsafe { tiny_skyline_window_drain_sliver_requests_json(win_id, &mut sliver_ptr, &mut sliver_len) },
+        TINY_SKYLINE_OK
+    );
+    let sliver_json = unsafe {
+        std::str::from_utf8(slice::from_raw_parts(sliver_ptr, sliver_len)).unwrap().to_owned()
+    };
+    unsafe { tiny_skyline_free_buffer(sliver_ptr, sliver_len) };
+    assert!(sliver_json.contains(r#""containerStrId":"lb""#), "sliver={sliver_json}");
+    assert!(sliver_json.contains(r#""index":3"#), "sliver={sliver_json}");
+
+    // 3. UI-thread Worklet event binding: SCROLL -> updates SharedValue -> mapper emits SetTransform
+    assert_eq!(
+        unsafe { tiny_skyline_worklet_register_eval_callback(win_id, Some(test_worklet_scroll_eval), ptr::null_mut()) },
+        TINY_SKYLINE_OK
+    );
+    let sid = unsafe { tiny_skyline_worklet_create_shared(win_id, b"0".as_ptr(), 1) };
+    assert!(sid > 0);
+    let closure = format!(r#"{{"sv":{{"__tinySharedId":{sid}}}}}"#);
+    let mapper_id = unsafe {
+        tiny_skyline_worklet_register_mapper(
+            win_id, 1, b"cv".as_ptr(), 2, &sid, 1, 9001,
+            b"fn".as_ptr(), 2, closure.as_ptr(), closure.len(),
+        )
+    };
+    assert!(mapper_id > 0);
+    assert_eq!(
+        unsafe {
+            tiny_skyline_worklet_register_event_binding(
+                win_id, 1, b"lb".as_ptr(), 2,
+                b"onscrollupdate".as_ptr(), 14,
+                9002, b"fn".as_ptr(), 2, closure.as_ptr(), closure.len(),
+            )
+        },
+        TINY_SKYLINE_OK
+    );
+    // Drain initial frame
+    assert_eq!(unsafe { tiny_skyline_begin_frame(win_id, 2000) }, TINY_SKYLINE_OK);
+    RECEIVED_OPS.get().unwrap().lock().unwrap().remove(&win_id);
+
+    let scroll_payload = br#"{"scrollTop":64.5}"#;
+    assert_eq!(
+        unsafe {
+            tiny_skyline_dispatch_event(
+                win_id, 1, lb_num, TINY_SKYLINE_EVT_SCROLL,
+                scroll_payload.as_ptr(), scroll_payload.len(),
+            )
+        },
+        TINY_SKYLINE_OK
+    );
+    assert_eq!(unsafe { tiny_skyline_begin_frame(win_id, 3000) }, TINY_SKYLINE_OK);
+    let ops_map = RECEIVED_OPS.get().unwrap().lock().unwrap();
+    let ops = ops_map.get(&win_id).cloned().unwrap_or_default();
+    assert!(
+        ops.iter().any(|op| matches!(op, RenderOp::SetTransform { matrix, .. } if (matrix[5] - 64.5).abs() < 0.1)),
+        "expected fast-path SetTransform(ty=64.5), got: {:?}",
+        ops
+    );
+    drop(ops_map);
+
+    assert_eq!(tiny_skyline_window_destroy(win_id), TINY_SKYLINE_OK);
+}

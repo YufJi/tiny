@@ -408,84 +408,143 @@ fn emit_all_props(enc: &mut RenderOpEncoder, n: &MaterializedNode) {
     emit_content_props(enc, n);
 }
 
+fn emit_text_op(enc: &mut RenderOpEncoder, node_id: NodeId, t: &MaterializedText) {
+    enc.push(&RenderOp::SetTextContent {
+        node_id,
+        text: t.text.clone(),
+        font_size: t.font_size,
+        line_height: t.line_height,
+        font_weight: t.font_weight,
+        font_style: t.font_style,
+        text_align: t.text_align,
+        ellipsis: t.ellipsis,
+        nowrap: t.nowrap,
+        max_lines: t.max_lines,
+        color: t.color,
+        font_family: t.font_family.clone(),
+    });
+}
+
+fn emit_rich_text_op(enc: &mut RenderOpEncoder, node_id: NodeId, rt: &MaterializedRichText) {
+    enc.push(&RenderOp::SetRichTextContent {
+        node_id,
+        runs: rt.runs.clone(),
+        line_height: rt.line_height,
+        text_align: rt.text_align,
+        ellipsis: rt.ellipsis,
+        nowrap: rt.nowrap,
+        max_lines: rt.max_lines,
+    });
+}
+
+fn emit_image_op(enc: &mut RenderOpEncoder, node_id: NodeId, src: &str, mode: ImageResizeMode) {
+    enc.push(&RenderOp::SetImageProps {
+        node_id,
+        src: src.to_owned(),
+        mode,
+    });
+}
+
+fn emit_input_op(enc: &mut RenderOpEncoder, node_id: NodeId, inp: &MaterializedInput) {
+    enc.push(&RenderOp::SetInputProps {
+        node_id,
+        value: inp.value.clone(),
+        placeholder: inp.placeholder.clone(),
+        multiline: inp.multiline,
+        password: inp.password,
+        disabled: inp.disabled,
+        focused: inp.focused,
+        max_length: inp.max_length,
+        font_size: inp.font_size,
+        color: inp.color,
+        placeholder_color: inp.placeholder_color,
+        padding_left: inp.padding_left,
+        padding_top: inp.padding_top,
+        padding_right: inp.padding_right,
+        padding_bottom: inp.padding_bottom,
+    });
+}
+
+fn emit_scroll_op(enc: &mut RenderOpEncoder, node_id: NodeId, sc: &MaterializedScroll) {
+    enc.push(&RenderOp::SetScrollProps {
+        node_id,
+        scroll_x: sc.scroll_x,
+        scroll_y: sc.scroll_y,
+        bounces: sc.bounces,
+        show_scrollbar: sc.show_scrollbar,
+        refresher_enabled: sc.refresher_enabled,
+        refresher_triggered: sc.refresher_triggered,
+        scroll_enabled: sc.scroll_enabled,
+        paging_enabled: sc.paging_enabled,
+        fast_deceleration: sc.fast_deceleration,
+        scroll_with_animation: sc.scroll_with_animation,
+        refresher_default_style: sc.refresher_default_style,
+        refresher_background: sc.refresher_background,
+        refresher_threshold: sc.refresher_threshold,
+        scroll_left: sc.scroll_left,
+        scroll_top: sc.scroll_top,
+        cache_extent: sc.cache_extent,
+        programmatic_scroll_seq: sc.programmatic_scroll_seq,
+        refresher_triggered_seq: sc.refresher_triggered_seq,
+        refresher_slot_node_id: sc.refresher_slot_node_id,
+        snap_interval: sc.snap_interval,
+    });
+}
+
+fn emit_grid_op(enc: &mut RenderOpEncoder, node_id: NodeId, g: &MaterializedGrid) {
+    enc.push(&RenderOp::SetGridProps {
+        node_id,
+        grid_type: g.grid_type,
+        cross_axis_count: g.cross_axis_count,
+        main_axis_gap: g.main_axis_gap,
+        cross_axis_gap: g.cross_axis_gap,
+    });
+}
+
+fn emit_swiper_op(enc: &mut RenderOpEncoder, node_id: NodeId, sw: &MaterializedSwiper) {
+    enc.push(&RenderOp::SetSwiperProps {
+        node_id,
+        current: sw.current,
+        vertical: sw.vertical,
+        circular: sw.circular,
+        autoplay: sw.autoplay,
+        interval_ms: sw.interval_ms,
+        duration_ms: sw.duration_ms,
+        indicator_dots: sw.indicator_dots,
+        indicator_color: sw.indicator_color,
+        indicator_active_color: sw.indicator_active_color,
+        previous_margin: sw.previous_margin,
+        next_margin: sw.next_margin,
+        display_multiple_items: sw.display_multiple_items,
+        current_seq: sw.current_seq,
+    });
+}
+
+fn emit_sheet_op(enc: &mut RenderOpEncoder, node_id: NodeId, sh: &MaterializedDraggableSheet) {
+    enc.push(&RenderOp::SetDraggableSheetProps {
+        node_id,
+        initial_child_size: sh.initial_child_size,
+        min_child_size: sh.min_child_size,
+        max_child_size: sh.max_child_size,
+        snap: sh.snap,
+    });
+}
+
 fn emit_content_props(enc: &mut RenderOpEncoder, n: &MaterializedNode) {
     if let Some(t) = &n.text_content {
-        enc.push(&RenderOp::SetTextContent {
-            node_id: n.node_id,
-            text: t.text.clone(),
-            font_size: t.font_size,
-            line_height: t.line_height,
-            font_weight: t.font_weight,
-            font_style: t.font_style,
-            text_align: t.text_align,
-            ellipsis: t.ellipsis,
-            nowrap: t.nowrap,
-            max_lines: t.max_lines,
-            color: t.color,
-            font_family: t.font_family.clone(),
-        });
+        emit_text_op(enc, n.node_id, t);
     }
     if let Some(rt) = &n.rich_text_content {
-        enc.push(&RenderOp::SetRichTextContent {
-            node_id: n.node_id,
-            runs: rt.runs.clone(),
-            line_height: rt.line_height,
-            text_align: rt.text_align,
-            ellipsis: rt.ellipsis,
-            nowrap: rt.nowrap,
-            max_lines: rt.max_lines,
-        });
+        emit_rich_text_op(enc, n.node_id, rt);
     }
     if let Some((src, mode)) = &n.image_props {
-        enc.push(&RenderOp::SetImageProps {
-            node_id: n.node_id,
-            src: src.clone(),
-            mode: *mode,
-        });
+        emit_image_op(enc, n.node_id, src, *mode);
     }
     if let Some(inp) = &n.input_props {
-        enc.push(&RenderOp::SetInputProps {
-            node_id: n.node_id,
-            value: inp.value.clone(),
-            placeholder: inp.placeholder.clone(),
-            multiline: inp.multiline,
-            password: inp.password,
-            disabled: inp.disabled,
-            focused: inp.focused,
-            max_length: inp.max_length,
-            font_size: inp.font_size,
-            color: inp.color,
-            placeholder_color: inp.placeholder_color,
-            padding_left: inp.padding_left,
-            padding_top: inp.padding_top,
-            padding_right: inp.padding_right,
-            padding_bottom: inp.padding_bottom,
-        });
+        emit_input_op(enc, n.node_id, inp);
     }
     if let Some(sc) = &n.scroll_props {
-        enc.push(&RenderOp::SetScrollProps {
-            node_id: n.node_id,
-            scroll_x: sc.scroll_x,
-            scroll_y: sc.scroll_y,
-            bounces: sc.bounces,
-            show_scrollbar: sc.show_scrollbar,
-            refresher_enabled: sc.refresher_enabled,
-            refresher_triggered: sc.refresher_triggered,
-            scroll_enabled: sc.scroll_enabled,
-            paging_enabled: sc.paging_enabled,
-            fast_deceleration: sc.fast_deceleration,
-            scroll_with_animation: sc.scroll_with_animation,
-            refresher_default_style: sc.refresher_default_style,
-            refresher_background: sc.refresher_background,
-            refresher_threshold: sc.refresher_threshold,
-            scroll_left: sc.scroll_left,
-            scroll_top: sc.scroll_top,
-            cache_extent: sc.cache_extent,
-            programmatic_scroll_seq: sc.programmatic_scroll_seq,
-            refresher_triggered_seq: sc.refresher_triggered_seq,
-            refresher_slot_node_id: sc.refresher_slot_node_id,
-            snap_interval: sc.snap_interval,
-        });
+        emit_scroll_op(enc, n.node_id, sc);
     }
     if let Some((child_count, default_item_extent)) = n.list_builder_props {
         enc.push(&RenderOp::SetListBuilderProps {
@@ -495,13 +554,7 @@ fn emit_content_props(enc: &mut RenderOpEncoder, n: &MaterializedNode) {
         });
     }
     if let Some(g) = &n.grid_props {
-        enc.push(&RenderOp::SetGridProps {
-            node_id: n.node_id,
-            grid_type: g.grid_type,
-            cross_axis_count: g.cross_axis_count,
-            main_axis_gap: g.main_axis_gap,
-            cross_axis_gap: g.cross_axis_gap,
-        });
+        emit_grid_op(enc, n.node_id, g);
     }
     if let Some((offset_top, allow_overlapping)) = n.sticky_props {
         enc.push(&RenderOp::SetStickyHeaderProps {
@@ -511,31 +564,10 @@ fn emit_content_props(enc: &mut RenderOpEncoder, n: &MaterializedNode) {
         });
     }
     if let Some(sw) = &n.swiper_props {
-        enc.push(&RenderOp::SetSwiperProps {
-            node_id: n.node_id,
-            current: sw.current,
-            vertical: sw.vertical,
-            circular: sw.circular,
-            autoplay: sw.autoplay,
-            interval_ms: sw.interval_ms,
-            duration_ms: sw.duration_ms,
-            indicator_dots: sw.indicator_dots,
-            indicator_color: sw.indicator_color,
-            indicator_active_color: sw.indicator_active_color,
-            previous_margin: sw.previous_margin,
-            next_margin: sw.next_margin,
-            display_multiple_items: sw.display_multiple_items,
-            current_seq: sw.current_seq,
-        });
+        emit_swiper_op(enc, n.node_id, sw);
     }
     if let Some(sh) = &n.sheet_props {
-        enc.push(&RenderOp::SetDraggableSheetProps {
-            node_id: n.node_id,
-            initial_child_size: sh.initial_child_size,
-            min_child_size: sh.min_child_size,
-            max_child_size: sh.max_child_size,
-            snap: sh.snap,
-        });
+        emit_sheet_op(enc, n.node_id, sh);
     }
     if let Some(tag) = &n.hero_tag {
         enc.push(&RenderOp::SetHeroProps {
@@ -614,10 +646,7 @@ fn emit_changed_props(
         });
     }
     if prev.linear_gradient != next.linear_gradient {
-        let (angle_deg, stops) = next
-            .linear_gradient
-            .clone()
-            .unwrap_or((0.0, Vec::new()));
+        let (angle_deg, stops) = next.linear_gradient.clone().unwrap_or((0.0, Vec::new()));
         enc.push(&RenderOp::SetLinearGradient {
             node_id: next.node_id,
             angle_deg,
@@ -644,93 +673,30 @@ fn emit_changed_props(
     }
     if prev.text_content != next.text_content {
         if let Some(t) = &next.text_content {
-            enc.push(&RenderOp::SetTextContent {
-                node_id: next.node_id,
-                text: t.text.clone(),
-                font_size: t.font_size,
-                line_height: t.line_height,
-                font_weight: t.font_weight,
-                font_style: t.font_style,
-                text_align: t.text_align,
-                ellipsis: t.ellipsis,
-                nowrap: t.nowrap,
-                max_lines: t.max_lines,
-                color: t.color,
-                font_family: t.font_family.clone(),
-            });
+            emit_text_op(enc, next.node_id, t);
             layout_dirty = true;
         }
     }
     if prev.rich_text_content != next.rich_text_content {
         if let Some(rt) = &next.rich_text_content {
-            enc.push(&RenderOp::SetRichTextContent {
-                node_id: next.node_id,
-                runs: rt.runs.clone(),
-                line_height: rt.line_height,
-                text_align: rt.text_align,
-                ellipsis: rt.ellipsis,
-                nowrap: rt.nowrap,
-                max_lines: rt.max_lines,
-            });
+            emit_rich_text_op(enc, next.node_id, rt);
             layout_dirty = true;
         }
     }
     if prev.image_props != next.image_props {
         if let Some((src, mode)) = &next.image_props {
-            enc.push(&RenderOp::SetImageProps {
-                node_id: next.node_id,
-                src: src.clone(),
-                mode: *mode,
-            });
+            emit_image_op(enc, next.node_id, src, *mode);
             layout_dirty = true;
         }
     }
     if prev.input_props != next.input_props {
         if let Some(inp) = &next.input_props {
-            enc.push(&RenderOp::SetInputProps {
-                node_id: next.node_id,
-                value: inp.value.clone(),
-                placeholder: inp.placeholder.clone(),
-                multiline: inp.multiline,
-                password: inp.password,
-                disabled: inp.disabled,
-                focused: inp.focused,
-                max_length: inp.max_length,
-                font_size: inp.font_size,
-                color: inp.color,
-                placeholder_color: inp.placeholder_color,
-                padding_left: inp.padding_left,
-                padding_top: inp.padding_top,
-                padding_right: inp.padding_right,
-                padding_bottom: inp.padding_bottom,
-            });
+            emit_input_op(enc, next.node_id, inp);
         }
     }
     if prev.scroll_props != next.scroll_props {
         if let Some(sc) = &next.scroll_props {
-            enc.push(&RenderOp::SetScrollProps {
-                node_id: next.node_id,
-                scroll_x: sc.scroll_x,
-                scroll_y: sc.scroll_y,
-                bounces: sc.bounces,
-                show_scrollbar: sc.show_scrollbar,
-                refresher_enabled: sc.refresher_enabled,
-                refresher_triggered: sc.refresher_triggered,
-                scroll_enabled: sc.scroll_enabled,
-                paging_enabled: sc.paging_enabled,
-                fast_deceleration: sc.fast_deceleration,
-                scroll_with_animation: sc.scroll_with_animation,
-                refresher_default_style: sc.refresher_default_style,
-                refresher_background: sc.refresher_background,
-                refresher_threshold: sc.refresher_threshold,
-                scroll_left: sc.scroll_left,
-                scroll_top: sc.scroll_top,
-                cache_extent: sc.cache_extent,
-                programmatic_scroll_seq: sc.programmatic_scroll_seq,
-                refresher_triggered_seq: sc.refresher_triggered_seq,
-                refresher_slot_node_id: sc.refresher_slot_node_id,
-                snap_interval: sc.snap_interval,
-            });
+            emit_scroll_op(enc, next.node_id, sc);
         }
     }
     if prev.list_builder_props != next.list_builder_props {
@@ -745,13 +711,7 @@ fn emit_changed_props(
     }
     if prev.grid_props != next.grid_props {
         if let Some(g) = &next.grid_props {
-            enc.push(&RenderOp::SetGridProps {
-                node_id: next.node_id,
-                grid_type: g.grid_type,
-                cross_axis_count: g.cross_axis_count,
-                main_axis_gap: g.main_axis_gap,
-                cross_axis_gap: g.cross_axis_gap,
-            });
+            emit_grid_op(enc, next.node_id, g);
             layout_dirty = true;
         }
     }
@@ -766,33 +726,12 @@ fn emit_changed_props(
     }
     if prev.swiper_props != next.swiper_props {
         if let Some(sw) = &next.swiper_props {
-            enc.push(&RenderOp::SetSwiperProps {
-                node_id: next.node_id,
-                current: sw.current,
-                vertical: sw.vertical,
-                circular: sw.circular,
-                autoplay: sw.autoplay,
-                interval_ms: sw.interval_ms,
-                duration_ms: sw.duration_ms,
-                indicator_dots: sw.indicator_dots,
-                indicator_color: sw.indicator_color,
-                indicator_active_color: sw.indicator_active_color,
-                previous_margin: sw.previous_margin,
-                next_margin: sw.next_margin,
-                display_multiple_items: sw.display_multiple_items,
-                current_seq: sw.current_seq,
-            });
+            emit_swiper_op(enc, next.node_id, sw);
         }
     }
     if prev.sheet_props != next.sheet_props {
         if let Some(sh) = &next.sheet_props {
-            enc.push(&RenderOp::SetDraggableSheetProps {
-                node_id: next.node_id,
-                initial_child_size: sh.initial_child_size,
-                min_child_size: sh.min_child_size,
-                max_child_size: sh.max_child_size,
-                snap: sh.snap,
-            });
+            emit_sheet_op(enc, next.node_id, sh);
         }
     }
     if prev.hero_tag != next.hero_tag {

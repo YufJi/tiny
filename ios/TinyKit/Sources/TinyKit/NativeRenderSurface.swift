@@ -21,6 +21,7 @@ final class NativeRenderSurface: NSObject, TinyRenderSurface, WKScriptMessageHan
   var onReady: (() -> Void)?
   var onFrame: ((String) -> Void)?
   var onError: ((String) -> Void)?
+  var onRequestNavigateBack: (() -> Void)?
   private var ready = false
   private var pendingFrames: [String] = []
   private var pendingHostEvents: [[String: Any]] = []
@@ -157,6 +158,10 @@ final class NativeRenderSurface: NSObject, TinyRenderSurface, WKScriptMessageHan
     if !visible {
       sameLayerHost.detachAll()
     }
+  }
+
+  func dismissKeyboard() {
+    webView.endEditing(true)
   }
 
   func destroy() {

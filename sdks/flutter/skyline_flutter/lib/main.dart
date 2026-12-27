@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-import 'skyline_live.dart';
+import 'ffi.dart';
 
 /// Flutter entrypoint used by iOS (`TinyKit`), Android, and Desktop Embedder hosts.
 /// Connects directly to `native/skyline-ffi` via `dart:ffi` (ADR-0036).

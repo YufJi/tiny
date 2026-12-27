@@ -1,10 +1,6 @@
-import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:skyline_flutter/core/ffi_bindings.dart';
-import 'package:skyline_flutter/core/render_op.dart';
-import 'package:skyline_flutter/rendering/render_skyline_box.dart';
-import 'package:skyline_flutter/skyline_live.dart';
+import 'package:skyline_flutter/skyline_flutter.dart';
 
 void main() {
   testWidgets('Horizontal scroll-view supports rubber-band bounce on both edges and inertial fling', (

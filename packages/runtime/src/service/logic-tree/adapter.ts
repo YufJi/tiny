@@ -219,6 +219,7 @@ export class LogicTreeAdapter {
       ...(recordNodeOp ? { nodeOperations: recordNodeOp } : {}),
       ...(options.resolveAssetUrl ? { resolveAssetUrl: options.resolveAssetUrl } : {}),
       resolveSourcePath: (node) => this.glass.sourcePathForNode(node),
+      resolvePageId: (node) => this.glass.pageIdForNode(node),
       ...(options.builtinComponents?.transformAttribute
         ? { transformAttribute: options.builtinComponents.transformAttribute }
         : {}),
@@ -767,7 +768,7 @@ export class LogicTreeAdapter {
           const component = element.asGeneralComponent?.() ?? element as unknown as Record<string, unknown>
           const data = component.data
           if (data && typeof data === 'object') {
-            result[this.backend.ensureViewId(node)] = data as Record<string, unknown>
+            result[this.ensureViewId(node)] = data as Record<string, unknown>
           }
         }
         if (node.shadowRoot) for (const child of node.shadowRoot.children) visit(child)
@@ -945,7 +946,7 @@ export class LogicTreeAdapter {
       if (!selector) continue
       const callback = registration.callbacks.get(selector)
       if (!callback) continue
-      const node = this.backend.findByViewId(entry.viewId)
+      const node = this.findNodeByViewId(entry.viewId)
       const dataset: Record<string, unknown> = {}
       if (node) for (const [key, value] of node.dataset) dataset[key] = value
       callback({
@@ -1082,7 +1083,7 @@ export class LogicTreeAdapter {
       ?? this.backend.getRootNode()
     const pageId = this.pageIdFor(component)
     return createLogicSelectorQuery(
-      this.backend,
+      { ensureViewId: (target) => this.ensureViewId(target) },
       node,
       this.measureView,
       this.queryView
@@ -1199,7 +1200,7 @@ export class LogicTreeAdapter {
     const scope = findLogicNodeByElement(component)
       ?? firstPageTree?.root
       ?? this.backend.getRootNode()
-    return this.backend.ensureViewId(scope)
+    return this.ensureViewId(scope)
   }
 
   private animationTarget(component: unknown, selector: string): LogicBackendElement | undefined {
@@ -1220,8 +1221,9 @@ export class LogicTreeAdapter {
 
   query(pageId: string, selector: string, all: boolean): QueryNodeSnapshot[] {
     const root = this.pageTrees.get(pageId)?.root ?? this.backend.getRootNode()
+    const viewIds = { ensureViewId: (target: LogicBackendElement) => this.ensureViewId(target) }
     return queryLogicNodes(root, selector, all)
-      .map((node) => snapshotLogicNode(this.backend, node))
+      .map((node) => snapshotLogicNode(viewIds, node))
   }
 
   /** Dispatch a projected DOM event through the glass-easel logic tree. */

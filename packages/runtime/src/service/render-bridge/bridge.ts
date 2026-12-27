@@ -419,7 +419,7 @@ export class ServiceRenderBridge implements ServiceRenderPort {
     if (nativeSkyline) {
       const rootViewId = (payload.pageFrame as { rootViewId?: string } | undefined)?.rootViewId
       if (rootViewId) {
-        nativeSkyline.applyOperations(pageId, [{ op: 'setRoot', id: rootViewId } as never])
+        nativeSkyline.applyOperations(pageId, [{ op: 'setRoot', id: rootViewId }])
       }
       nativeSkyline.flush?.(pageId)
     }

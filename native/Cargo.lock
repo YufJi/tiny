@@ -1030,9 +1030,6 @@ dependencies = [
 name = "tiny-desktop-skyline-embedder"
 version = "0.1.0"
 dependencies = [
- "serde",
- "serde_json",
- "tiny-skyline-core",
  "tiny-skyline-ffi",
 ]
 

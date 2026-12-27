@@ -281,14 +281,24 @@ unsafe impl Sync for DynamicFlutterLibrary {}
 impl DynamicFlutterLibrary {
     #[cfg(unix)]
     pub fn load(path: &str) -> Result<Self, String> {
+        struct RawLibGuard(*mut c_void);
+        impl Drop for RawLibGuard {
+            fn drop(&mut self) {
+                if !self.0.is_null() {
+                    unsafe { dlclose(self.0) };
+                }
+            }
+        }
+
         let c_path = CString::new(path).map_err(|e| e.to_string())?;
         let handle = unsafe { dlopen(c_path.as_ptr(), RTLD_NOW) };
         if handle.is_null() {
             return Err(format!("dlopen failed for Flutter embedder library: {path}"));
         }
+        let mut guard = RawLibGuard(handle);
         let lookup = |name: &str| -> Result<*mut c_void, String> {
             let c_name = CString::new(name).unwrap();
-            let sym = unsafe { dlsym(handle, c_name.as_ptr()) };
+            let sym = unsafe { dlsym(guard.0, c_name.as_ptr()) };
             if sym.is_null() {
                 Err(format!("missing symbol `{name}` in {path}"))
             } else {
@@ -317,7 +327,12 @@ impl DynamicFlutterLibrary {
                 >(lookup("FlutterEngineSendPlatformMessage")?),
             }
         };
-        Ok(Self { handle, procs })
+        let owned_handle = guard.0;
+        guard.0 = ptr::null_mut();
+        Ok(Self {
+            handle: owned_handle,
+            procs,
+        })
     }
 
     #[cfg(not(unix))]

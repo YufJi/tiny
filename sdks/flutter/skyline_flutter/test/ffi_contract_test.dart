@@ -5,8 +5,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:skyline_flutter/core/ffi_bindings.dart';
-import 'package:skyline_flutter/core/render_op.dart';
+import 'package:skyline_flutter/ffi.dart';
 
 String? _resolveDylibPath() {
   final envPath = Platform.environment['TINY_SKYLINE_FFI_LIB'];

@@ -634,7 +634,7 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
     appVisible = visible
     if !visible, let activePageId {
       cancelPendingNativeKeyboardShow(reason: "app is hidden")
-      (surfaces[activePageId] as? NativeRenderSurface)?.webView.endEditing(true)
+      surfaces[activePageId]?.dismissKeyboard()
       nativeKeyboard?.endEditing()
     }
     try? core?.command([
@@ -868,15 +868,10 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
     // Consecutive Skyline pages share ONE FlutterEngine whose internal Dart
     // SkylinePageStack animates the route transition. Never slide or hide the
     // shared Flutter hostView out from underneath itself!
-    if let oldSky = oldSurface as? SkylineRenderSurface,
-       let newSky = newSurface as? SkylineRenderSurface,
-       oldSky.session === newSky.session {
-      oldSky.setVisible(false)
-      newSky.setVisible(true)
-      newSky.session.hostView.frame = container.bounds
-      newSky.session.hostView.transform = .identity
-      newSky.session.hostView.alpha = 1
-      container.bringSubviewToFront(newSky.session.hostView)
+    if let oldSurface, oldSurface.sharesRenderHost(with: newSurface) {
+      oldSurface.setVisible(false)
+      newSurface.setVisible(true)
+      newSurface.presentSharedHost(in: container)
       finishDeferredDestroys(keeping: pageId)
       broadcastPageVisibility()
       finishSmokeIfNeeded(pageId: pageId)
@@ -971,6 +966,9 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
         break
       }
       guard let previousId, let previous = surfaces[previousId] else { return }
+      // Consecutive Skyline pages sharing a FlutterEngine handle edge-swipe back inside
+      // Dart's `SkylineDismissiblePage` and notify us via `onRequestNavigateBack`.
+      guard !current.sharesRenderHost(with: previous) else { return }
       interactiveBackActive = true
       interactiveBackCurrentId = currentId
       interactiveBackPreviousId = previousId
@@ -1201,8 +1199,7 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
         cancelPendingNativeKeyboardShow(reason: "keyboard hidden")
       }
       if let targetPageId {
-        (surfaces[targetPageId] as? NativeRenderSurface)?.webView.endEditing(true)
-        (surfaces[targetPageId] as? SkylineRenderSurface)?.hideKeyboard()
+        surfaces[targetPageId]?.dismissKeyboard()
       }
       if let keyboard = nativeKeyboard,
          requestedOwnerId == nil || keyboard.ownerId == requestedOwnerId {
@@ -2731,7 +2728,7 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
       case "keyboard.hide":
         nativeKeyboard?.endEditing()
         if let pid = pageId ?? activePageId {
-          (surfaces[pid] as? SkylineRenderSurface)?.hideKeyboard()
+          surfaces[pid]?.dismissKeyboard()
         }
         try core?.platformResult(requestId: requestId, result: ["errMsg": "hideKeyboard:ok"])
       case "clipboard.set":

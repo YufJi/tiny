@@ -34,6 +34,7 @@ pub struct SharedFrameBuffer {
     // Two pre-allocated pixel slots guarded by ping-pong slot alternation.
     slots: [std::sync::Mutex<Vec<u8>>; 2],
     backing_path: Option<PathBuf>,
+    backing_file: std::sync::Mutex<Option<File>>,
 }
 
 impl SharedFrameBuffer {
@@ -63,9 +64,14 @@ impl SharedFrameBuffer {
                 std::sync::Mutex::new(vec![0u8; cap]),
             ],
             backing_path,
+            backing_file: std::sync::Mutex::new(None),
         };
         if let Some(path) = &buf.backing_path {
-            let _ = buf.init_backing_file(path);
+            if let Ok(file) = buf.init_backing_file(path) {
+                if let Ok(mut guard) = buf.backing_file.lock() {
+                    *guard = Some(file);
+                }
+            }
         }
         buf
     }
@@ -153,7 +159,7 @@ impl SharedFrameBuffer {
         }
     }
 
-    fn init_backing_file(&self, path: &Path) -> std::io::Result<()> {
+    fn init_backing_file(&self, path: &Path) -> std::io::Result<File> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -167,7 +173,7 @@ impl SharedFrameBuffer {
         let header = encode_shared_header(0, 0, 0, 0);
         f.write_all(&header)?;
         f.set_len(total as u64)?;
-        Ok(())
+        Ok(f)
     }
 
     fn sync_backing_file(
@@ -178,7 +184,13 @@ impl SharedFrameBuffer {
         height: u32,
         pixels: &[u8],
     ) -> std::io::Result<()> {
-        let mut f = OpenOptions::new().read(true).write(true).open(path)?;
+        let mut guard = self.backing_file.lock().map_err(|_| {
+            std::io::Error::new(std::io::ErrorKind::Other, "backing_file mutex poisoned")
+        })?;
+        if guard.is_none() {
+            *guard = Some(OpenOptions::new().read(true).write(true).open(path)?);
+        }
+        let f = guard.as_mut().unwrap();
         let slot_stride = self.capacity_bytes_per_slot.max(pixels.len());
         let pixel_off = SHARED_FRAME_HEADER_BYTES + (write_slot as usize) * slot_stride;
         f.seek(SeekFrom::Start(pixel_off as u64))?;

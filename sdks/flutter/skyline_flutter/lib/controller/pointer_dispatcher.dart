@@ -1,0 +1,346 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
+
+import '../interaction/gesture_arbitrator.dart';
+import '../protocol/engine_types.dart';
+import '../protocol/render_op_types.dart';
+import '../protocol/render_ops.dart';
+import '../rendering/hit_test_walker.dart';
+import '../rendering/render_skyline_box.dart';
+import 'refresher_controller.dart';
+import 'scroll_interaction_controller.dart';
+import 'skyline_page_controller.dart';
+import 'swiper_interaction_controller.dart';
+
+/// Coordinates pointer events for a single Skyline page across gesture
+/// arbitration, `<scroll-view>`, pull-to-refresh, `<swiper>`, `<draggable-sheet>`,
+/// page-level scrolling, `<input>` focus, and native pointer/tap dispatch.
+class SkylinePointerDispatcher implements SkylinePageSurfaceDelegate {
+  SkylinePointerDispatcher({
+    required this.pageController,
+    required this.scrollController,
+    required this.refresherController,
+    required this.swiperController,
+    required this.canEdgeSwipeBack,
+  });
+
+  SkylinePageController pageController;
+  final SkylineScrollInteractionController scrollController;
+  final SkylineRefresherController refresherController;
+  final SkylineSwiperInteractionController swiperController;
+  bool canEdgeSwipeBack;
+
+  final SkylineGestureArbitrator _arena = SkylineGestureArbitrator();
+  RenderSkylineBox? _activeScrollBox;
+  RenderSkylineBox? _engagedScrollBox;
+  Axis? _engagedScrollAxis;
+  bool _dragStartedEmitted = false;
+  bool _activePageScroll = false;
+  RenderSkylineBox? _activeSwiperBox;
+  RenderSkylineBox? _activeSheetBox;
+  int _activeGestureAxes = 0;
+  int _lastPointerMoveDispatchMs = 0;
+
+  void updatePageController(SkylinePageController next) {
+    pageController = next;
+    scrollController.pageController = next;
+    refresherController.pageController = next;
+    swiperController.pageController = next;
+  }
+
+  @override
+  void onScrollPropsUpdated(
+    RenderSkylineBox box,
+    SetScrollPropsOp? prev,
+    SetScrollPropsOp next, {
+    required bool programmaticChanged,
+    required bool refresherChanged,
+  }) {
+    scrollController.handlePropsUpdated(
+      box,
+      prev,
+      next,
+      programmaticChanged: programmaticChanged,
+      refresherChanged: refresherChanged,
+    );
+  }
+
+  @override
+  void onSwiperPropsUpdated(
+    RenderSkylineBox box,
+    SetSwiperPropsOp? prev,
+    SetSwiperPropsOp next, {
+    required bool currentChanged,
+  }) {
+    swiperController.handlePropsUpdated(box, prev, next, currentChanged: currentChanged);
+  }
+
+  @override
+  void onNodeDisposed(int nodeId) {
+    scrollController.handleNodeDisposed(nodeId);
+    refresherController.handleNodeDisposed(nodeId);
+    swiperController.handleNodeDisposed(nodeId);
+    if (_activeScrollBox?.nodeId == nodeId) _activeScrollBox = null;
+    if (_engagedScrollBox?.nodeId == nodeId) _engagedScrollBox = null;
+    if (_activeSwiperBox?.nodeId == nodeId) _activeSwiperBox = null;
+    if (_activeSheetBox?.nodeId == nodeId) _activeSheetBox = null;
+  }
+
+  void handlePointerDown(PointerDownEvent e) {
+    scrollController.stopFling();
+    final rootBox = pageController.rootRenderBox;
+    scrollController.syncPageScrollToEngine(
+      rootBox.pageScrollTop.clamp(0.0, rootBox.maxPageScrollTop),
+      force: true,
+    );
+    final rootChild = rootBox.rootChild;
+    final Offset contentPos = e.localPosition + Offset(0, rootBox.pageScrollTop);
+    final hit = rootChild?.hitTestSkylineNode(contentPos);
+    _arena.begin(
+      e.pointer,
+      e.localPosition,
+      e.timeStamp.inMilliseconds,
+      canEdgeSwipeBack: canEdgeSwipeBack,
+    );
+    _activeGestureAxes = pageController.queryGestureAxesAt?.call(e.localPosition) ?? 0;
+    _activeScrollBox = rootChild?.findScrollViewAt(contentPos);
+    _engagedScrollBox = null;
+    _engagedScrollAxis = null;
+    _dragStartedEmitted = false;
+    _activeSwiperBox = rootChild?.findSwiperAt(contentPos);
+    if (_activeSwiperBox != null) {
+      swiperController.cancelAnimationFor(_activeSwiperBox!);
+    }
+    _activeSheetBox = rootChild?.findDraggableSheetAt(contentPos);
+    final bool gestureOwnsVertical = (_activeGestureAxes & 2) != 0;
+    _activePageScroll =
+        !gestureOwnsVertical &&
+        findScrollableOnAxis(_activeScrollBox, Axis.vertical) == null &&
+        rootBox.maxPageScrollTop > 1.0;
+
+    pageController.onPointerEvent?.call(
+      tinySkylineEvtPointerDown,
+      hit?.nodeId ?? invalidNodeId,
+      e.localPosition,
+      e.pointer,
+      scale: _arena.currentScale,
+      pointerCount: _arena.pointerCount,
+    );
+  }
+
+  void handlePointerMove(PointerMoveEvent e) {
+    if (!_arena.activePointers.containsKey(e.pointer)) return;
+    final Offset step = _arena.update(e.pointer, e.localPosition, e.timeStamp.inMilliseconds);
+
+    final sw = _activeSwiperBox;
+    final sh = _activeSheetBox;
+
+    final bool swiperMatchesAxis = sw != null &&
+        sw.swiperState != null &&
+        ((sw.swiperState!.props.vertical && _arena.axisLock == GestureAxisLock.vertical) ||
+            (!sw.swiperState!.props.vertical && _arena.axisLock == GestureAxisLock.horizontal));
+
+    bool consumedByNativeScroll = false;
+
+    if (swiperMatchesAxis) {
+      swiperController.handleDragUpdate(sw, step);
+      consumedByNativeScroll = true;
+    } else if (sh != null &&
+        sh.sheetState != null &&
+        _arena.axisLock == GestureAxisLock.vertical) {
+      final vpH = pageController.rootRenderBox.hasSize
+          ? pageController.rootRenderBox.size.height
+          : 667.0;
+      final nextSize = sh.sheetState!.applyDragDelta(step.dy, vpH);
+      pageController.onSheetSizeChanged?.call(sh.nodeId, nextSize);
+      sh.markNeedsPaint();
+      consumedByNativeScroll = true;
+    } else if (_arena.axisLock != GestureAxisLock.undecided) {
+      final Axis lockedAxis = _arena.axisLock == GestureAxisLock.horizontal
+          ? Axis.horizontal
+          : Axis.vertical;
+      final bool gestureOwnsAxis = lockedAxis == Axis.horizontal
+          ? (_activeGestureAxes & 1) != 0
+          : (_activeGestureAxes & 2) != 0;
+      if (!gestureOwnsAxis) {
+        final double axisDelta = lockedAxis == Axis.horizontal ? -step.dx : -step.dy;
+        final sv = _engagedScrollBox != null && _engagedScrollAxis == lockedAxis
+            ? _engagedScrollBox
+            : findScrollableOnAxis(_activeScrollBox, lockedAxis);
+
+        if (sv != null && sv.scrollProps != null) {
+          consumedByNativeScroll = true;
+          if (!_dragStartedEmitted) {
+            _dragStartedEmitted = true;
+            pageController.onScrollLifecycleEvent?.call(
+              sv.nodeId,
+              tinySkylineEvtDragStart,
+              sv.scrollLeft,
+              sv.scrollTop,
+            );
+          }
+          final RenderSkylineBox movedBox =
+              scrollController.applyAxisScrollDelta(sv, lockedAxis, axisDelta);
+          _engagedScrollBox = movedBox;
+          _engagedScrollAxis = lockedAxis;
+          final int nowMs = DateTime.now().millisecondsSinceEpoch;
+          if (nowMs - _lastPointerMoveDispatchMs >= 16) {
+            _lastPointerMoveDispatchMs = nowMs;
+            pageController.onScrollLifecycleEvent?.call(
+              movedBox.nodeId,
+              tinySkylineEvtDragging,
+              movedBox.scrollLeft,
+              movedBox.scrollTop,
+              deltaX: lockedAxis == Axis.horizontal ? step.dx : 0.0,
+              deltaY: lockedAxis == Axis.vertical ? step.dy : 0.0,
+            );
+          }
+        } else if (lockedAxis == Axis.vertical && _activePageScroll) {
+          consumedByNativeScroll = true;
+          scrollController.applyPageRootDelta(axisDelta);
+        }
+      }
+    }
+
+    if (consumedByNativeScroll) return;
+
+    final int nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (nowMs - _lastPointerMoveDispatchMs < 16) return;
+    _lastPointerMoveDispatchMs = nowMs;
+
+    final rootBox = pageController.rootRenderBox;
+    final hit =
+        rootBox.rootChild?.hitTestSkylineNode(e.localPosition + Offset(0, rootBox.pageScrollTop));
+    pageController.onPointerEvent?.call(
+      tinySkylineEvtPointerMove,
+      hit?.nodeId ?? invalidNodeId,
+      e.localPosition,
+      e.pointer,
+      scale: _arena.currentScale,
+      pointerCount: _arena.pointerCount,
+    );
+  }
+
+  void handlePointerUp(PointerUpEvent e) {
+    if (!_arena.activePointers.containsKey(e.pointer)) return;
+    final bool wasDragged = _arena.movedBeyondSlop;
+    final velocity = _arena.velocityPxPerSec;
+    final double scale = _arena.currentScale;
+    final int count = _arena.pointerCount;
+    final sv = _engagedScrollBox ?? _activeScrollBox;
+    final axis = _engagedScrollAxis ??
+        (_arena.axisLock == GestureAxisLock.horizontal ? Axis.horizontal : Axis.vertical);
+    final bool dragWasEmitted = _dragStartedEmitted;
+    final bool wasPageScroll = _activePageScroll && _engagedScrollBox == null;
+    final sw = _activeSwiperBox;
+    final sh = _activeSheetBox;
+    final bool doubleTapped = _arena.endPointer(
+      e.pointer,
+      e.localPosition,
+      e.timeStamp.inMilliseconds,
+    );
+    if (_arena.pointerCount == 0) {
+      _resetGestureTargets();
+    }
+
+    final bool wasSwiperDragged =
+        sw != null && sw.swiperState != null && sw.swiperState!.dragOffset.abs() > 0.5;
+
+    if (!wasSwiperDragged && sv != null && sv.scrollProps != null) {
+      scrollController.handleScrollViewRelease(
+        sv: sv,
+        axis: axis,
+        velocity: velocity,
+        wasDragged: wasDragged,
+        dragWasEmitted: dragWasEmitted,
+      );
+    } else if (!wasSwiperDragged && wasPageScroll && wasDragged) {
+      scrollController.handlePageRootRelease(velocity);
+    }
+
+    if (wasSwiperDragged) {
+      swiperController.handleRelease(sw, velocity);
+    } else if (!wasDragged && sw != null && sw.swiperState != null) {
+      swiperController.handleIndicatorTap(sw, e.localPosition);
+    }
+    if (sh != null && sh.sheetState != null && wasDragged) {
+      final snapped = sh.sheetState!.snapIfEnabled();
+      pageController.onSheetSizeChanged?.call(sh.nodeId, snapped);
+      sh.markNeedsPaint();
+    }
+
+    final rootBox = pageController.rootRenderBox;
+    scrollController.syncPageScrollToEngine(
+      rootBox.pageScrollTop.clamp(0.0, rootBox.maxPageScrollTop),
+      force: true,
+    );
+    final hit =
+        rootBox.rootChild?.hitTestSkylineNode(e.localPosition + Offset(0, rootBox.pageScrollTop));
+    final int nodeId = hit?.nodeId ?? invalidNodeId;
+    pageController.onPointerEvent?.call(
+      tinySkylineEvtPointerUp,
+      nodeId,
+      e.localPosition,
+      e.pointer,
+      scale: scale,
+      pointerCount: count,
+      doubleTap: doubleTapped,
+    );
+    if (!wasDragged) {
+      if (hit != null && hit.kind == RenderNodeKind.input && hit.inputProps?.disabled != true) {
+        pageController.focusInput(hit.nodeId);
+      } else if (pageController.focusedInputNodeId != null) {
+        pageController.focusInput(null);
+      }
+      pageController.onPointerEvent?.call(
+        tinySkylineEvtTap,
+        nodeId,
+        e.localPosition,
+        e.pointer,
+        doubleTap: doubleTapped,
+      );
+    }
+  }
+
+  void handlePointerCancel(PointerCancelEvent e) {
+    if (_arena.activePointerId != e.pointer) return;
+    final sv = _engagedScrollBox ?? _activeScrollBox;
+    if (sv != null && !sv.isDisposed) {
+      if (_dragStartedEmitted) {
+        pageController.onScrollLifecycleEvent?.call(
+          sv.nodeId,
+          tinySkylineEvtDragEnd,
+          sv.scrollLeft,
+          sv.scrollTop,
+        );
+      }
+      refresherController.handleCancel(sv);
+    }
+    _arena.reset();
+    _resetGestureTargets();
+    pageController.onPointerEvent?.call(
+      tinySkylineEvtPointerCancel,
+      invalidNodeId,
+      e.localPosition,
+      e.pointer,
+    );
+  }
+
+  void handlePointerSignal(PointerSignalEvent e) {
+    if (e is PointerScrollEvent) {
+      scrollController.handlePointerScroll(e);
+    }
+  }
+
+  void _resetGestureTargets() {
+    _activeScrollBox = null;
+    _engagedScrollBox = null;
+    _engagedScrollAxis = null;
+    _dragStartedEmitted = false;
+    _activePageScroll = false;
+    _activeSwiperBox = null;
+    swiperController.clearDraggingBox();
+    _activeSheetBox = null;
+    _activeGestureAxes = 0;
+  }
+}

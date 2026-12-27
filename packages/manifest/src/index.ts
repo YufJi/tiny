@@ -12,6 +12,7 @@ export * from './builtin-capabilities.js'
 export * from './asset-path.js'
 export * from './diagnostic-codes.js'
 export * from './skyline.js'
+export * from './worklet.js'
 
 /**
  * Read `app.json.window` from an effective configuration. Kept in the shared

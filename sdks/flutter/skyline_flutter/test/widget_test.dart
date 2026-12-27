@@ -1,9 +1,7 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:skyline_flutter/core/ffi_bindings.dart';
-import 'package:skyline_flutter/core/render_op.dart';
-import 'package:skyline_flutter/skyline_live.dart';
+import 'package:skyline_flutter/skyline_flutter.dart';
 
 void main() {
   testWidgets('Persistent RenderSkylineBox paints CSS box, unified ui.Paragraph text, and SVG ::before', (

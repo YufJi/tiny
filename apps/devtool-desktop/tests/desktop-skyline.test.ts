@@ -244,7 +244,7 @@ describe('@tiny/devtool-desktop (ADR-0036 Phase 4)', () => {
       backend!.appendBincodeStylesheet!('page-1', 'pages/home/index.wxss', bincode, 0)
       backend!.applyOperations('page-1', [
         { op: 'createElement', id: 'root', tag: 'page', stylingName: 'page' },
-        { op: 'setRoot', id: 'root' } as never,
+        { op: 'setRoot', id: 'root' },
         { op: 'createElement', id: 'card-1', tag: 'view', stylingName: 'view' },
         { op: 'addClass', id: 'card-1', value: 'card' },
         { op: 'appendChild', parent: 'root', child: 'card-1' },

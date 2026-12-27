@@ -63,6 +63,10 @@ export type NodeOperation =
     id: NodeOpId
   }
   | {
+    op: 'setRoot'
+    id: NodeOpId
+  }
+  | {
     op: 'setComponentPath'
     id: NodeOpId
     path: string
