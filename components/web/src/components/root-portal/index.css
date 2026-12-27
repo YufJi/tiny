@@ -1,4 +1,28 @@
 /*
- * WeChat 2.33.0 declares no `wx-root-portal` / `wx-root-portal-content` CSS.
- * The content element only gets an inline `top: 0` from the template engine.
+ * Mirrors WeChat 3.17.5 `WAWebview.js` + Skyline `WASkylineStyle` portal rules.
+ * When `enable=true`, the host collapses (`wx-root-portal-display-none`) and
+ * `tiny-root-portal-content` mounts as a full-viewport overlay on
+ * `document.documentElement` with pass-through backdrop (`pointer-events: none`)
+ * and interactive direct children (`pointer-events: auto`).
  */
+.wx-root-portal-display-none {
+  display: none;
+}
+
+tiny-root-portal-content[data-portal-enabled="true"] {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 9999;
+  pointer-events: none;
+}
+
+tiny-root-portal-content[data-portal-enabled="true"] > * {
+  pointer-events: auto;
+}
+
+tiny-root-portal-content[data-portal-enabled="false"] {
+  display: contents;
+}

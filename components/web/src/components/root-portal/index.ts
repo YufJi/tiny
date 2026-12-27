@@ -42,6 +42,7 @@ export function defineRootPortal(ctx: BuiltinContext): BuiltinDefinition {
       },
       attached() {
         const runtime = this as unknown as RootPortalRuntime
+        runtime._lastEnable = Boolean(this.data.enable)
         const content = (this as unknown as {
           contentElement: () => HTMLElement | null
         }).contentElement()
@@ -61,7 +62,7 @@ export function defineRootPortal(ctx: BuiltinContext): BuiltinDefinition {
         }
         runtime._pageReRenderListener = undefined
         ;(this as unknown as { detachContent: (enable: boolean) => void })
-          .detachContent(Boolean(this.data.enable))
+          .detachContent(Boolean(runtime._lastEnable ?? this.data.enable))
       },
     },
     methods: {
@@ -87,14 +88,18 @@ export function defineRootPortal(ctx: BuiltinContext): BuiltinDefinition {
         const runtime = this as unknown as RootPortalRuntime
         if (runtime._contentAttached) return
         runtime._contentAttached = true
+        runtime._lastEnable = enable
         const host = (this as unknown as { hostElement: () => HTMLElement | null }).hostElement()
         const content = (this as unknown as {
           contentElement: () => HTMLElement | null
         }).contentElement()
         if (!content) return
+        content.setAttribute('data-portal-enabled', enable ? 'true' : 'false')
         if (enable && typeof document !== 'undefined') {
+          host?.classList.add('wx-root-portal-display-none')
           document.documentElement.appendChild(content)
         } else if (host) {
+          host.classList.remove('wx-root-portal-display-none')
           host.appendChild(content)
         }
       },
@@ -106,6 +111,7 @@ export function defineRootPortal(ctx: BuiltinContext): BuiltinDefinition {
         const content = (this as unknown as {
           contentElement: () => HTMLElement | null
         }).contentElement()
+        host?.classList.remove('wx-root-portal-display-none')
         if (!content) return
         if (enable && typeof document !== 'undefined') {
           if (content.parentNode === document.documentElement) {
