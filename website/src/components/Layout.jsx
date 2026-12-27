@@ -52,7 +52,7 @@ export default function Layout({ route, children }) {
                 {label}
               </a>
             ))}
-            <a className="nav-github" href="https://github.com/YufJi/tiny">GitHub ↗</a>
+            <a className="nav-github" href="https://github.com/tiny-devkit/tiny">GitHub ↗</a>
           </nav>
         </div>
       </header>
@@ -66,7 +66,7 @@ export default function Layout({ route, children }) {
             {footerLinks.map(([page, href, label]) => (
               <a key={page.route} href={href}>{label}</a>
             ))}
-            <a href="https://github.com/YufJi/tiny">GitHub</a>
+            <a href="https://github.com/tiny-devkit/tiny">GitHub</a>
           </div>
         </div>
       </footer>

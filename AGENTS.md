@@ -305,7 +305,7 @@ Reuse a running host with
 
 ### Issue tracker
 
-Issues live in GitHub Issues for `YufJi/tiny` and are managed with the `gh` CLI.
+Issues live in GitHub Issues for `tiny-devkit/tiny` and are managed with the `gh` CLI.
 See `docs/agents/issue-tracker.md`.
 
 ### Triage labels

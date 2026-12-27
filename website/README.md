@@ -106,7 +106,7 @@ pnpm site:build                          # local, base "/"
 TINY_SITE_BASE=/tiny/ pnpm site:preview  # preview at http://127.0.0.1:4173/tiny/
 ```
 
-`TINY_SITE_URL` (default `https://yufji.github.io/tiny/`) controls the absolute
+`TINY_SITE_URL` (default `https://tiny-devkit.github.io/tiny/`) controls the absolute
 URLs in `sitemap.xml`, `llms.txt` and canonical tags.
 
 ## Embedded devtool
@@ -142,4 +142,4 @@ output, and uploads `website/dist` as the Pages artifact.
 
 1. Push to `next` or run the workflow manually.
 2. Set **Pages → Source → GitHub Actions** in repository settings.
-3. Expected URL: `https://yufji.github.io/tiny/`.
+3. Expected URL: `https://tiny-devkit.github.io/tiny/`.

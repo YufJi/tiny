@@ -259,5 +259,5 @@ host-web、components-web、注入能力和接入步骤。
 ::::
 
 :::callout{title="仓库"}
-[github.com/YufJi/tiny](https://github.com/YufJi/tiny) · [验收指南](https://github.com/YufJi/tiny/blob/next/docs/acceptance.md) · [架构决策记录](https://github.com/YufJi/tiny/tree/next/docs/adr)
+[github.com/tiny-devkit/tiny](https://github.com/tiny-devkit/tiny) · [验收指南](https://github.com/tiny-devkit/tiny/blob/next/docs/acceptance.md) · [架构决策记录](https://github.com/tiny-devkit/tiny/tree/next/docs/adr)
 :::

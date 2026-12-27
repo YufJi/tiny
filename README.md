@@ -4,11 +4,11 @@
 
 # Tiny - 小程序引擎
 
-[![CI](https://github.com/YufJi/tiny/actions/workflows/ci.yml/badge.svg?branch=next)](https://github.com/YufJi/tiny/actions/workflows/ci.yml)
+[![CI](https://github.com/tiny-devkit/tiny/actions/workflows/ci.yml/badge.svg?branch=next)](https://github.com/tiny-devkit/tiny/actions/workflows/ci.yml)
 
 基于 [glass-easel](https://github.com/wechat-miniprogram/glass-easel) 的小程序引擎：service 单权威树 + 无模板宿主渲染镜像（ADR-0035）、版本化 bridge 协议、独立编译器，以及浏览器调试器。
 
-**在线体验**：[Tiny 调试器在线版](https://yufji.github.io/tiny/devtool/index.html)，无需本地构建，可直接选择 `tests/apps` / `tests/e2e` 下的示例应用运行。
+**在线体验**：[Tiny 调试器在线版](https://tiny-devkit.github.io/tiny/devtool/index.html)，无需本地构建，可直接选择 `tests/apps` / `tests/e2e` 下的示例应用运行。
 
 ## 一份代码，多端渲染
 
@@ -281,7 +281,7 @@ pnpm --filter @tiny/host-web test
 
 ## 文档
 
-- [在线架构站点](https://yufji.github.io/tiny/)
+- [在线架构站点](https://tiny-devkit.github.io/tiny/)
 - [文档索引](docs/README.md)：验收指南、微信对齐度、组件对齐状态、ADR
 - [上下文地图](CONTEXT-MAP.md)
 - [Agent 指南](AGENTS.md)

@@ -19,11 +19,11 @@ const sourceDir = path.join(repoDir, 'docs', 'site')
 const serverEntry = path.join(rootDir, '.cache', 'ssr', 'entry-server.js')
 
 const SITE_NAME = 'Tiny 小程序引擎'
-const REPO_URL = 'https://github.com/YufJi/tiny'
+const REPO_URL = 'https://github.com/tiny-devkit/tiny'
 
 const withTrailingSlash = (value) => (value.endsWith('/') ? value : `${value}/`)
 const siteBase = withTrailingSlash(process.env.TINY_SITE_BASE || '/')
-const siteUrl = withTrailingSlash(process.env.TINY_SITE_URL || 'https://yufji.github.io/tiny/')
+const siteUrl = withTrailingSlash(process.env.TINY_SITE_URL || 'https://tiny-devkit.github.io/tiny/')
 
 const escapeHtml = (value) =>
   value

@@ -10,7 +10,7 @@ actions:
   - ['打开在线调试器', '#/debugger', 'ghost']
   - ['了解宿主适配', '#/hosts', 'ghost']
   - ['阅读 Bridge 协议', '#/protocol', 'ghost']
-  - ['GitHub 仓库 ↗', 'https://github.com/YufJi/tiny', 'ghost']
+  - ['GitHub 仓库 ↗', 'https://github.com/tiny-devkit/tiny', 'ghost']
 stats:
   - ['1', 'WXML 权威树']
   - ['16', '工作区包']
@@ -248,7 +248,7 @@ pnpm check:runtime-purity
 ```
 
 ::::actions
-:button[打开仓库]{href="https://github.com/YufJi/tiny" variant="primary"}
+:button[打开仓库]{href="https://github.com/tiny-devkit/tiny" variant="primary"}
 :button[查看测试矩阵]{href="#/testing" variant="ghost"}
 ::::
 :::::
