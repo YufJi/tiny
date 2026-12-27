@@ -1202,6 +1202,7 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
       }
       if let targetPageId {
         (surfaces[targetPageId] as? NativeRenderSurface)?.webView.endEditing(true)
+        (surfaces[targetPageId] as? SkylineRenderSurface)?.hideKeyboard()
       }
       if let keyboard = nativeKeyboard,
          requestedOwnerId == nil || keyboard.ownerId == requestedOwnerId {
@@ -1279,7 +1280,7 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
       self?.pickerColumns.append(["column": column, "value": row])
     }
     nativePicker = picker
-    presenter.present(picker, animated: true)
+    presenter.present(picker, animated: presenter.view.window?.windowScene != nil)
     _ = pageId
   }
 
@@ -2729,6 +2730,9 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
         ])
       case "keyboard.hide":
         nativeKeyboard?.endEditing()
+        if let pid = pageId ?? activePageId {
+          (surfaces[pid] as? SkylineRenderSurface)?.hideKeyboard()
+        }
         try core?.platformResult(requestId: requestId, result: ["errMsg": "hideKeyboard:ok"])
       case "clipboard.set":
         UIPasteboard.general.string = params["data"] as? String ?? ""

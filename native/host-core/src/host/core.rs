@@ -41,6 +41,12 @@ enum PendingCommand {
     RestorePageState,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HostRequestOrigin {
+    Render,
+    Service,
+}
+
 #[derive(Debug, Clone)]
 struct PendingEvent {
     domain: ProtocolDomain,
@@ -64,7 +70,7 @@ pub struct HostCore {
     pending_api_control: HashMap<String, ProtocolMessage>,
     pending_platform_calls: HashMap<String, ProtocolMessage>,
     pending_render_calls: HashMap<String, ProtocolMessage>,
-    pending_render_host_requests: HashMap<String, ProtocolMessage>,
+    pending_render_host_requests: HashMap<String, (HostRequestOrigin, ProtocolMessage)>,
     pending_service_calls: HashMap<String, Vec<ProtocolMessage>>,
     pages: HashMap<String, PageState>,
     pending_pages: HashMap<String, String>,
@@ -587,7 +593,7 @@ impl HostCore {
         self.pending_service_calls.remove(page_id);
         self.pending_events.remove(page_id);
         self.pending_render_host_requests
-            .retain(|_, request| request.page_id.as_deref() != Some(page_id));
+            .retain(|_, (_, request)| request.page_id.as_deref() != Some(page_id));
         self.page_stack.retain(|id| id != page_id);
         if self.active_page.as_deref() == Some(page_id) {
             self.active_page = self.page_stack.last().cloned();
@@ -791,6 +797,10 @@ impl HostCore {
                 BridgeEvent::Call(message) => {
                     if message.domain == ProtocolDomain::Api {
                         self.on_api_call(message, now_ms, actions);
+                    } else if message.domain == ProtocolDomain::Tree
+                        && message.method == "hostRequest"
+                    {
+                        self.on_host_request(&message, HostRequestOrigin::Service, now_ms, actions);
                     } else {
                         self.forward_service_call(message, now_ms, actions);
                     }
@@ -994,7 +1004,7 @@ impl HostCore {
                 }
                 BridgeEvent::Call(message) => {
                     if message.domain == ProtocolDomain::Tree && message.method == "hostRequest" {
-                        self.on_render_host_request(&message, now_ms, actions);
+                        self.on_host_request(&message, HostRequestOrigin::Render, now_ms, actions);
                     } else {
                         self.unhandled_message("render", &message, actions);
                     }
@@ -1184,9 +1194,10 @@ impl HostCore {
         }
     }
 
-    fn on_render_host_request(
+    fn on_host_request(
         &mut self,
         message: &ProtocolMessage,
+        origin: HostRequestOrigin,
         now_ms: u64,
         actions: &mut Vec<HostAction>,
     ) {
@@ -1198,27 +1209,35 @@ impl HostCore {
             .to_string();
         let params = payload.get("payload").cloned().unwrap_or(Value::Null);
         if method.is_empty() {
-            if let Some(page) = self
-                .pages
-                .get_mut(message.page_id.as_deref().unwrap_or(""))
-            {
-                let _ = page.bridge.reply(
-                    message,
-                    None,
-                    Some((
-                        "HANDLER_ERROR".to_string(),
-                        "missing host request method".to_string(),
-                    )),
-                    now_ms,
-                );
+            let err = Some((
+                "HANDLER_ERROR".to_string(),
+                "missing host request method".to_string(),
+            ));
+            match origin {
+                HostRequestOrigin::Service => {
+                    let _ = self.service.reply(message, None, err, now_ms);
+                }
+                HostRequestOrigin::Render => {
+                    if let Some(page) = self
+                        .pages
+                        .get_mut(message.page_id.as_deref().unwrap_or(""))
+                    {
+                        let _ = page.bridge.reply(message, None, err, now_ms);
+                    }
+                }
             }
             return;
         }
+        let page_id = message
+            .page_id
+            .clone()
+            .or_else(|| self.active_page.clone())
+            .unwrap_or_default();
         self.pending_render_host_requests
-            .insert(message.message_id.clone(), message.clone());
+            .insert(message.message_id.clone(), (origin, message.clone()));
         actions.push(HostAction::RenderHostRequest {
             request_id: message.message_id.clone(),
-            page_id: message.page_id.clone().unwrap_or_default(),
+            page_id,
             method,
             payload: params,
         });
@@ -1231,35 +1250,46 @@ impl HostCore {
         now_ms: u64,
         actions: &mut Vec<HostAction>,
     ) {
-        let Some(request) = self.pending_render_host_requests.remove(request_id) else {
-            return;
-        };
-        let Some(page_id) = request.page_id.clone() else {
-            return;
-        };
-        let Some(page) = self.pages.get_mut(&page_id) else {
-            self.diagnostic(
-                "error",
-                &format!("render host request page {page_id} is gone"),
-                Some(&page_id),
-                actions,
-            );
+        let Some((origin, request)) = self.pending_render_host_requests.remove(request_id) else {
             return;
         };
         let (value, error) = match result {
             Ok(value) => (Some(value), None),
-            Err(error) => (
-                None,
-                Some(("HANDLER_ERROR".to_string(), error)),
-            ),
+            Err(error) => (None, Some(("HANDLER_ERROR".to_string(), error))),
         };
-        if let Err(error) = page.bridge.reply(&request, value, error, now_ms) {
-            self.diagnostic(
-                "error",
-                &format!("render host reply failed: {error}"),
-                Some(&page_id),
-                actions,
-            );
+        match origin {
+            HostRequestOrigin::Service => {
+                if let Err(error) = self.service.reply(&request, value, error, now_ms) {
+                    self.diagnostic(
+                        "error",
+                        &format!("service host reply failed: {error}"),
+                        request.page_id.as_deref(),
+                        actions,
+                    );
+                }
+            }
+            HostRequestOrigin::Render => {
+                let Some(page_id) = request.page_id.clone() else {
+                    return;
+                };
+                let Some(page) = self.pages.get_mut(&page_id) else {
+                    self.diagnostic(
+                        "error",
+                        &format!("render host request page {page_id} is gone"),
+                        Some(&page_id),
+                        actions,
+                    );
+                    return;
+                };
+                if let Err(error) = page.bridge.reply(&request, value, error, now_ms) {
+                    self.diagnostic(
+                        "error",
+                        &format!("render host reply failed: {error}"),
+                        Some(&page_id),
+                        actions,
+                    );
+                }
+            }
         }
     }
 

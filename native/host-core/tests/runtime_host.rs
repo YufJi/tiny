@@ -929,3 +929,43 @@ fn resolves_skyline_renderer_per_page_from_manifest() {
             if page_id == "page-1" && path == "pages/skyline" && renderer == "skyline"
     )));
 }
+
+#[test]
+fn service_host_request_round_trips_for_skyline_picker() {
+    let mut host = HostCore::new(config());
+    let _ = host.start(17_000);
+    let call = message(
+        ProtocolKind::Call,
+        ProtocolDomain::Tree,
+        "hostRequest",
+        ProtocolRole::Service,
+        ProtocolRole::Host,
+        json!({
+            "method": "showPicker",
+            "payload": { "mode": "selector", "range": ["A", "B"], "value": 0 }
+        }),
+        Some("page-1"),
+        None,
+    );
+    let request_id = call.message_id.clone();
+    let actions = host.handle_event(HostEvent::ServiceFrame(frame(vec![call])), 17_010);
+    assert!(actions.iter().any(|action| matches!(
+        action,
+        HostAction::RenderHostRequest { request_id: id, page_id, method, .. }
+            if id == &request_id && page_id == "page-1" && method == "showPicker"
+    )));
+
+    let actions = host.handle_event(
+        HostEvent::RenderHostResult {
+            request_id,
+            result: Ok(json!({ "status": "ok", "value": "1" })),
+        },
+        17_020,
+    );
+    let reply = only_frame_message(&actions, true);
+    assert_eq!(reply.kind, ProtocolKind::Reply);
+    assert_eq!(reply.domain, ProtocolDomain::Tree);
+    assert_eq!(reply.method, "hostRequest");
+    assert_eq!(reply.payload.as_ref().unwrap()["result"]["status"], "ok");
+    assert_eq!(reply.payload.as_ref().unwrap()["result"]["value"], "1");
+}
