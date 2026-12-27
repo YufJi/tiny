@@ -190,4 +190,35 @@ final class SkylineModulesTests: XCTestCase {
     )
     XCTAssertEqual(evtOut, "{\"sharedUpdates\":{\"1\":48}}")
   }
+
+  @MainActor
+  func testPageContainerViewIsolatesDefaultAndCustomNavLayout() {
+    let defaultContent = UIView()
+    let defaultContainer = TinyPageContainerView(
+      contentView: defaultContent,
+      safeAreaTop: 59,
+      nav: NavState(custom: false, backgroundColor: "#ffffff", textStyle: "black"),
+      title: "Home",
+      canBack: false,
+      onBack: {}
+    )
+    defaultContainer.frame = CGRect(x: 0, y: 0, width: 430, height: 932)
+    defaultContainer.layoutIfNeeded()
+    XCTAssertEqual(defaultContent.frame, CGRect(x: 0, y: 103, width: 430, height: 829))
+
+    let customContent = UIView()
+    let customContainer = TinyPageContainerView(
+      contentView: customContent,
+      safeAreaTop: 59,
+      nav: NavState(custom: true, backgroundColor: "#ffffff", textStyle: "black"),
+      title: "Skyline",
+      canBack: true,
+      onBack: {}
+    )
+    customContainer.frame = CGRect(x: 0, y: 0, width: 430, height: 932)
+    customContainer.layoutIfNeeded()
+    XCTAssertEqual(customContent.frame, CGRect(x: 0, y: 0, width: 430, height: 932))
+    // Default container stays untouched at y=103 even alongside a custom page.
+    XCTAssertEqual(defaultContent.frame.origin.y, 103)
+  }
 }

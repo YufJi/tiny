@@ -60,6 +60,7 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
   private var initialPageId: String?
   private var smokeNavigationStarted = false
   private var surfaces: [String: any TinyRenderSurface] = [:]
+  private var pageContainers: [String: TinyPageContainerView] = [:]
   private var storage: [String: Any] = [:]
   /// Scopes granted through `identity.authorize`, the iOS mock of WeChat's
   /// permission model.
@@ -658,6 +659,10 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
       surface.destroy()
     }
     surfaces.removeAll()
+    for pageContainer in pageContainers.values {
+      pageContainer.removeFromSuperview()
+    }
+    pageContainers.removeAll()
     deferredDestroyIds.removeAll()
     pendingKeyboardRequests.removeAll()
     keyboardHeight = 0
@@ -707,13 +712,26 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
   }
 
   func createPage(pageId: String, path: String, renderer: String) {
+    let navConfig = resolveNavConfig(forPath: path)
     let surface: any TinyRenderSurface
     if renderer == "skyline" {
       do {
-        // Consecutive Skyline pages share one FlutterEngine session (enabling
-        // cross-page Hero flights and CustomRoute transitions); mixed WebView
-        // stacks spawn a lightweight child engine from FlutterEngineGroup.
-        let activeSkylineSession = (activePageId.flatMap { surfaces[$0] } as? SkylineRenderSurface)?.session
+        // Consecutive Skyline pages with matching navigationStyle share one
+        // FlutterEngine session (enabling cross-page Hero flights and CustomRoute
+        // transitions); mixed WebView or default<->custom stacks spawn a child engine.
+        let activeSkylineSession: SkylineWindowSession? = {
+          guard let currentId = activePageId, !deferredDestroyIds.contains(currentId) else {
+            return nil
+          }
+          guard
+            let sky = surfaces[currentId] as? SkylineRenderSurface,
+            !sky.session.isDisposed,
+            pageContainers[currentId]?.isCustomNavigation == navConfig.nav.custom
+          else {
+            return nil
+          }
+          return sky.session
+        }()
         let skySurface = try SkylineRenderSurface(
           pageId: pageId,
           appId: app.id,
@@ -737,8 +755,6 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
         templatesSource: renderTemplatesSource
       )
     }
-    surface.view.frame = container.bounds
-    surface.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     surface.onFrame = { [weak self] frame in
       guard let self, let core = self.core else { return }
       do {
@@ -762,10 +778,36 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
     }
     deferredDestroyIds.remove(pageId)
     surfaces[pageId] = surface
-    container.addSubview(surface.view)
-    surface.setVisible(false)
+    let stackCount = core?.pageStack().count ?? 0
+    let pageContainer = TinyPageContainerView(
+      contentView: surface.view,
+      safeAreaTop: hostInfo.safeAreaTop,
+      nav: navConfig.nav,
+      title: navConfig.title,
+      canBack: stackCount > 1,
+      onBack: { [weak self] in self?.back(delta: 1) }
+    )
+    pageContainer.frame = container.bounds
+    pageContainer.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    pageContainers[pageId] = pageContainer
+    container.addSubview(pageContainer)
+    pageContainer.layoutIfNeeded()
+    setPageContainerVisible(pageId, visible: false)
     broadcastPageVisibility()
-    _ = path
+  }
+
+  private func pageHostView(for pageId: String) -> UIView? {
+    pageContainers[pageId] ?? surfaces[pageId]?.view
+  }
+
+  private func setPageContainerVisible(_ pageId: String, visible: Bool) {
+    surfaces[pageId]?.setVisible(visible)
+    if let pageContainer = pageContainers[pageId] {
+      pageContainer.isHidden = !visible
+      if visible {
+        pageContainer.alpha = 1
+      }
+    }
   }
 
   func activatePage(pageId: String) {
@@ -790,7 +832,10 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
       initialPageId = pageId
       activePageId = pageId
       displayedStack = newStack
-      newSurface.setVisible(true)
+      setPageContainerVisible(pageId, visible: true)
+      if let hostView = pageHostView(for: pageId) {
+        container.bringSubviewToFront(hostView)
+      }
       broadcastPageVisibility()
       if !finished {
         finished = true
@@ -810,7 +855,7 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
     }
 
     if previousId == pageId {
-      newSurface.setVisible(true)
+      setPageContainerVisible(pageId, visible: true)
       broadcastPageVisibility()
       return
     }
@@ -827,6 +872,7 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
     broadcastPageVisibility()
     animatePageTransition(
       from: oldSurface,
+      oldPageId: previousId,
       to: newSurface,
       kind: kind,
       interactive: interactiveBackActive && interactiveBackPreviousId == pageId,
@@ -860,6 +906,7 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
 
   private func animatePageTransition(
     from oldSurface: (any TinyRenderSurface)?,
+    oldPageId: String?,
     to newSurface: any TinyRenderSurface,
     kind: PageTransitionKind,
     interactive: Bool,
@@ -879,21 +926,24 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
     }
     pageTransitionInProgress = true
     let width = max(container.bounds.width, UIScreen.main.bounds.width)
-    newSurface.setVisible(true)
-    newSurface.view.alpha = 1
+    let newView = pageHostView(for: pageId) ?? newSurface.view
+    let oldView = oldPageId.flatMap { pageHostView(for: $0) } ?? oldSurface?.view
+
+    setPageContainerVisible(pageId, visible: true)
+    newView.alpha = 1
 
     if kind == .fade {
-      newSurface.view.transform = .identity
-      newSurface.view.alpha = 0
-      container.bringSubviewToFront(newSurface.view)
+      newView.transform = .identity
+      newView.alpha = 0
+      container.bringSubviewToFront(newView)
     } else if kind == .push {
-      newSurface.view.transform = CGAffineTransform(translationX: width, y: 0)
-      container.bringSubviewToFront(newSurface.view)
-    } else if let oldSurface {
+      newView.transform = CGAffineTransform(translationX: width, y: 0)
+      container.bringSubviewToFront(newView)
+    } else if let oldView {
       if !interactive {
-        newSurface.view.transform = CGAffineTransform(translationX: -width * 0.32, y: 0)
+        newView.transform = CGAffineTransform(translationX: -width * 0.32, y: 0)
       }
-      container.insertSubview(newSurface.view, belowSubview: oldSurface.view)
+      container.insertSubview(newView, belowSubview: oldView)
     }
 
     let duration = interactive ? 0.22 : 0.32
@@ -902,26 +952,30 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
       delay: 0,
       options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]
     ) {
-      newSurface.view.transform = .identity
-      newSurface.view.alpha = 1
-      if let oldSurface {
+      newView.transform = .identity
+      newView.alpha = 1
+      if let oldView {
         switch kind {
         case .push:
-          oldSurface.view.transform = CGAffineTransform(translationX: -width, y: 0)
+          oldView.transform = CGAffineTransform(translationX: -width * 0.32, y: 0)
         case .pop:
-          oldSurface.view.transform = CGAffineTransform(translationX: width, y: 0)
+          oldView.transform = CGAffineTransform(translationX: width, y: 0)
         case .fade:
-          oldSurface.view.alpha = 0
+          oldView.alpha = 0
         }
       }
     } completion: { [weak self] _ in
       guard let self else { return }
-      oldSurface?.setVisible(false)
-      oldSurface?.view.transform = .identity
-      oldSurface?.view.alpha = 1
-      newSurface.view.transform = .identity
-      newSurface.view.alpha = 1
-      self.container.bringSubviewToFront(newSurface.view)
+      if let oldPageId {
+        self.setPageContainerVisible(oldPageId, visible: false)
+      } else {
+        oldSurface?.setVisible(false)
+      }
+      oldView?.transform = .identity
+      oldView?.alpha = 1
+      newView.transform = .identity
+      newView.alpha = 1
+      self.container.bringSubviewToFront(newView)
       self.pageTransitionInProgress = false
       self.interactiveBackActive = false
       self.interactiveBackPreviousId = nil
@@ -936,6 +990,7 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
   private func finishDeferredDestroys(keeping pageId: String) {
     for id in deferredDestroyIds where id != pageId {
       surfaces.removeValue(forKey: id)?.destroy()
+      pageContainers.removeValue(forKey: id)?.removeFromSuperview()
     }
     deferredDestroyIds.removeAll()
   }
@@ -973,21 +1028,23 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
       interactiveBackCurrentId = currentId
       interactiveBackPreviousId = previousId
       pageTransitionInProgress = true
-      previous.setVisible(true)
-      previous.view.transform = CGAffineTransform(translationX: -width * 0.32, y: 0)
-      container.insertSubview(previous.view, belowSubview: current.view)
+      setPageContainerVisible(previousId, visible: true)
+      if let prevView = pageHostView(for: previousId), let curView = pageHostView(for: currentId) {
+        prevView.transform = CGAffineTransform(translationX: -width * 0.32, y: 0)
+        container.insertSubview(prevView, belowSubview: curView)
+      }
 
     case .changed:
       guard interactiveBackActive,
             let currentId = interactiveBackCurrentId,
             let previousId = interactiveBackPreviousId,
-            let current = surfaces[currentId],
-            let previous = surfaces[previousId]
+            let currentView = pageHostView(for: currentId),
+            let previousView = pageHostView(for: previousId)
       else { return }
       let translation = min(max(gesture.translation(in: container).x, 0), width)
       let progress = translation / width
-      current.view.transform = CGAffineTransform(translationX: translation, y: 0)
-      previous.view.transform = CGAffineTransform(
+      currentView.transform = CGAffineTransform(translationX: translation, y: 0)
+      previousView.transform = CGAffineTransform(
         translationX: -width * 0.32 * (1 - progress),
         y: 0
       )
@@ -995,9 +1052,7 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
     case .ended, .cancelled, .failed:
       guard interactiveBackActive,
             let currentId = interactiveBackCurrentId,
-            let previousId = interactiveBackPreviousId,
-            let current = surfaces[currentId],
-            let previous = surfaces[previousId]
+            let previousId = interactiveBackPreviousId
       else { return }
       let translation = min(max(gesture.translation(in: container).x, 0), width)
       let progress = translation / width
@@ -1009,10 +1064,10 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
                 self.interactiveBackActive,
                 self.activePageId == currentId
           else { return }
-          self.cancelInteractiveBack(current: current, previous: previous, width: width)
+          self.cancelInteractiveBack(currentId: currentId, previousId: previousId, width: width)
         }
       } else {
-        cancelInteractiveBack(current: current, previous: previous, width: width)
+        cancelInteractiveBack(currentId: currentId, previousId: previousId, width: width)
       }
 
     default:
@@ -1021,19 +1076,21 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
   }
 
   private func cancelInteractiveBack(
-    current: any TinyRenderSurface,
-    previous: any TinyRenderSurface,
+    currentId: String,
+    previousId: String,
     width: CGFloat
   ) {
+    let currentView = pageHostView(for: currentId)
+    let previousView = pageHostView(for: previousId)
     pageTransitionInProgress = true
     UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
-      current.view.transform = .identity
-      previous.view.transform = CGAffineTransform(translationX: -width * 0.32, y: 0)
+      currentView?.transform = .identity
+      previousView?.transform = CGAffineTransform(translationX: -width * 0.32, y: 0)
     } completion: { [weak self] _ in
       guard let self else { return }
-      previous.setVisible(false)
-      previous.view.transform = .identity
-      current.view.transform = .identity
+      self.setPageContainerVisible(previousId, visible: false)
+      previousView?.transform = .identity
+      currentView?.transform = .identity
       self.pageTransitionInProgress = false
       self.interactiveBackActive = false
       self.interactiveBackPreviousId = nil
@@ -1102,6 +1159,7 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
       return
     }
     surfaces.removeValue(forKey: pageId)?.destroy()
+    pageContainers.removeValue(forKey: pageId)?.removeFromSuperview()
   }
 
   func setAppVisible(_ visible: Bool) {
@@ -1117,17 +1175,28 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
     }
     if let uiState = buildUIState(details) {
       HostDebug.log("native UIState built \(uiState.path) \(uiState.title)")
+      if let targetPageId = uiState.pageId {
+        if let sky = surfaces[targetPageId] as? SkylineRenderSurface,
+           let sharedOwner = sky.session.hostView.superview as? TinyPageContainerView {
+          sharedOwner.updateNav(nav: uiState.nav, title: uiState.title, canBack: uiState.canBack)
+        } else {
+          pageContainers[targetPageId]?.updateNav(
+            nav: uiState.nav,
+            title: uiState.title,
+            canBack: uiState.canBack
+          )
+        }
+      }
       onUIState?(uiState)
     } else {
       HostDebug.log("native UIState decode failed: \(details)")
     }
   }
 
-  private func buildUIState(_ details: [String: Any]) -> HostUIState? {
-    let stack = details["pageStack"] as? [String] ?? []
-    let currentPath = details["currentPage"] as? String ?? ""
+  private func resolveNavConfig(forPath rawPath: String) -> (title: String, nav: NavState) {
+    let normalized = rawPath.hasPrefix("/") ? String(rawPath.dropFirst()) : rawPath
     let pages = manifest["pages"] as? [[String: Any]] ?? []
-    let page = pages.first { ($0["path"] as? String) == currentPath }
+    let page = pages.first { ($0["path"] as? String) == normalized }
     let appWindow = ((manifest["app"] as? [String: Any])?["configuration"] as? [String: Any])
       .flatMap { $0["effective"] as? [String: Any] } ?? [:]
     let pageConfig = ((page?["configuration"] as? [String: Any])?["effective"] as? [String: Any]) ?? [:]
@@ -1139,6 +1208,13 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
       backgroundColor: (merged["navigationBarBackgroundColor"] as? String) ?? "#ffffff",
       textStyle: (merged["navigationBarTextStyle"] as? String) == "white" ? "white" : "black"
     )
+    return (title: title, nav: nav)
+  }
+
+  private func buildUIState(_ details: [String: Any]) -> HostUIState? {
+    let stack = details["pageStack"] as? [String] ?? []
+    let currentPath = details["currentPage"] as? String ?? ""
+    let navConfig = resolveNavConfig(forPath: currentPath)
     var tabBar: TabBarState?
     if let raw = details["tabBar"],
        JSONSerialization.isValidJSONObject(raw),
@@ -1152,9 +1228,9 @@ final class HostCoreRuntime: NSObject, HostCoreActionSink {
       appId: app.id,
       pageId: stack.last,
       path: currentPath,
-      title: title,
+      title: navConfig.title,
       canBack: stack.count > 1,
-      nav: nav,
+      nav: navConfig.nav,
       tabBar: tabBar
     )
   }

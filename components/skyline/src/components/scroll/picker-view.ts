@@ -279,10 +279,9 @@ export function registerSkylinePickerViewComponents(
           }
           const d = this.data as Record<string, unknown>
           const layoutChanged = Number(d._itemHeight) !== h || Number(d._padHeight) !== pad
-          if (self._isScrolling) {
-            if (layoutChanged) this.setData({ _itemHeight: h, _padHeight: pad })
-            return
-          }
+          // A programmatic value jump from the parent `<picker-view>` always
+          // supersedes any lingering inertia/scrollEnd debounce from a prior drag.
+          self._isScrolling = false
           const targetTop = idx * h
           const needsScroll =
             !self._mountedOnce ||

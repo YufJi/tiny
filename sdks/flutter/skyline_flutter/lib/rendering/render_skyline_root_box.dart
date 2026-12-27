@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/rendering.dart';
 
 import '../protocol/engine_types.dart';
+import 'box_decoration_painter.dart';
 import 'render_skyline_box.dart';
 
 class _SkylineScrollBoundary extends RenderProxyBox {
@@ -134,29 +135,25 @@ class RenderSkylineRootBox extends RenderBox
   @override
   void paint(PaintingContext context, Offset offset) {
     if (_rootSkylineChild == null) return;
-    if (_pageScrollTop.abs() > 0.01) {
-      _pageClipLayer.layer = context.pushClipRect(
-        true,
-        offset,
-        Offset.zero & size,
-        (PaintingContext ctx, Offset off) {
-          _pageTransformLayer.layer = ctx.pushTransform(
-            true,
-            off,
-            Matrix4.translationValues(0.0, -_pageScrollTop, 0.0),
-            (PaintingContext innerCtx, Offset innerOff) {
-              innerCtx.paintChild(_contentBoundary, innerOff);
-            },
-            oldLayer: _pageTransformLayer.layer,
-          );
-        },
-        oldLayer: _pageClipLayer.layer,
-      );
-    } else {
-      _pageClipLayer.layer = null;
-      _pageTransformLayer.layer = null;
-      context.paintChild(_contentBoundary, offset);
-    }
+    final double snappedY = snapToPhysicalPixel(-_pageScrollTop);
+    _pageClipLayer.layer = context.pushClipRect(
+      true,
+      offset,
+      Offset.zero & size,
+      (PaintingContext ctx, Offset off) {
+        _pageTransformLayer.layer = ctx.pushTransform(
+          true,
+          off,
+          Matrix4.translationValues(0.0, snappedY, 0.0),
+          (PaintingContext innerCtx, Offset innerOff) {
+            innerCtx.paintChild(_contentBoundary, innerOff);
+          },
+          oldLayer: _pageTransformLayer.layer,
+        );
+      },
+      clipBehavior: Clip.hardEdge,
+      oldLayer: _pageClipLayer.layer,
+    );
   }
 
   @override

@@ -396,4 +396,106 @@ void main() {
 
     controller.dispose();
   });
+
+  testWidgets('Concurrent programmatic scrollWithAnimation animates all sibling picker-view columns without spurious scroll events', (
+    WidgetTester tester,
+  ) async {
+    final scrollEvents = <String>[];
+    final lifecycleEvents = <int>[];
+
+    final controller = SkylinePageController(
+      calculateLayout: (int rootId, double availW, double availH) => <SkylineLayoutRect>[
+        SkylineLayoutRect(nodeId: 1, left: 0, top: 0, width: availW, height: availH),
+        const SkylineLayoutRect(nodeId: 2, left: 0, top: 0, width: 80, height: 220),
+        const SkylineLayoutRect(nodeId: 12, left: 0, top: 0, width: 80, height: 396),
+        const SkylineLayoutRect(nodeId: 3, left: 80, top: 0, width: 80, height: 220),
+        const SkylineLayoutRect(nodeId: 13, left: 0, top: 0, width: 80, height: 704),
+        const SkylineLayoutRect(nodeId: 4, left: 160, top: 0, width: 80, height: 220),
+        const SkylineLayoutRect(nodeId: 14, left: 0, top: 0, width: 80, height: 484),
+        const SkylineLayoutRect(nodeId: 5, left: 240, top: 0, width: 80, height: 220),
+        const SkylineLayoutRect(nodeId: 15, left: 0, top: 0, width: 80, height: 264),
+      ],
+      onScrollChanged: (int nodeId, double l, double t) {
+        scrollEvents.add('$nodeId:$t');
+      },
+      onScrollLifecycleEvent: (int id, int kind, double l, double t, {double deltaX = 0, double deltaY = 0}) {
+        lifecycleEvents.add(kind);
+      },
+    );
+
+    SetScrollPropsOp colScrollOp(int nodeId, double top, int seq, {bool anim = false}) => SetScrollPropsOp(
+      nodeId: nodeId,
+      scrollX: false,
+      scrollY: true,
+      bounces: true,
+      showScrollbar: false,
+      refresherEnabled: false,
+      scrollWithAnimation: anim,
+      scrollLeft: 0,
+      scrollTop: top,
+      cacheExtent: 0,
+      programmaticScrollSeq: seq,
+      snapInterval: 44.0,
+    );
+
+    controller.applyOps(<RenderOp>[
+      const CreateNodeOp(nodeId: 1, kind: RenderNodeKind.view),
+      for (final id in <int>[2, 3, 4, 5]) ...<RenderOp>[
+        CreateNodeOp(nodeId: id, kind: RenderNodeKind.scrollView),
+        CreateNodeOp(nodeId: id + 10, kind: RenderNodeKind.view),
+        AppendChildOp(parent: 1, child: id),
+        AppendChildOp(parent: id, child: id + 10),
+      ],
+      const SetRootOp(nodeId: 1),
+      colScrollOp(2, 88.0, 0),
+      colScrollOp(3, 0.0, 0),
+      colScrollOp(4, 0.0, 0),
+      colScrollOp(5, 0.0, 0),
+    ]);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: SizedBox(width: 320, height: 220, child: SkylinePageSurface(controller: controller)),
+      ),
+    );
+    await tester.pump();
+
+    // Jump all 4 columns in a single RenderOp batch (like tapping "跳至 2027-06-15 夜晚").
+    controller.applyOps(<RenderOp>[
+      colScrollOp(2, 132.0, 1, anim: true),
+      colScrollOp(3, 220.0, 1, anim: true),
+      colScrollOp(4, 132.0, 1, anim: true),
+      colScrollOp(5, 44.0, 1, anim: true),
+    ]);
+
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+
+    expect(controller.registry[2]!.scrollTop, closeTo(132.0, 0.5));
+    expect(controller.registry[3]!.scrollTop, closeTo(220.0, 0.5));
+    expect(controller.registry[4]!.scrollTop, closeTo(132.0, 0.5));
+    expect(controller.registry[5]!.scrollTop, closeTo(44.0, 0.5));
+    expect(scrollEvents, isEmpty, reason: 'programmatic jump must not echo intermediate scroll events');
+    expect(lifecycleEvents, isEmpty, reason: 'programmatic jump must not emit scrollstart/scrollend');
+
+    // Reset all 4 columns back to default [2, 0, 0, 0] in one batch.
+    controller.applyOps(<RenderOp>[
+      colScrollOp(2, 88.0, 2, anim: true),
+      colScrollOp(3, 0.0, 2, anim: true),
+      colScrollOp(4, 0.0, 2, anim: true),
+      colScrollOp(5, 0.0, 2, anim: true),
+    ]);
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(controller.registry[2]!.scrollTop, closeTo(88.0, 0.5));
+    expect(controller.registry[3]!.scrollTop, closeTo(0.0, 0.5));
+    expect(controller.registry[4]!.scrollTop, closeTo(0.0, 0.5));
+    expect(controller.registry[5]!.scrollTop, closeTo(0.0, 0.5));
+    expect(scrollEvents, isEmpty);
+
+    controller.dispose();
+  });
 }

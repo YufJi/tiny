@@ -13,7 +13,8 @@ import tiny_host_core_ffiFFI
 final class SkylineEnginePool {
   static let shared = SkylineEnginePool()
 
-  private let engineGroup = FlutterEngineGroup(name: "tiny.skyline.group", project: nil)
+  private var engineGroup = FlutterEngineGroup(name: "tiny.skyline.group", project: nil)
+  private var engineGroupNeedsReset = false
   let router = SkylinePageRouter()
 
   private init() {
@@ -35,6 +36,13 @@ final class SkylineEnginePool {
         userInfo: [NSLocalizedDescriptionKey: "tiny_skyline_window_create failed"]
       )
     }
+    if engineGroupNeedsReset {
+      // Replace the FlutterEngineGroup after any engine's destroyContext() so
+      // makeEngine(with:) can never spawn from a zombie engine whose shell was
+      // already torn down ("Spawning from an engine without a shell").
+      engineGroup = FlutterEngineGroup(name: "tiny.skyline.group", project: nil)
+      engineGroupNeedsReset = false
+    }
     let options = FlutterEngineGroupOptions()
     options.entrypoint = "skylineLiveMain"
     var comps = URLComponents()
@@ -45,7 +53,18 @@ final class SkylineEnginePool {
     ]
     options.initialRoute = comps.string ?? "/window/\(winId)"
     let engine = engineGroup.makeEngine(with: options)
-    return SkylineWindowSession(windowId: winId, engine: engine, bounds: bounds)
+    return SkylineWindowSession(
+      windowId: winId,
+      engine: engine,
+      bounds: bounds,
+      onDestroy: { [weak self] in
+        self?.markEngineGroupNeedsReset()
+      }
+    )
+  }
+
+  func markEngineGroupNeedsReset() {
+    engineGroupNeedsReset = true
   }
 
   func registerPageRoute(pageId: String, windowId: UInt32, numericPageId: UInt32) {

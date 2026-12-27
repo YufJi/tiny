@@ -99,6 +99,7 @@ class RenderSkylineBox extends RenderBox
   final LayerHandle<OpacityLayer> _opacityLayer = LayerHandle<OpacityLayer>();
   final LayerHandle<TransformLayer> _transformLayer = LayerHandle<TransformLayer>();
   final LayerHandle<ClipRRectLayer> _clipLayer = LayerHandle<ClipRRectLayer>();
+  final LayerHandle<ClipRectLayer> _clipRectLayer = LayerHandle<ClipRectLayer>();
   final LayerHandle<BackdropFilterLayer> _backdropFilterLayer =
       LayerHandle<BackdropFilterLayer>();
   bool _isDisposed = false;
@@ -152,7 +153,10 @@ class RenderSkylineBox extends RenderBox
   }
 
   @override
-  bool get isRepaintBoundary => kind == RenderNodeKind.snapshot;
+  bool get isRepaintBoundary =>
+      kind == RenderNodeKind.snapshot ||
+      kind == RenderNodeKind.scrollView ||
+      kind == RenderNodeKind.swiper;
 
   void invalidateChildrenOrder() {
     _sortedChildrenCache = null;
@@ -525,16 +529,30 @@ class RenderSkylineBox extends RenderBox
     final bool shouldClip =
         clipOverflow || kind == RenderNodeKind.scrollView || kind == RenderNodeKind.swiper;
     if (shouldClip && firstChild != null) {
-      _clipLayer.layer = context.pushClipRRect(
-        needsCompositing,
-        offset,
-        Offset.zero & size,
-        buildSkylineRRect(Offset.zero & size, borderRadius),
-        _paintChildren,
-        oldLayer: _clipLayer.layer,
-      );
+      if (hasNonZeroBorderRadius(borderRadius)) {
+        _clipRectLayer.layer = null;
+        _clipLayer.layer = context.pushClipRRect(
+          needsCompositing,
+          offset,
+          Offset.zero & size,
+          buildSkylineRRect(Offset.zero & size, borderRadius),
+          _paintChildren,
+          oldLayer: _clipLayer.layer,
+        );
+      } else {
+        _clipLayer.layer = null;
+        _clipRectLayer.layer = context.pushClipRect(
+          needsCompositing,
+          offset,
+          Offset.zero & size,
+          _paintChildren,
+          clipBehavior: Clip.hardEdge,
+          oldLayer: _clipRectLayer.layer,
+        );
+      }
     } else {
       _clipLayer.layer = null;
+      _clipRectLayer.layer = null;
       _paintChildren(context, offset);
     }
 
@@ -560,7 +578,13 @@ class RenderSkylineBox extends RenderBox
 
     final bool isScroll = kind == RenderNodeKind.scrollView;
     final bool isWheelSnap = isScroll && sp != null && sp.snapInterval > 1.0 && sp.scrollY;
-    final Offset childBase = isScroll ? off - Offset(scrollLeft, scrollTop - pullY) : off;
+    final Offset childBase = isScroll
+        ? off -
+            Offset(
+              snapToPhysicalPixel(scrollLeft),
+              snapToPhysicalPixel(scrollTop - pullY),
+            )
+        : off;
     const double cullMargin = 48.0;
     final double visLeft = off.dx - cullMargin;
     final double visRight = off.dx + size.width + cullMargin;
@@ -636,7 +660,11 @@ class RenderSkylineBox extends RenderBox
     final int baseIdx = st.currentIndex.clamp(0, count - 1);
     final double mainSize = sp.vertical ? size.height : size.width;
     for (final slide in st.visibleSlides(count, mainSize)) {
-      ctx.paintChild(children[slide.slideIndex], off + slide.offset);
+      final snappedOffset = Offset(
+        snapToPhysicalPixel(slide.offset.dx),
+        snapToPhysicalPixel(slide.offset.dy),
+      );
+      ctx.paintChild(children[slide.slideIndex], off + snappedOffset);
     }
     if (sp.indicatorDots && count > 1) {
       paintSkylineSwiperIndicators(ctx.canvas, off & size, count, baseIdx, sp);
@@ -766,6 +794,7 @@ class RenderSkylineBox extends RenderBox
     _opacityLayer.layer = null;
     _transformLayer.layer = null;
     _clipLayer.layer = null;
+    _clipRectLayer.layer = null;
     _backdropFilterLayer.layer = null;
     super.dispose();
   }

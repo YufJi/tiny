@@ -3,6 +3,21 @@ import 'dart:ui' as ui;
 
 import '../protocol/render_op_types.dart';
 
+/// Snap a logical-pixel coordinate to the active display's physical pixel grid
+/// so GPU layer translation and scroll offsets stay crisp on 2x/3x screens.
+double snapToPhysicalPixel(double logicalPx) {
+  final views = ui.PlatformDispatcher.instance.views;
+  final double dpr = views.isNotEmpty ? views.first.devicePixelRatio : 1.0;
+  if (dpr <= 0.0 || !dpr.isFinite) return logicalPx;
+  return (logicalPx * dpr).roundToDouble() / dpr;
+}
+
+bool hasNonZeroBorderRadius(List<double> borderRadius) =>
+    borderRadius[0].abs() > 0.01 ||
+    borderRadius[1].abs() > 0.01 ||
+    borderRadius[2].abs() > 0.01 ||
+    borderRadius[3].abs() > 0.01;
+
 /// Build an [ui.RRect] resolving negative percentage radii against the shorter side.
 ui.RRect buildSkylineRRect(ui.Rect bounds, List<double> borderRadius) {
   final minSide = math.min(bounds.width, bounds.height);

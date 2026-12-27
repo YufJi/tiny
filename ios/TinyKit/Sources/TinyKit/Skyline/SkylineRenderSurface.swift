@@ -156,10 +156,12 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface, SkylineNativeEven
   }
 
   func presentSharedHost(in container: UIView) {
-    session.hostView.frame = container.bounds
-    session.hostView.transform = .identity
-    session.hostView.alpha = 1
-    container.bringSubviewToFront(session.hostView)
+    let hostRoot = session.hostView.superview ?? session.hostView
+    hostRoot.frame = container.bounds
+    hostRoot.transform = .identity
+    hostRoot.alpha = 1
+    hostRoot.isHidden = false
+    container.bringSubviewToFront(hostRoot)
   }
 
   func setVisible(_ visible: Bool) {

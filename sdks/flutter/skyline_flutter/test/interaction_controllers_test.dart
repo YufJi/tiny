@@ -152,4 +152,67 @@ void main() {
     expect(cfg.transition, SkylineRouteTransitionStyle.modal);
     expect(cfg.opaque, isFalse);
   });
+
+  testWidgets('Native scroll cancels host pointer once and suppresses spurious release tap', (
+    WidgetTester tester,
+  ) async {
+    final pointerKinds = <int>[];
+    final controller = SkylinePageController(
+      calculateLayout: (int rootId, double availW, double availH) => <SkylineLayoutRect>[
+        SkylineLayoutRect(nodeId: 1, left: 0, top: 0, width: availW, height: availH),
+        const SkylineLayoutRect(nodeId: 2, left: 0, top: 0, width: 300, height: 300),
+        const SkylineLayoutRect(nodeId: 3, left: 0, top: 0, width: 300, height: 1200),
+      ],
+      onPointerEvent: (int kind, int nodeId, Offset pos, int pointerId,
+          {double scale = 1.0, int pointerCount = 1, bool doubleTap = false}) {
+        pointerKinds.add(kind);
+      },
+    );
+
+    controller.applyOps(const <RenderOp>[
+      CreateNodeOp(nodeId: 1, kind: RenderNodeKind.view),
+      CreateNodeOp(nodeId: 2, kind: RenderNodeKind.scrollView),
+      CreateNodeOp(nodeId: 3, kind: RenderNodeKind.view),
+      AppendChildOp(parent: 1, child: 2),
+      AppendChildOp(parent: 2, child: 3),
+      SetRootOp(nodeId: 1),
+      SetScrollPropsOp(
+        nodeId: 2,
+        scrollX: false,
+        scrollY: true,
+        bounces: true,
+        showScrollbar: true,
+        refresherEnabled: false,
+        scrollLeft: 0,
+        scrollTop: 0,
+        cacheExtent: 100,
+      ),
+    ]);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: SizedBox(width: 300, height: 300, child: SkylinePageSurface(controller: controller)),
+      ),
+    );
+    await tester.pump();
+
+    final sv = controller.registry[2]!;
+    expect(sv.isRepaintBoundary, isTrue);
+
+    final gesture = await tester.startGesture(const Offset(150, 220));
+    await gesture.moveBy(const Offset(0, -30));
+    await tester.pump(const Duration(milliseconds: 16));
+    await gesture.moveBy(const Offset(0, -40));
+    await tester.pump(const Duration(milliseconds: 16));
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    expect(pointerKinds.where((k) => k == tinySkylineEvtPointerDown).length, 1);
+    expect(pointerKinds.where((k) => k == tinySkylineEvtPointerCancel).length, 1);
+    expect(pointerKinds.contains(tinySkylineEvtPointerUp), isFalse);
+    expect(pointerKinds.contains(tinySkylineEvtTap), isFalse);
+
+    controller.dispose();
+  });
 }

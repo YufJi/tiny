@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/animation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
@@ -29,6 +30,7 @@ class SkylineScrollInteractionController {
       onStep: _onFlingStep,
       onDone: _onFlingDone,
     );
+    _progTicker = vsync.createTicker(_onProgrammaticTick);
   }
 
   SkylinePageController pageController;
@@ -36,6 +38,9 @@ class SkylineScrollInteractionController {
   final bool Function() isMounted;
 
   late final SkylineScrollFlingController _flingController;
+  late final Ticker _progTicker;
+  final Map<int, _ProgrammaticScrollAnim> _programmaticAnims = <int, _ProgrammaticScrollAnim>{};
+  Duration? _lastProgTick;
   final Set<int> _scrollActiveNodeIds = <int>{};
   final Map<int, Timer> _scrollEndTimers = <int, Timer>{};
   final Map<int, Timer> _scrollbarFadeTimers = <int, Timer>{};
@@ -44,17 +49,37 @@ class SkylineScrollInteractionController {
   Axis _flingAxis = Axis.vertical;
   bool _flingPageRoot = false;
 
+  static const int _pageScrollSyncIntervalMs = 32;
+  static const int _scrollViewSyncIntervalMs = 16;
+
   double _lastSyncedPageScrollTop = -1.0;
   double? _pendingPageScrollTop;
   bool _pageScrollFlushScheduled = false;
+  int _lastPageScrollSyncMs = -1000;
   final Map<int, ({double left, double top})> _pendingScrollSyncs =
       <int, ({double left, double top})>{};
   bool _scrollSyncFlushScheduled = false;
+  int _lastScrollViewSyncMs = -1000;
 
   void stopFling() {
     _flingController.stop();
     _flingTargetBox = null;
     _flingPageRoot = false;
+  }
+
+  /// Cancel an in-flight programmatic ease animation on a single `<scroll-view>`
+  /// (e.g. when the user touches that column mid-jump) without disturbing other
+  /// concurrently animating scroll views such as sibling `<picker-view-column>`s.
+  void stopProgrammaticAnimationFor(RenderSkylineBox box) {
+    final removed = _programmaticAnims.remove(box.nodeId);
+    if (removed == null) return;
+    if (_programmaticAnims.isEmpty && _progTicker.isActive) {
+      _progTicker.stop();
+      _lastProgTick = null;
+    }
+    if (!box.isDisposed) {
+      syncScrollViewToEngine(box, box.scrollLeft, box.scrollTop, force: true);
+    }
   }
 
   void syncPageScrollToEngine(double scrollTop, {bool force = false}) {
@@ -68,13 +93,18 @@ class SkylineScrollInteractionController {
     _pendingPageScrollTop = scrollTop;
     if (_pageScrollFlushScheduled) return;
     _pageScrollFlushScheduled = true;
-    SchedulerBinding.instance.addPostFrameCallback((_) {
+    SchedulerBinding.instance.addPostFrameCallback((Duration ts) {
       _pageScrollFlushScheduled = false;
       final double? pending = _pendingPageScrollTop;
-      _pendingPageScrollTop = null;
       if (!isMounted() || pending == null) return;
+      final int nowMs = ts.inMilliseconds;
+      if (nowMs - _lastPageScrollSyncMs < _pageScrollSyncIntervalMs) {
+        return;
+      }
+      _pendingPageScrollTop = null;
       if ((pending - _lastSyncedPageScrollTop).abs() < 0.5) return;
       _lastSyncedPageScrollTop = pending;
+      _lastPageScrollSyncMs = nowMs;
       pageController.onPageScrollChanged?.call(pending);
     });
   }
@@ -93,9 +123,14 @@ class SkylineScrollInteractionController {
     _pendingScrollSyncs[sv.nodeId] = (left: left, top: top);
     if (_scrollSyncFlushScheduled) return;
     _scrollSyncFlushScheduled = true;
-    SchedulerBinding.instance.addPostFrameCallback((_) {
+    SchedulerBinding.instance.addPostFrameCallback((Duration ts) {
       _scrollSyncFlushScheduled = false;
       if (!isMounted() || _pendingScrollSyncs.isEmpty) return;
+      final int nowMs = ts.inMilliseconds;
+      if (nowMs - _lastScrollViewSyncMs < _scrollViewSyncIntervalMs) {
+        return;
+      }
+      _lastScrollViewSyncMs = nowMs;
       final batch = Map<int, ({double left, double top})>.from(_pendingScrollSyncs);
       _pendingScrollSyncs.clear();
       for (final entry in batch.entries) {
@@ -113,32 +148,34 @@ class SkylineScrollInteractionController {
   }) {
     if (box.isDisposed) return;
     if (programmaticChanged) {
-      if (next.scrollWithAnimation) {
-        final bool moveX = next.scrollX && (next.scrollLeft - box.scrollLeft).abs() > 0.5;
-        final bool moveY = next.scrollY && (next.scrollTop - box.scrollTop).abs() > 0.5;
-        if (moveY || (!moveX && (next.scrollTop - box.scrollTop).abs() > 0.5)) {
-          _flingPageRoot = false;
-          _flingTargetBox = box;
-          _flingAxis = Axis.vertical;
-          _flingController.startEaseTo(
-            from: box.scrollTop,
-            target: next.scrollTop,
-            duration: const Duration(milliseconds: 250),
-          );
-        } else if (moveX) {
-          _flingPageRoot = false;
-          _flingTargetBox = box;
-          _flingAxis = Axis.horizontal;
-          _flingController.startEaseTo(
-            from: box.scrollLeft,
-            target: next.scrollLeft,
-            duration: const Duration(milliseconds: 250),
-          );
-        } else {
-          box.setScrollOffset(next.scrollLeft, next.scrollTop);
+      if (_flingTargetBox == box) {
+        stopFling();
+      }
+      _programmaticAnims.remove(box.nodeId);
+      final double targetLeft = next.scrollLeft;
+      final double targetTop = next.scrollTop;
+      final bool moveX = next.scrollX && (targetLeft - box.scrollLeft).abs() > 0.5;
+      final bool moveY = next.scrollY && (targetTop - box.scrollTop).abs() > 0.5;
+      if (next.scrollWithAnimation && (moveX || moveY)) {
+        _programmaticAnims[box.nodeId] = _ProgrammaticScrollAnim(
+          box: box,
+          fromLeft: box.scrollLeft,
+          fromTop: box.scrollTop,
+          targetLeft: next.scrollX ? targetLeft : box.scrollLeft,
+          targetTop: next.scrollY ? targetTop : box.scrollTop,
+          durationSec: 0.25,
+        );
+        if (!_progTicker.isActive) {
+          _lastProgTick = null;
+          _progTicker.start();
         }
       } else {
-        box.setScrollOffset(next.scrollLeft, next.scrollTop);
+        box.setScrollOffset(targetLeft, targetTop);
+        _updateListBuildersForScrollView(box, targetTop, next.cacheExtent);
+        if (_programmaticAnims.isEmpty && _progTicker.isActive) {
+          _progTicker.stop();
+          _lastProgTick = null;
+        }
       }
     }
     if (refresherChanged && next.refresherEnabled) {
@@ -155,6 +192,11 @@ class SkylineScrollInteractionController {
     _scrollbarFadeTimers.remove(nodeId)?.cancel();
     _scrollActiveNodeIds.remove(nodeId);
     _pendingScrollSyncs.remove(nodeId);
+    _programmaticAnims.remove(nodeId);
+    if (_programmaticAnims.isEmpty && _progTicker.isActive) {
+      _progTicker.stop();
+      _lastProgTick = null;
+    }
     if (_flingTargetBox?.nodeId == nodeId) {
       stopFling();
     }
@@ -518,6 +560,49 @@ class SkylineScrollInteractionController {
     }
   }
 
+  void _onProgrammaticTick(Duration elapsed) {
+    if (!isMounted() || _programmaticAnims.isEmpty) {
+      _programmaticAnims.clear();
+      _progTicker.stop();
+      _lastProgTick = null;
+      return;
+    }
+    final double dt = _lastProgTick == null
+        ? (1.0 / 60.0)
+        : ((elapsed - _lastProgTick!).inMicroseconds / 1000000.0).clamp(0.0, 0.05);
+    _lastProgTick = elapsed;
+
+    final finished = <int>[];
+    for (final entry in _programmaticAnims.entries) {
+      final anim = entry.value;
+      final box = anim.box;
+      if (box.isDisposed) {
+        finished.add(entry.key);
+        continue;
+      }
+      anim.elapsedSec += dt;
+      final double t = (anim.elapsedSec / anim.durationSec).clamp(0.0, 1.0);
+      final double curved = Curves.easeOutCubic.transform(t);
+      final double curLeft = anim.fromLeft + (anim.targetLeft - anim.fromLeft) * curved;
+      final double curTop = anim.fromTop + (anim.targetTop - anim.fromTop) * curved;
+      box.setScrollOffset(curLeft, curTop);
+      final sp = box.scrollProps;
+      if (sp != null) {
+        _updateListBuildersForScrollView(box, curTop, sp.cacheExtent);
+      }
+      if (t >= 1.0) {
+        finished.add(entry.key);
+      }
+    }
+    for (final id in finished) {
+      _programmaticAnims.remove(id);
+    }
+    if (_programmaticAnims.isEmpty) {
+      _progTicker.stop();
+      _lastProgTick = null;
+    }
+  }
+
   void dispose() {
     for (final timer in _scrollEndTimers.values) {
       timer.cancel();
@@ -529,7 +614,28 @@ class SkylineScrollInteractionController {
     _scrollbarFadeTimers.clear();
     _scrollActiveNodeIds.clear();
     _pendingScrollSyncs.clear();
+    _programmaticAnims.clear();
+    _progTicker.dispose();
     _flingTargetBox = null;
     _flingController.dispose();
   }
+}
+
+class _ProgrammaticScrollAnim {
+  _ProgrammaticScrollAnim({
+    required this.box,
+    required this.fromLeft,
+    required this.fromTop,
+    required this.targetLeft,
+    required this.targetTop,
+    required this.durationSec,
+  });
+
+  final RenderSkylineBox box;
+  final double fromLeft;
+  final double fromTop;
+  final double targetLeft;
+  final double targetTop;
+  final double durationSec;
+  double elapsedSec = 0.0;
 }

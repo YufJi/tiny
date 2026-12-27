@@ -1,5 +1,6 @@
 import 'dart:math' as math;
-import 'dart:ui' show Offset;
+
+import 'package:flutter/gestures.dart';
 
 /// Axis lock resolved by the Skyline gesture arena when nested vertical
 /// `<scroll-view>` and horizontal `<swiper>` / `<scroll-view>` compete.
@@ -11,11 +12,18 @@ enum GestureAxisLock {
 
 /// Flutter-side gesture arbitrator resolving axis lock, tap vs drag, double-tap,
 /// multi-pointer pinch scale, and edge-swipe-back priority without a UIKit touch overlay.
+///
+/// Uses Flutter's quadratic [LeastSquaresSolver] polynomial velocity fit over a
+/// 100ms microsecond-precision window, matching Flutter's `VelocityTracker`
+/// smoothness on 120Hz ProMotion displays without requiring a live `GestureBinding`.
 class SkylineGestureArbitrator {
   static const double dragSlop = 6.0;
   static const double edgeSwipeZonePx = 28.0;
   static const int doubleTapWindowMs = 300;
   static const double doubleTapSlopPx = 24.0;
+  static const int _maxVelocitySamples = 20;
+  static const int _velocityHorizonUs = 100000; // 100ms
+  static const int _assumeStoppedUs = 40000; // 40ms gap resets fit window
 
   int? activePointerId;
   final Map<int, Offset> activePointers = <int, Offset>{};
@@ -24,7 +32,8 @@ class SkylineGestureArbitrator {
   int downTimestampMs = 0;
   int lastTimestampMs = 0;
   Offset velocityPxPerSec = Offset.zero;
-  final List<({int timeMs, Offset pos})> _velocitySamples = <({int timeMs, Offset pos})>[];
+  final List<({int timeUs, Offset pos})> _velocitySamples =
+      <({int timeUs, Offset pos})>[];
   GestureAxisLock axisLock = GestureAxisLock.undecided;
   bool movedBeyondSlop = false;
   bool edgeSwipeEligible = false;
@@ -41,9 +50,16 @@ class SkylineGestureArbitrator {
 
   int get pointerCount => activePointers.length;
 
-  void begin(int pointerId, Offset pos, int nowMs, {required bool canEdgeSwipeBack}) {
+  void begin(
+    int pointerId,
+    Offset pos,
+    int nowMs, {
+    required bool canEdgeSwipeBack,
+    Duration? timestamp,
+  }) {
     activePointers[pointerId] = pos;
     if (activePointers.length == 1) {
+      final int nowUs = timestamp?.inMicroseconds ?? (nowMs * 1000);
       activePointerId = pointerId;
       downPosition = pos;
       lastPosition = pos;
@@ -52,7 +68,7 @@ class SkylineGestureArbitrator {
       velocityPxPerSec = Offset.zero;
       _velocitySamples
         ..clear()
-        ..add((timeMs: nowMs, pos: pos));
+        ..add((timeUs: nowUs, pos: pos));
       axisLock = GestureAxisLock.undecided;
       movedBeyondSlop = false;
       edgeSwipeEligible = canEdgeSwipeBack && pos.dx <= edgeSwipeZonePx;
@@ -69,7 +85,7 @@ class SkylineGestureArbitrator {
   }
 
   /// Update pointer movement and return the incremental delta `(dx, dy)`.
-  Offset update(int pointerId, Offset pos, int nowMs) {
+  Offset update(int pointerId, Offset pos, int nowMs, {Duration? timestamp}) {
     if (!activePointers.containsKey(pointerId)) return Offset.zero;
     activePointers[pointerId] = pos;
 
@@ -83,32 +99,21 @@ class SkylineGestureArbitrator {
 
     if (activePointerId != pointerId) return Offset.zero;
     final delta = pos - lastPosition;
-    // Record non-zero moves in a 100ms sliding window so a final 0-delta settle
-    // event right before PointerUp does not wipe fling velocity.
+    final int nowUs = timestamp?.inMicroseconds ?? (nowMs * 1000);
     if (delta.distanceSquared > 0.0001 || _velocitySamples.isEmpty) {
-      _velocitySamples.add((timeMs: nowMs, pos: pos));
-      while (_velocitySamples.length > 8) {
+      if (_velocitySamples.isNotEmpty &&
+          (nowUs - _velocitySamples.last.timeUs) > _assumeStoppedUs) {
+        _velocitySamples.clear();
+      }
+      _velocitySamples.add((timeUs: nowUs, pos: pos));
+      while (_velocitySamples.length > _maxVelocitySamples) {
         _velocitySamples.removeAt(0);
       }
       while (_velocitySamples.length > 2 &&
-          (nowMs - _velocitySamples.first.timeMs) > 100) {
+          (nowUs - _velocitySamples.first.timeUs) > _velocityHorizonUs) {
         _velocitySamples.removeAt(0);
       }
-    }
-    if (_velocitySamples.length >= 2) {
-      final first = _velocitySamples.first;
-      final last = _velocitySamples.last;
-      final int spanMs = last.timeMs - first.timeMs;
-      if (spanMs >= 1) {
-        final totalDelta = last.pos - first.pos;
-        velocityPxPerSec = Offset(
-          totalDelta.dx * 1000.0 / spanMs,
-          totalDelta.dy * 1000.0 / spanMs,
-        );
-      }
-    } else {
-      final int dtMs = (nowMs - lastTimestampMs).clamp(1, 1000);
-      velocityPxPerSec = Offset(delta.dx * 1000.0 / dtMs, delta.dy * 1000.0 / dtMs);
+      velocityPxPerSec = _estimateVelocity();
     }
     lastPosition = pos;
     lastTimestampMs = nowMs;
@@ -121,6 +126,48 @@ class SkylineGestureArbitrator {
           : GestureAxisLock.vertical;
     }
     return delta;
+  }
+
+  Offset _estimateVelocity() {
+    final int n = _velocitySamples.length;
+    if (n < 2) return Offset.zero;
+    final newest = _velocitySamples.last;
+    if (n == 2) {
+      final prev = _velocitySamples.first;
+      final double dtSec = (newest.timeUs - prev.timeUs) / 1000000.0;
+      if (dtSec <= 1e-6) return Offset.zero;
+      final diff = newest.pos - prev.pos;
+      return Offset(diff.dx / dtSec, diff.dy / dtSec);
+    }
+
+    final xs = List<double>.filled(n, 0.0);
+    final ys = List<double>.filled(n, 0.0);
+    final times = List<double>.filled(n, 0.0);
+    final weights = List<double>.filled(n, 1.0);
+    for (var i = 0; i < n; i++) {
+      final s = _velocitySamples[i];
+      // Negative age in seconds relative to newest sample so c1 is velocity at t = 0.
+      times[i] = (s.timeUs - newest.timeUs) / 1000000.0;
+      xs[i] = s.pos.dx;
+      ys[i] = s.pos.dy;
+    }
+    final PolynomialFit? fitX = LeastSquaresSolver(times, xs, weights).solve(2);
+    final PolynomialFit? fitY = LeastSquaresSolver(times, ys, weights).solve(2);
+    if (fitX != null &&
+        fitY != null &&
+        fitX.coefficients.length >= 2 &&
+        fitY.coefficients.length >= 2) {
+      final double vx = fitX.coefficients[1];
+      final double vy = fitY.coefficients[1];
+      if (vx.isFinite && vy.isFinite) {
+        return Offset(vx, vy);
+      }
+    }
+    final first = _velocitySamples.first;
+    final double dtSec = (newest.timeUs - first.timeUs) / 1000000.0;
+    if (dtSec <= 1e-6) return Offset.zero;
+    final total = newest.pos - first.pos;
+    return Offset(total.dx / dtSec, total.dy / dtSec);
   }
 
   /// Finalize a pointer release and evaluate double-tap when no drag occurred.

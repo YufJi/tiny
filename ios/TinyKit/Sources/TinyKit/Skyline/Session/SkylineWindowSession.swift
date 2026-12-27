@@ -53,26 +53,36 @@ private final class WeakSkylineEventSink {
 @MainActor
 final class SkylineWindowSession {
   let windowId: UInt32
-  let engine: FlutterEngine
-  let viewController: FlutterViewController
+  private(set) var engine: FlutterEngine?
+  private(set) var viewController: FlutterViewController?
   let hostView: UIView
   let workletEngine = SkylineWorkletJSCoreEngine()
   let textureHost: SkylineTextureHost
 
+  private var onDestroy: (() -> Void)?
   private var nextNumericPageId: UInt32 = 1
   private var pages: [UInt32: WeakSkylineEventSink] = [:]
   private var pageStackOrder: [UInt32] = []
   private var visiblePageIds: Set<UInt32> = []
   private var disposed = false
 
-  init(windowId: UInt32, engine: FlutterEngine, bounds: CGRect) {
+  var isDisposed: Bool { disposed }
+
+  init(
+    windowId: UInt32,
+    engine: FlutterEngine,
+    bounds: CGRect,
+    onDestroy: (() -> Void)? = nil
+  ) {
     self.windowId = windowId
     self.engine = engine
-    self.viewController = FlutterViewController(engine: engine, nibName: nil, bundle: nil)
+    self.onDestroy = onDestroy
+    let vc = FlutterViewController(engine: engine, nibName: nil, bundle: nil)
+    self.viewController = vc
     let container = SkylineSessionHostView(frame: bounds)
     container.backgroundColor = .white
     container.clipsToBounds = true
-    if let flutterView = viewController.view {
+    if let flutterView = vc.view {
       flutterView.frame = container.bounds
       flutterView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
       container.addSubview(flutterView)
@@ -194,13 +204,22 @@ final class SkylineWindowSession {
     disposed = true
     pages.removeAll()
     pageStackOrder.removeAll()
+    visiblePageIds.removeAll()
     _ = tiny_skyline_register_host_event_callback(windowId, nil, nil)
     _ = tiny_skyline_worklet_register_eval_callback(windowId, nil, nil)
     workletEngine.dispose()
     textureHost.dispose()
     _ = tiny_skyline_window_destroy(windowId)
-    viewController.view.removeFromSuperview()
-    engine.destroyContext()
+    viewController?.viewIfLoaded?.removeFromSuperview()
+    if let eng = engine {
+      eng.viewController = nil
+      eng.destroyContext()
+    }
+    viewController = nil
+    engine = nil
     hostView.removeFromSuperview()
+    let notifyDestroy = onDestroy
+    onDestroy = nil
+    notifyDestroy?()
   }
 }

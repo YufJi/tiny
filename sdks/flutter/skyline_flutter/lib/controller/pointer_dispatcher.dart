@@ -39,7 +39,9 @@ class SkylinePointerDispatcher implements SkylinePageSurfaceDelegate {
   RenderSkylineBox? _activeSwiperBox;
   RenderSkylineBox? _activeSheetBox;
   int _activeGestureAxes = 0;
-  int _lastPointerMoveDispatchMs = 0;
+  int _lastPointerMoveDispatchMs = -1000;
+  int _lastDraggingDispatchMs = -1000;
+  bool _nativeGestureCancelledPointer = false;
 
   void updatePageController(SkylinePageController next) {
     pageController = next;
@@ -101,12 +103,18 @@ class SkylinePointerDispatcher implements SkylinePageSurfaceDelegate {
       e.localPosition,
       e.timeStamp.inMilliseconds,
       canEdgeSwipeBack: canEdgeSwipeBack,
+      timestamp: e.timeStamp,
     );
     _activeGestureAxes = pageController.queryGestureAxesAt?.call(e.localPosition) ?? 0;
     _activeScrollBox = rootChild?.findScrollViewAt(contentPos);
+    if (_activeScrollBox != null) {
+      scrollController.stopProgrammaticAnimationFor(_activeScrollBox!);
+    }
     _engagedScrollBox = null;
     _engagedScrollAxis = null;
     _dragStartedEmitted = false;
+    _nativeGestureCancelledPointer = false;
+    _lastDraggingDispatchMs = -1000;
     _activeSwiperBox = rootChild?.findSwiperAt(contentPos);
     if (_activeSwiperBox != null) {
       swiperController.cancelAnimationFor(_activeSwiperBox!);
@@ -130,7 +138,13 @@ class SkylinePointerDispatcher implements SkylinePageSurfaceDelegate {
 
   void handlePointerMove(PointerMoveEvent e) {
     if (!_arena.activePointers.containsKey(e.pointer)) return;
-    final Offset step = _arena.update(e.pointer, e.localPosition, e.timeStamp.inMilliseconds);
+    final int nowMs = e.timeStamp.inMilliseconds;
+    final Offset step = _arena.update(
+      e.pointer,
+      e.localPosition,
+      nowMs,
+      timestamp: e.timeStamp,
+    );
 
     final sw = _activeSwiperBox;
     final sh = _activeSheetBox;
@@ -183,9 +197,8 @@ class SkylinePointerDispatcher implements SkylinePageSurfaceDelegate {
               scrollController.applyAxisScrollDelta(sv, lockedAxis, axisDelta);
           _engagedScrollBox = movedBox;
           _engagedScrollAxis = lockedAxis;
-          final int nowMs = DateTime.now().millisecondsSinceEpoch;
-          if (nowMs - _lastPointerMoveDispatchMs >= 16) {
-            _lastPointerMoveDispatchMs = nowMs;
+          if (nowMs - _lastDraggingDispatchMs >= 32) {
+            _lastDraggingDispatchMs = nowMs;
             pageController.onScrollLifecycleEvent?.call(
               movedBox.nodeId,
               tinySkylineEvtDragging,
@@ -202,9 +215,23 @@ class SkylinePointerDispatcher implements SkylinePageSurfaceDelegate {
       }
     }
 
-    if (consumedByNativeScroll) return;
+    if (consumedByNativeScroll) {
+      // Cancel the native host touch the moment scrolling/swiping claims the gesture so
+      // hover/longpress timers cannot fire mid-scroll or trigger a spurious tap on release.
+      if (!_nativeGestureCancelledPointer) {
+        _nativeGestureCancelledPointer = true;
+        pageController.onPointerEvent?.call(
+          tinySkylineEvtPointerCancel,
+          invalidNodeId,
+          e.localPosition,
+          e.pointer,
+          scale: _arena.currentScale,
+          pointerCount: _arena.pointerCount,
+        );
+      }
+      return;
+    }
 
-    final int nowMs = DateTime.now().millisecondsSinceEpoch;
     if (nowMs - _lastPointerMoveDispatchMs < 16) return;
     _lastPointerMoveDispatchMs = nowMs;
 
@@ -231,6 +258,7 @@ class SkylinePointerDispatcher implements SkylinePageSurfaceDelegate {
     final axis = _engagedScrollAxis ??
         (_arena.axisLock == GestureAxisLock.horizontal ? Axis.horizontal : Axis.vertical);
     final bool dragWasEmitted = _dragStartedEmitted;
+    final bool pointerAlreadyCancelled = _nativeGestureCancelledPointer;
     final bool wasPageScroll = _activePageScroll && _engagedScrollBox == null;
     final sw = _activeSwiperBox;
     final sh = _activeSheetBox;
@@ -274,6 +302,7 @@ class SkylinePointerDispatcher implements SkylinePageSurfaceDelegate {
       rootBox.pageScrollTop.clamp(0.0, rootBox.maxPageScrollTop),
       force: true,
     );
+    if (pointerAlreadyCancelled) return;
     final hit =
         rootBox.rootChild?.hitTestSkylineNode(e.localPosition + Offset(0, rootBox.pageScrollTop));
     final int nodeId = hit?.nodeId ?? invalidNodeId;
@@ -316,14 +345,17 @@ class SkylinePointerDispatcher implements SkylinePageSurfaceDelegate {
       }
       refresherController.handleCancel(sv);
     }
+    final bool alreadyCancelled = _nativeGestureCancelledPointer;
     _arena.reset();
     _resetGestureTargets();
-    pageController.onPointerEvent?.call(
-      tinySkylineEvtPointerCancel,
-      invalidNodeId,
-      e.localPosition,
-      e.pointer,
-    );
+    if (!alreadyCancelled) {
+      pageController.onPointerEvent?.call(
+        tinySkylineEvtPointerCancel,
+        invalidNodeId,
+        e.localPosition,
+        e.pointer,
+      );
+    }
   }
 
   void handlePointerSignal(PointerSignalEvent e) {
@@ -337,6 +369,7 @@ class SkylinePointerDispatcher implements SkylinePageSurfaceDelegate {
     _engagedScrollBox = null;
     _engagedScrollAxis = null;
     _dragStartedEmitted = false;
+    _nativeGestureCancelledPointer = false;
     _activePageScroll = false;
     _activeSwiperBox = null;
     swiperController.clearDraggingBox();
