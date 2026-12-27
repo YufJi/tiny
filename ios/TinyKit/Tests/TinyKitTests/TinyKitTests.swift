@@ -737,19 +737,57 @@ final class TinyKitTests: XCTestCase {
       }
       try await Task.sleep(nanoseconds: 200_000_000)
 
-      // 4. button: enabled tap, disabled tap blocked, loading toggle, open-type event
+      // 4. button: enabled tap, hover clear (quick + held tap), disabled tap blocked, loading toggle, open-type event
       do {
         let (prog, wid, pid) = try await bootCase("pages/skyline/button/index")
         defer { prog.close() }
         let t1 = try XCTUnwrap(inspectTree(wid, pid))
-        sendTap(wid, pid, try XCTUnwrap(findTextCenter(t1, "页面主操作 Normal", true)), 1031)
+        func buttonBg(_ nodeId: String) -> String? {
+          let idBytes = Array(nodeId.utf8)
+          let propsBytes = Array("[\"backgroundColor\"]".utf8)
+          var outPtr: UnsafeMutablePointer<UInt8>?
+          var outLen: Int = 0
+          let rc = idBytes.withUnsafeBufferPointer { idBuf in
+            propsBytes.withUnsafeBufferPointer { pBuf in
+              tiny_skyline_page_get_computed_style_json(
+                wid, pid, idBuf.baseAddress, idBuf.count, pBuf.baseAddress, pBuf.count, &outPtr, &outLen
+              )
+            }
+          }
+          guard rc == TINY_SKYLINE_OK, let ptr = outPtr, outLen > 0 else { return nil }
+          defer { tiny_skyline_free_buffer(ptr, outLen) }
+          let obj = try? JSONSerialization.jsonObject(with: Data(bytes: ptr, count: outLen)) as? [String: Any]
+          return obj?["backgroundColor"] as? String
+        }
+        let normalBtn = try XCTUnwrap(
+          findAllNodes(t1, { ($0["tag"] as? String) == "button" })
+            .first(where: { collectAllText($0).contains("页面主操作 Normal") })
+        )
+        let normalBtnId = try XCTUnwrap(normalBtn["id"] as? String)
+        let normalPt = try XCTUnwrap(findTextCenter(t1, "页面主操作 Normal", true))
+        let baseBg = try XCTUnwrap(buttonBg(normalBtnId))
+
+        // Quick tap (< 20ms hover-start-time): pending hover timer must be cancelled and never stick.
+        sendTap(wid, pid, normalPt, 1031)
         try await Task.sleep(nanoseconds: 300_000_000)
         let t2 = try XCTUnwrap(inspectTree(wid, pid))
         XCTAssertTrue(collectAllText(t2).contains("tap(primary-normal) #1"), "button normal tap failed: \(collectAllText(t2))")
+        XCTAssertEqual(buttonBg(normalBtnId), baseBg, "quick tap must not leave button stuck in hover state")
+
+        // Held tap (60ms > 20ms startTime, release, wait 250ms > 70ms stayTime): hover must activate then clear cleanly.
+        let downJson = "{\"x\":\(normalPt.x),\"y\":\(normalPt.y),\"id\":1035}"
+        sendEvent(wid, pid, 0, TINY_SKYLINE_EVT_POINTER_DOWN, downJson)
+        try await Task.sleep(nanoseconds: 60_000_000)
+        let hoveredBg = buttonBg(normalBtnId)
+        XCTAssertNotEqual(hoveredBg, baseBg, "held press should enter .button-hover state")
+        sendEvent(wid, pid, 0, TINY_SKYLINE_EVT_POINTER_UP, downJson)
+        try await Task.sleep(nanoseconds: 250_000_000)
+        XCTAssertEqual(buttonBg(normalBtnId), baseBg, "button hover state must clear after hover-stay-time")
+
         sendTap(wid, pid, try XCTUnwrap(findTextCenter(t2, "页面主操作 Disabled", true)), 1032)
         try await Task.sleep(nanoseconds: 250_000_000)
         let t3 = try XCTUnwrap(inspectTree(wid, pid))
-        XCTAssertTrue(collectAllText(t3).contains("tap(primary-normal) #1"), "disabled button must NOT fire tap: \(collectAllText(t3))")
+        XCTAssertTrue(collectAllText(t3).contains("tap(primary-normal) #2"), "disabled button must NOT fire tap: \(collectAllText(t3))")
         sendTap(wid, pid, try XCTUnwrap(findTextCenter(t3, "页面主操作 Loading", true)), 1033)
         try await Task.sleep(nanoseconds: 300_000_000)
         let t4 = try XCTUnwrap(inspectTree(wid, pid))

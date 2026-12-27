@@ -108,6 +108,8 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
 
   // Hover & gesture state driven by raw pointer events forwarded from Flutter over dart:ffi.
   private var activeHoverIds = Set<String>()
+  private var pendingHoverIds = Set<String>()
+  private var hoverNodeGenerations: [String: UInt64] = [:]
   private var hoverTimers: [String: Timer] = [:]
   private var activeTouch: (
     id: Int,
@@ -456,6 +458,9 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
     destroyed = true
     for timer in hoverTimers.values { timer.invalidate() }
     hoverTimers.removeAll()
+    pendingHoverIds.removeAll()
+    activeHoverIds.removeAll()
+    hoverNodeGenerations.removeAll()
     for texId in canvasTextures.values {
       session.textureHost.unregisterTexture(texId)
     }
@@ -972,6 +977,9 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
     let totalDy = point.y - state.start.y
 
     if hypot(totalDx, totalDy) > 6 || pointers >= 2 {
+      if !state.moved {
+        endHover()
+      }
       state.moved = true
       state.longpressTimer?.invalidate()
       state.longpressTimer = nil
@@ -1089,6 +1097,12 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
     }
   }
 
+  private func nextHoverGeneration(for nodeId: String) -> UInt64 {
+    let next = (hoverNodeGenerations[nodeId] ?? 0) &+ 1
+    hoverNodeGenerations[nodeId] = next
+    return next
+  }
+
   private func startHover(path: [String]) {
     for nodeId in path {
       guard
@@ -1096,16 +1110,31 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
         let classes = cfg["classes"] as? [String],
         !classes.isEmpty
       else { continue }
+      let gen = nextHoverGeneration(for: nodeId)
       hoverTimers[nodeId]?.invalidate()
+      hoverTimers[nodeId] = nil
+      if activeHoverIds.contains(nodeId) {
+        pendingHoverIds.remove(nodeId)
+        if (cfg["stopPropagation"] as? Bool) == true { break }
+        continue
+      }
       let startMs = (cfg["startTime"] as? NSNumber)?.doubleValue ?? 50
       let activate = { [weak self] in
-        guard let self, !self.destroyed else { return }
+        guard
+          let self,
+          !self.destroyed,
+          self.hoverNodeGenerations[nodeId] == gen,
+          self.activeTouch != nil
+        else { return }
+        self.pendingHoverIds.remove(nodeId)
+        self.hoverTimers[nodeId] = nil
         self.activeHoverIds.insert(nodeId)
         self.setHoverActive(nodeId: nodeId, active: true)
       }
       if startMs <= 0 {
         activate()
       } else {
+        pendingHoverIds.insert(nodeId)
         hoverTimers[nodeId] = Timer.scheduledTimer(withTimeInterval: startMs / 1000.0, repeats: false) { _ in
           Task { @MainActor in activate() }
         }
@@ -1115,12 +1144,26 @@ final class SkylineRenderSurface: NSObject, TinyRenderSurface {
   }
 
   private func endHover() {
+    for nodeId in Array(pendingHoverIds) {
+      _ = nextHoverGeneration(for: nodeId)
+      hoverTimers[nodeId]?.invalidate()
+      hoverTimers[nodeId] = nil
+    }
+    pendingHoverIds.removeAll()
+
     for nodeId in Array(activeHoverIds) {
+      let endGen = nextHoverGeneration(for: nodeId)
       let stayMs = (hoverConfig(for: nodeId)?["stayTime"] as? NSNumber)?.doubleValue ?? 400
       hoverTimers[nodeId]?.invalidate()
+      hoverTimers[nodeId] = nil
       let deactivate = { [weak self] in
-        guard let self, !self.destroyed else { return }
+        guard
+          let self,
+          !self.destroyed,
+          self.hoverNodeGenerations[nodeId] == endGen
+        else { return }
         self.activeHoverIds.remove(nodeId)
+        self.hoverTimers[nodeId] = nil
         self.setHoverActive(nodeId: nodeId, active: false)
       }
       if stayMs <= 0 {

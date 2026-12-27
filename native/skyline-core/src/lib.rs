@@ -1441,4 +1441,106 @@ mod tests {
             RenderOp::SetVisibility { node_id, pointer_events: PointerEventsMode::None, .. } if *node_id == portal_btn_id
         )));
     }
+
+    #[test]
+    fn button_hover_active_toggle_marks_styles_dirty_and_restores_colors_without_extra_ops() {
+        let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+        page.append_style_sheet(StyleSheetInput {
+            path: "__tiny_skyline_builtin__.wxss".into(),
+            content: r#"
+                button.wx-button-type-primary { background-color: #1aad19; color: #ffffff; }
+                .button-hover.wx-button-type-primary { background-color: #179b16; color: rgba(255, 255, 255, 0.6); }
+            "#
+            .into(),
+            scope_id: None,
+        });
+        page.apply_ops(&[
+            SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+            SkylineOp::SetRoot { id: "root".into() },
+            SkylineOp::CreateElement { id: "btn".into(), tag: "button".into(), styling_name: Some("button".into()) },
+            SkylineOp::SetStyleScope { id: "btn".into(), style_scope: 1, extra_style_scope: None, host_style_scope: None },
+            SkylineOp::AddClass { id: "btn".into(), value: "wx-button-type-primary".into(), scope: None },
+            SkylineOp::SetAttribute { id: "btn".into(), name: "hover-class".into(), value: json!("button-hover") },
+            SkylineOp::AppendChild { parent: "root".into(), child: "btn".into() },
+        ]);
+
+        let btn_id = page.numeric_id("btn").unwrap();
+        let initial = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("initial");
+        assert!(initial.iter().any(|op| matches!(
+            op,
+            RenderOp::SetBackgroundColor { node_id, color } if *node_id == btn_id && *color == [0x1a, 0xad, 0x19, 255]
+        )));
+
+        // Activate hover without any tree.patch: must immediately recompute styles and emit hover color.
+        assert!(page.set_hover_active("btn", true));
+        let hover_on = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("hover on");
+        assert!(hover_on.iter().any(|op| matches!(
+            op,
+            RenderOp::SetBackgroundColor { node_id, color } if *node_id == btn_id && *color == [0x17, 0x9b, 0x16, 255]
+        )));
+
+        // Deactivate hover without any tree.patch: must recompute styles and restore base color.
+        assert!(page.set_hover_active("btn", false));
+        let hover_off = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("hover off");
+        assert!(hover_off.iter().any(|op| matches!(
+            op,
+            RenderOp::SetBackgroundColor { node_id, color } if *node_id == btn_id && *color == [0x1a, 0xad, 0x19, 255]
+        )));
+    }
+
+    #[test]
+    fn button_loading_pseudo_animation_recovers_from_clock_domain_reset_in_scoped_component() {
+        let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+        page.append_style_sheet(StyleSheetInput {
+            path: "__tiny_skyline_builtin__.wxss".into(),
+            content: r#"
+                @keyframes wx-button-loading-spin {
+                    0% { transform: rotate(0deg); }
+                    100% { transform: rotate(360deg); }
+                }
+                button { display: flex; flex-direction: row; align-items: center; width: 200px; height: 46px; }
+                button.wx-button-loading::before {
+                    content: " ";
+                    display: block;
+                    width: 18px;
+                    height: 18px;
+                    margin-right: 4px;
+                    flex-shrink: 0;
+                    background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect x='46.5' y='40' width='7' height='20' fill='%23ffffff'/%3E%3C/svg%3E");
+                    animation: wx-button-loading-spin 1s steps(12, end) infinite;
+                }
+            "#
+            .into(),
+            scope_id: None,
+        });
+        page.apply_ops(&[
+            SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+            SkylineOp::SetRoot { id: "root".into() },
+            SkylineOp::CreateElement { id: "btn".into(), tag: "button".into(), styling_name: Some("button".into()) },
+            SkylineOp::SetStyleScope { id: "btn".into(), style_scope: 2, extra_style_scope: None, host_style_scope: None },
+            SkylineOp::AddClass { id: "btn".into(), value: "wx-button-loading".into(), scope: None },
+            SkylineOp::AppendChild { parent: "root".into(), child: "btn".into() },
+        ]);
+
+        let _ = page.commit_render_ops();
+        let pseudo_id = page.numeric_id("btn::__before__").expect("scoped button ::before");
+        page.ensure_layout();
+
+        // Simulate initial tick with epoch timestamp followed by monotonic uptime ticks.
+        let (_, running0) = page.tick_animations(1_798_000_000_000_000);
+        assert!(running0);
+        let (_, running1) = page.tick_animations(5_000_000);
+        assert!(running1);
+        let (tick2, running2) = page.tick_animations(5_250_000);
+        assert!(running2);
+        let ops = RenderOpDecoder::decode_all(&tick2.expect("tick2 ops")).expect("decode");
+        assert!(
+            ops.iter().any(|op| matches!(
+                op,
+                RenderOp::SetTransform { node_id, matrix }
+                    if *node_id == pseudo_id && (matrix[1] - 1.0).abs() < 0.05 && (matrix[4] - 18.0).abs() < 0.5
+            )),
+            "expected 90deg rotation around (9,9) center for 18x18 loading spinner: {ops:?}"
+        );
+    }
 }

@@ -1670,22 +1670,24 @@ class _SkylineEngineAppState extends State<SkylineEngineApp> {
       ),
     );
 
-    SchedulerBinding.instance.addPostFrameCallback((_) {
+    SchedulerBinding.instance.addPostFrameCallback((Duration timestamp) {
+      if (!mounted) return;
       _ffi?.dispatchEvent(
         windowId: _windowId,
         pageId: _stackController.activePageId,
         nodeId: invalidNodeId,
         eventKind: tinySkylineEvtEngineReady,
       );
-      _runBeginFrame(DateTime.now().microsecondsSinceEpoch);
+      _runBeginFrame(timestamp.inMicroseconds);
     });
   }
 
   void _scheduleBeginFrame() {
-    if (_framePending) return;
+    if (_framePending || !mounted) return;
     _framePending = true;
     SchedulerBinding.instance.scheduleFrameCallback((Duration timestamp) {
       _framePending = false;
+      if (!mounted) return;
       _runBeginFrame(timestamp.inMicroseconds);
     });
     SchedulerBinding.instance.scheduleFrame();

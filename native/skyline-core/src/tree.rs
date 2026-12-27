@@ -1111,7 +1111,7 @@ impl SkylinePage {
         if let Some(node) = self.nodes.get_mut(id) {
             if !node.hover_classes.is_empty() && node.hover_active != active {
                 node.hover_active = active;
-                self.dirty = true;
+                self.mark_dirty();
                 return true;
             }
         }
@@ -1607,7 +1607,9 @@ impl SkylinePage {
                     continue;
                 };
                 let key = format!("{}:{}", spec.name, spec.duration_ms);
-                if node.anim_key.as_deref() != Some(key.as_str()) {
+                if node.anim_key.as_deref() != Some(key.as_str())
+                    || node.anim_start_us.is_some_and(|s| now_us < s)
+                {
                     node.anim_key = Some(key);
                     node.anim_start_us = Some(now_us);
                 }
@@ -1668,7 +1670,10 @@ impl SkylinePage {
                 finished_transitions.push(str_id.clone());
                 continue;
             };
-            list.retain(|tr| {
+            list.retain_mut(|tr| {
+                if now_us < tr.start_us {
+                    tr.start_us = now_us;
+                }
                 let mut done = true;
                 if let Some((op, op_done)) = tr.sample_opacity(now_us) {
                     enc.push(&RenderOp::SetOpacity {
@@ -1701,7 +1706,7 @@ impl SkylinePage {
             let mut updates: Vec<(String, String)> = Vec::new();
             let mut finished_view_anims: Vec<String> = Vec::new();
             for (target_id, anim) in &mut self.timed_view_animations {
-                if anim.start_us == 0 {
+                if anim.start_us == 0 || now_us < anim.start_us {
                     anim.start_us = now_us;
                 }
                 let elapsed_ms = (now_us.saturating_sub(anim.start_us) as f32) / 1000.0;
