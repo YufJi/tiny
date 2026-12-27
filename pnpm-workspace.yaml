@@ -6,7 +6,6 @@ packages:
   - 'components/*'
   - 'sdks/*'
   - 'examples/*'
-  - 'website'
   - 'native/host-core-wasm'
   - 'native/skyline-css-wasm'
   - 'native/desktop-skyline-embedder'

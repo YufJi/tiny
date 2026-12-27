@@ -30,4 +30,3 @@ Each package is a bounded context. Read only the contexts relevant to the curren
 | Native Skyline CSS WASM | `native/skyline-css-wasm` | Pure WASM bindings for Skyline `.fpcssb` binary stylesheet compilation consumed by `@tiny-devkit/compiler` |
 | Native Skyline FFI | `native/skyline-ffi` | Pure C ABI (`tiny_skyline_ffi.h`) bridging `tiny-skyline-core` to Dart, iOS Swift, and Desktop N-API |
 | Desktop Skyline Embedder | `native/desktop-skyline-embedder` | Headless `flutter_embedder.h` host, ping-pong TSFM shared frame buffer, and zero-dep Node-API addon |
-| Website | `website` | React + Vite site shell; page content lives in `docs/site` |

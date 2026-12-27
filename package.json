@@ -49,11 +49,6 @@
     "ios:smoke:jsc": "node ios/scripts/smoke-service.mjs demo",
     "ios:device": "node ios/scripts/device.mjs",
     "ios:sim": "node ios/scripts/sim.mjs",
-    "site:dev": "pnpm site:devtool && pnpm --filter @tiny-devkit/website dev",
-    "site:devtool": "node scripts/build/build-site-devtool.mjs",
-    "site:build": "pnpm site:devtool && pnpm --filter @tiny-devkit/website build",
-    "site:check": "pnpm site:build && node scripts/checks/check-website.mjs",
-    "site:preview": "pnpm --filter @tiny-devkit/website preview",
     "release:pack": "pnpm build:glass-easel && node scripts/release/release-packages.mjs pack",
     "release:pack:core": "pnpm build:glass-easel && node scripts/release/release-packages.mjs pack --core-only",
     "release:tinykit": "node ios/scripts/package-tinykit.mjs"
