@@ -68,7 +68,6 @@
     "navigationBarTitleText": "Tiny 双渲染对拍基准",
     "backgroundColor": "#f5f6f8"
   },
-  "style": "v2",
   "lazyCodeLoading": "requiredComponents",
   "renderer": "webview",
   "componentFramework": "glass-easel",
