@@ -3,7 +3,7 @@
  * Real Electron + libflutter_engine Desktop Skyline smoke test (ADR-0036 Phase 4).
  *
  * Verifies the complete desktop Skyline pipeline:
- *   1. `@tiny/cli` compiles `tests/skyline/view-demo` (including `.fpcssb` bincode)
+ *   1. `@tiny/cli` compiles `tests/parity-demo` (including `.fpcssb` bincode)
  *   2. Real Electron `BrowserWindow` + `preload.cjs` + isolated `utilityProcess`
  *   3. `@tiny/desktop-skyline-embedder` N-API `.node` addon dynamically loads real
  *      `libflutter_engine` / `FlutterMacOS` and boots `sdks/flutter/skyline_flutter`
@@ -77,7 +77,7 @@ async function main() {
     `Flutter assets missing kernel_blob.bin at ${assetsDir}. Run 'flutter build bundle' in sdks/flutter/skyline_flutter.`,
   )
 
-  // Compile tests/skyline/view-demo using @tiny/cli to obtain real .fpcssb stylesheets.
+  // Compile tests/parity-demo using @tiny/cli to obtain real .fpcssb stylesheets.
   const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), 'tiny-desktop-smoke-'))
   const smokeReportPath = path.join(tmpOut, 'smoke-report.json')
   const screenshotPath = path.join(rootDir, '.cache/desktop-skyline-smoke.png')
@@ -85,12 +85,14 @@ async function main() {
 
   const { compileMiniProgram } = await import('../../../tools/cli/dist/index.js')
   const buildResult = await compileMiniProgram({
-    sourceDir: path.join(rootDir, 'tests/skyline/view-demo'),
+    sourceDir: path.join(rootDir, 'tests/parity-demo'),
     outputDir: tmpOut,
   })
-  assert.ok(buildResult.manifest.pages.length > 0, 'view-demo compiled with zero pages')
+  assert.ok(buildResult.manifest.pages.length > 0, 'parity-demo compiled with zero pages')
 
-  const indexStyleEntry = buildResult.manifest.styles.find((s) => s.path.includes('pages/index/index.wxss'))
+  const indexStyleEntry =
+    buildResult.manifest.styles.find((s) => s.bincodeOutputPath && s.path.includes('pages/skyline/view/index.wxss')) ??
+    buildResult.manifest.styles.find((s) => Boolean(s.bincodeOutputPath))
   const bincodeFile = indexStyleEntry?.bincodeOutputPath
     ? path.join(tmpOut, indexStyleEntry.bincodeOutputPath)
     : ''

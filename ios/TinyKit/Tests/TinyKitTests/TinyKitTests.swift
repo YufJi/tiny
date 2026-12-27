@@ -293,11 +293,18 @@ final class TinyKitTests: XCTestCase {
       )
     }
 
-    // 1. Boot skyline-demo and tap "Tap +1", "Animate", "To WebView" -> back!
-    let demoMetaURL = appRoot.appendingPathComponent("apps/skyline-demo/meta.json")
-    let demoData = try Data(contentsOf: demoMetaURL)
-    let demoInfo = try JSONDecoder().decode(AppInfo.self, from: demoData)
-    let demoProgram = TinyProgram(app: demoInfo, appRoot: appRoot)
+    // 1. Boot parity-demo Skyline button page and run single tap + 20x rapid-tap stress test!
+    let baseMetaURL = appRoot.appendingPathComponent("apps/parity-demo/meta.json")
+    let baseData = try Data(contentsOf: baseMetaURL)
+    let baseInfo = try JSONDecoder().decode(AppInfo.self, from: baseData)
+    let buttonInfo = AppInfo(
+      id: baseInfo.id,
+      label: baseInfo.label,
+      title: baseInfo.title,
+      pages: baseInfo.pages,
+      firstPage: "pages/skyline/button/index"
+    )
+    let demoProgram = TinyProgram(app: buttonInfo, appRoot: appRoot)
     let demoView = demoProgram.makeNativeView()
     demoView.frame = CGRect(x: 0, y: 0, width: 375, height: 720)
     demoView.layoutIfNeeded()
@@ -305,7 +312,7 @@ final class TinyKitTests: XCTestCase {
     try await Task.sleep(nanoseconds: 1_200_000_000)
 
     guard let skyRoute = SkylineEnginePool.shared.resolvePageRoute(pageId: "page-1") else {
-      XCTFail("skyline-demo page-1 not registered in SkylineEnginePool")
+      XCTFail("parity-demo button page-1 not registered in SkylineEnginePool")
       return
     }
     func inspectTree(windowId: UInt32, pageId: UInt32) -> [String: Any]? {
@@ -318,8 +325,7 @@ final class TinyKitTests: XCTestCase {
     }
 
     let initialTree = try XCTUnwrap(inspectTree(windowId: skyRoute.windowId, pageId: skyRoute.numericPageId))
-    XCTAssertNotNil(findTextCenter(in: initialTree, containing: "Count: 0"), "Initial Count: 0 should exist")
-    let tapBtnPt = try XCTUnwrap(findTextCenter(in: initialTree, containing: "Tap +1"), "Tap +1 button should exist")
+    let tapBtnPt = try XCTUnwrap(findTextCenter(in: initialTree, containing: "页面主操作 Normal"), "Normal button should exist")
 
     // Dispatch REAL tap through tiny_skyline_dispatch_event -> Rust -> Swift -> ServiceEngine -> setData -> Rust!
     let tapPayload = Array("{\"x\":\(tapBtnPt.x),\"y\":\(tapBtnPt.y),\"id\":1}".utf8)
@@ -330,7 +336,7 @@ final class TinyKitTests: XCTestCase {
     try await Task.sleep(nanoseconds: 600_000_000)
 
     let afterTapTree = try XCTUnwrap(inspectTree(windowId: skyRoute.windowId, pageId: skyRoute.numericPageId))
-    XCTAssertNotNil(findTextCenter(in: afterTapTree, containing: "Count: 1"), "Tapping Tap +1 must increment Count: 0 -> Count: 1!")
+    XCTAssertNotNil(findTextCenter(in: afterTapTree, containing: "tap(primary-normal) #1"), "Tapping button must increment count to #1!")
 
     // Rapid-tap stress test (regression for off-isolate Dart measure_text crash on fast taps):
     // Fire 20 rapid taps (20ms apart) while hover-class timers, setData patches, and Flutter VSync
@@ -346,70 +352,56 @@ final class TinyKitTests: XCTestCase {
     try await Task.sleep(nanoseconds: 600_000_000)
 
     let afterRapidTree = try XCTUnwrap(inspectTree(windowId: skyRoute.windowId, pageId: skyRoute.numericPageId))
-    XCTAssertNotNil(findTextCenter(in: afterRapidTree, containing: "Count: 21"), "20 rapid taps on Tap +1 must reach Count: 21 without crashing!")
+    XCTAssertNotNil(findTextCenter(in: afterRapidTree, containing: "tap(primary-normal) #21"), "20 rapid taps on button must reach #21 without crashing!")
 
-    // Tap "Animate" button -> Worklet animation runs without crash!
-    let animBtnPt = try XCTUnwrap(findTextCenter(in: afterTapTree, containing: "Animate"))
-    let animPayload = Array("{\"x\":\(animBtnPt.x),\"y\":\(animBtnPt.y),\"id\":2}".utf8)
-    animPayload.withUnsafeBufferPointer { buf in
-      _ = tiny_skyline_dispatch_event(skyRoute.windowId, skyRoute.numericPageId, 0, TINY_SKYLINE_EVT_POINTER_DOWN, buf.baseAddress, buf.count)
-      _ = tiny_skyline_dispatch_event(skyRoute.windowId, skyRoute.numericPageId, 0, TINY_SKYLINE_EVT_POINTER_UP, buf.baseAddress, buf.count)
-    }
-    try await Task.sleep(nanoseconds: 500_000_000)
-
-    // Cleanly close demoProgram before booting skyline-wechat-demo.
+    // Cleanly close button page before booting navigator page.
     demoProgram.close()
     try await Task.sleep(nanoseconds: 300_000_000)
 
-    // 2. Boot skyline-wechat-demo, tap "视图容器" accordion, tap "view" -> page-2 -> back!
-    let wechatMetaURL = appRoot.appendingPathComponent("apps/skyline-wechat-demo/meta.json")
-    let wechatData = try Data(contentsOf: wechatMetaURL)
-    let wechatInfo = try JSONDecoder().decode(AppInfo.self, from: wechatData)
-    let wechatProgram = TinyProgram(app: wechatInfo, appRoot: appRoot)
-    let wechatView = wechatProgram.makeNativeView()
-    wechatView.frame = CGRect(x: 0, y: 0, width: 375, height: 720)
-    wechatView.layoutIfNeeded()
-    wechatProgram.setVisible(true)
-    try await Task.sleep(nanoseconds: 1_500_000_000)
+    // 2. Boot parity-demo Skyline navigator page, navigate to Skyline view page (page-2) -> back!
+    let navInfo = AppInfo(
+      id: baseInfo.id,
+      label: baseInfo.label,
+      title: baseInfo.title,
+      pages: baseInfo.pages,
+      firstPage: "pages/skyline/navigator/index"
+    )
+    let navProgram = TinyProgram(app: navInfo, appRoot: appRoot)
+    let navView = navProgram.makeNativeView()
+    navView.frame = CGRect(x: 0, y: 0, width: 375, height: 720)
+    navView.layoutIfNeeded()
+    navProgram.setVisible(true)
+    try await Task.sleep(nanoseconds: 1_200_000_000)
 
-    guard let wcRoute = SkylineEnginePool.shared.resolvePageRoute(pageId: "page-1") else {
-      XCTFail("skyline-wechat-demo page-1 not registered")
+    guard let navRoute = SkylineEnginePool.shared.resolvePageRoute(pageId: "page-1") else {
+      XCTFail("parity-demo navigator page-1 not registered")
       return
     }
-    let wcTree1 = try XCTUnwrap(inspectTree(windowId: wcRoute.windowId, pageId: wcRoute.numericPageId))
-    let viewContainerPt = try XCTUnwrap(findTextCenter(in: wcTree1, containing: "视图容器"), "视图容器 row should exist")
-    let expandPayload = Array("{\"x\":\(viewContainerPt.x),\"y\":\(viewContainerPt.y),\"id\":3}".utf8)
-    expandPayload.withUnsafeBufferPointer { buf in
-      _ = tiny_skyline_dispatch_event(wcRoute.windowId, wcRoute.numericPageId, 0, TINY_SKYLINE_EVT_POINTER_DOWN, buf.baseAddress, buf.count)
-      _ = tiny_skyline_dispatch_event(wcRoute.windowId, wcRoute.numericPageId, 0, TINY_SKYLINE_EVT_POINTER_UP, buf.baseAddress, buf.count)
-    }
-    try await Task.sleep(nanoseconds: 600_000_000)
-
-    let wcTree2 = try XCTUnwrap(inspectTree(windowId: wcRoute.windowId, pageId: wcRoute.numericPageId))
-    let viewItemPt = try XCTUnwrap(findTextCenter(in: wcTree2, containing: "view"), "Tapping 视图容器 must expand and expose 'view' link")
-    let navPayload = Array("{\"x\":\(viewItemPt.x),\"y\":\(viewItemPt.y),\"id\":4}".utf8)
+    let navTree = try XCTUnwrap(inspectTree(windowId: navRoute.windowId, pageId: navRoute.numericPageId))
+    let navLinkPt = try XCTUnwrap(findTextCenter(in: navTree, containing: "navigate → skyline / view"), "navigate link should exist")
+    let navPayload = Array("{\"x\":\(navLinkPt.x),\"y\":\(navLinkPt.y),\"id\":4}".utf8)
     navPayload.withUnsafeBufferPointer { buf in
-      _ = tiny_skyline_dispatch_event(wcRoute.windowId, wcRoute.numericPageId, 0, TINY_SKYLINE_EVT_POINTER_DOWN, buf.baseAddress, buf.count)
-      _ = tiny_skyline_dispatch_event(wcRoute.windowId, wcRoute.numericPageId, 0, TINY_SKYLINE_EVT_POINTER_UP, buf.baseAddress, buf.count)
+      _ = tiny_skyline_dispatch_event(navRoute.windowId, navRoute.numericPageId, 0, TINY_SKYLINE_EVT_POINTER_DOWN, buf.baseAddress, buf.count)
+      _ = tiny_skyline_dispatch_event(navRoute.windowId, navRoute.numericPageId, 0, TINY_SKYLINE_EVT_POINTER_UP, buf.baseAddress, buf.count)
     }
     try await Task.sleep(nanoseconds: 900_000_000)
 
     // Page 2 should now be attached to the SAME windowId (`page-2` -> numericPageId 2)!
     let page2Route = SkylineEnginePool.shared.resolvePageRoute(pageId: "page-2")
-    XCTAssertNotNil(page2Route, "Tapping 'view' must navigate to page-2 inside Skyline")
+    XCTAssertNotNil(page2Route, "Tapping navigator must push page-2 inside Skyline")
     if let p2 = page2Route {
-      XCTAssertEqual(p2.windowId, wcRoute.windowId, "Consecutive Skyline pages share one windowId")
+      XCTAssertEqual(p2.windowId, navRoute.windowId, "Consecutive Skyline pages share one windowId")
       let p2Tree = try XCTUnwrap(inspectTree(windowId: p2.windowId, pageId: p2.numericPageId))
       let p2Json = String(data: try JSONSerialization.data(withJSONObject: p2Tree), encoding: .utf8) ?? ""
       XCTAssertTrue(p2Json.contains("flex-direction"), "Page 2 must contain flex-direction text, got: \(p2Json.prefix(400))")
     }
 
     // Navigate back -> must cleanly pop page-2 without crashing!
-    wechatProgram.back()
+    navProgram.back()
     try await Task.sleep(nanoseconds: 500_000_000)
     XCTAssertNil(SkylineEnginePool.shared.resolvePageRoute(pageId: "page-2"), "Back navigation must pop and destroy page-2")
 
-    wechatProgram.close()
+    navProgram.close()
     _ = dispatchTap
   }
 

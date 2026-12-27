@@ -11,7 +11,7 @@ TinyKit 复用 `@tiny/runtime`、`@tiny/bridge`、`@tiny/host-web` 的 render en
 
 Dart/Flutter 渲染层在共享的 [`sdks/flutter/skyline_flutter`](../sdks/flutter/skyline_flutter/README.md)，iOS 只是第一个宿主（`SkylineRenderSurface` 用 FlutterEngine 启动 `skylineLiveMain` 并实现 `tiny.skyline.live` 协议）。Android 接同一模块 + 同一协议。
 
-iOS Skyline 页面（`skyline-demo`、`skyline-wechat-demo` 等走 `renderer: "skyline"` 的小程序页面）在
+iOS Skyline 页面（`parity-demo` 等走 `renderer: "skyline"` 的小程序页面）在
 `SkylineRenderSurface` 内嵌一个 `FlutterEngine` + `FlutterViewController`（Dart entrypoint
 `skylineLiveMain`，MethodChannel `tiny.skyline.live`），每帧把 Rust skyline-core 的 DisplayList JSON
 推给 Flutter CustomPainter（Impeller）绘制。UIKit 的 `SkylineCanvasView` 只是一层透明触摸/手势覆盖层
