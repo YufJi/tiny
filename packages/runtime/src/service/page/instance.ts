@@ -46,6 +46,17 @@ export type PageAnimationHooks = {
     options?: unknown,
   ) => boolean
   clear: (selector: string, options?: unknown, callback?: unknown) => boolean
+  applyAnimatedStyle?: (
+    selector: string,
+    updater: () => unknown,
+    options?: Record<string, unknown>,
+    callback?: () => void,
+  ) => boolean
+  clearAnimatedStyle?: (
+    selector: string,
+    properties?: string[],
+    callback?: () => void,
+  ) => boolean
 }
 
 /**
@@ -68,6 +79,7 @@ export type MiniProgramPageLogicHooks = {
   selectorQuery?: () => Record<string, unknown>
   intersectionObserver?: (options?: Record<string, unknown>) => Record<string, unknown>
   animation?: PageAnimationHooks
+  renderer?: () => 'webview' | 'skyline'
 }
 
 /** Construction contract for a page instance. */
@@ -226,9 +238,16 @@ export class MiniProgramPageInstance implements ObserverHost {
       animate: this.animate.bind(this),
       clearAnimate: this.clearAnimate.bind(this),
       clearAnimation: this.clearAnimate.bind(this),
+      applyAnimatedStyle: this.applyAnimatedStyle.bind(this),
+      clearAnimatedStyle: this.clearAnimatedStyle.bind(this),
       hasBehavior: this.hasBehavior.bind(this),
       triggerEvent: this.triggerEvent.bind(this),
       getOpenerEventChannel: this.getOpenerEventChannel.bind(this),
+    })
+    Object.defineProperty(this, 'renderer', {
+      configurable: true,
+      enumerable: false,
+      get: () => this.logic.renderer?.() ?? 'webview',
     })
   }
 
@@ -385,6 +404,39 @@ export class MiniProgramPageInstance implements ObserverHost {
     return animation.clear(String(selector ?? ''), options, callback)
   }
 
+  applyAnimatedStyle(
+    selector: unknown,
+    updater: unknown,
+    options?: unknown,
+    callback?: unknown,
+  ): boolean {
+    const fn = this.logic.animation?.applyAnimatedStyle
+    if (!fn || typeof updater !== 'function') return false
+    return fn(
+      String(selector ?? ''),
+      updater as () => unknown,
+      options && typeof options === 'object' ? options as Record<string, unknown> : undefined,
+      typeof callback === 'function' ? callback as () => void : undefined,
+    )
+  }
+
+  clearAnimatedStyle(
+    selector: unknown,
+    properties?: unknown,
+    callback?: unknown,
+  ): boolean {
+    const fn = this.logic.animation?.clearAnimatedStyle
+    if (!fn) return false
+    const propList = Array.isArray(properties)
+      ? properties.filter((item): item is string => typeof item === 'string')
+      : (typeof properties === 'string' ? [properties] : undefined)
+    return fn(
+      String(selector ?? ''),
+      propList,
+      typeof callback === 'function' ? callback as () => void : undefined,
+    )
+  }
+
   hasBehavior(behavior: unknown): boolean {
     return Boolean(
       this.definition?.behaviors.has(behavior as object | string)
@@ -472,5 +524,4 @@ function coerceQueryProperty(type: MiniProgramPropertyType | undefined, raw: str
       return raw
   }
 }
-
 

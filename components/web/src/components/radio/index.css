@@ -1,0 +1,46 @@
+tiny-radio {
+  -webkit-tap-highlight-color: transparent;
+  display: inline-block;
+}
+tiny-radio[hidden] {
+  display: none;
+}
+.tiny-radio-wrapper {
+  align-items: center;
+  display: inline-flex;
+  vertical-align: middle;
+}
+.tiny-radio-input {
+  -webkit-appearance: none;
+  appearance: none;
+  background-color: #fff;
+  border: 1px solid #d1d1d1;
+  border-radius: 50%;
+  height: 22px;
+  margin-right: 5px;
+  outline: 0;
+  position: relative;
+  width: 22px;
+}
+.tiny-radio-input.tiny-radio-input-checked {
+  background-color: #09bb07;
+  border-color: #09bb07;
+}
+.tiny-radio-input.tiny-radio-input-checked::before {
+  color: #fff;
+  content: "\EA08";
+  font: normal normal normal 14px/1 weui;
+  font-size: 18px;
+  left: 50%;
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -48%) scale(0.73);
+  -webkit-transform: translate(-50%, -48%) scale(0.73);
+}
+.tiny-radio-input.tiny-radio-input-disabled {
+  background-color: #e1e1e1;
+  border-color: #d1d1d1;
+}
+.tiny-radio-input.tiny-radio-input-disabled::before {
+  color: #adadad;
+}

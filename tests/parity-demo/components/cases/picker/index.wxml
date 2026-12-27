@@ -1,0 +1,40 @@
+<case-frame
+  title="picker"
+  desc="严格超集 wechat-demo：普通 selector、对象数组 range-key、time、date 与 disabled 禁用态。"
+  renderer="{{renderer}}"
+  statusText="{{statusText}}"
+>
+  <view class="card">
+    <text class="card__title">1. 内置选择器模式（对齐 wechat-demo）</text>
+    <picker mode="selector" range="{{countries}}" value="{{countryIndex}}" bindchange="onCountryChange" bindcancel="onCancel">
+      <view class="pick-row">
+        <text class="pick-label">地区选择器 (selector)</text>
+        <text class="pick-val">{{countries[countryIndex]}} ›</text>
+      </view>
+    </picker>
+    <picker mode="selector" range="{{objects}}" range-key="name" value="{{objIndex}}" bindchange="onObjChange" bindcancel="onCancel">
+      <view class="pick-row">
+        <text class="pick-label">对象列表 (range-key)</text>
+        <text class="pick-val">{{objects[objIndex].name}} ›</text>
+      </view>
+    </picker>
+    <picker mode="time" value="{{time}}" start="09:01" end="21:01" bindchange="onTimeChange" bindcancel="onCancel">
+      <view class="pick-row">
+        <text class="pick-label">时间选择器 (time)</text>
+        <text class="pick-val">{{time}} ›</text>
+      </view>
+    </picker>
+    <picker mode="date" value="{{date}}" start="2015-09-01" end="2028-12-31" bindchange="onDateChange" bindcancel="onCancel">
+      <view class="pick-row">
+        <text class="pick-label">日期选择器 (date)</text>
+        <text class="pick-val">{{date}} ›</text>
+      </view>
+    </picker>
+    <picker mode="selector" range="{{countries}}" value="0" disabled="{{true}}">
+      <view class="pick-row pick-row--last">
+        <text class="pick-label pick-label--disabled">禁用态 (disabled=true)</text>
+        <text class="pick-val pick-val--disabled">不可点击</text>
+      </view>
+    </picker>
+  </view>
+</case-frame>

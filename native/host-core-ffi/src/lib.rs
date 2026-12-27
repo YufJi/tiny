@@ -1,13 +1,17 @@
 //! UniFFI boundary for the shared Rust HostCore.
 //!
-//! Swift owns JavaScriptCore/WKWebView; this crate owns only host state and
-//! exchanges JSON frames/actions with the native adapter.
+//! Swift/Kotlin hosts use `RustHostCore` over UniFFI for app/page-stack/bridge
+//! control, and link `tiny_skyline_ffi` directly into the same binary so both
+//! native hosts and Dart (`DynamicLibrary.process()`) share the pure C Skyline ABI.
 
 use std::sync::{Arc, Mutex};
 
 use serde::Deserialize;
 use serde_json::Value;
 use tiny_host_core::{HostAction, HostCommand, HostConfig, HostCore, HostEvent};
+
+// Ensure `tiny_skyline_*` `#[no_mangle] extern "C"` symbols are linked into the staticlib.
+pub extern crate tiny_skyline_ffi;
 
 uniffi::setup_scaffolding!();
 

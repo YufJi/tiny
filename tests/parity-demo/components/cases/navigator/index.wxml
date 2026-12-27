@@ -1,0 +1,25 @@
+<case-frame
+  title="navigator"
+  desc="严格超集 wechat-demo：open-type=navigate / redirect / reLaunch / navigateBack、URL 参数透传与 hover-class 态。"
+  renderer="{{renderer}}"
+>
+  <view class="card">
+    <text class="card__title">1. 声明式路由跳转（对齐 wechat-demo）</text>
+    <navigator class="nav-item" hover-class="nav-item--hover" url="/pages/{{renderer}}/view/index?from=navigator" open-type="navigate">
+      <text class="nav-item__text">navigate → {{renderer}} / view 页（带 query）</text>
+      <text class="nav-item__arrow">›</text>
+    </navigator>
+    <navigator class="nav-item" hover-class="nav-item--hover" url="/pages/{{renderer === 'skyline' ? 'webview' : 'skyline'}}/navigator/index" open-type="redirect">
+      <text class="nav-item__text">redirect → 切换到 {{renderer === 'skyline' ? 'WebView' : 'Skyline'}} 版本</text>
+      <text class="nav-item__arrow">›</text>
+    </navigator>
+    <navigator class="nav-item" hover-class="nav-item--hover" url="/pages/index/index" open-type="reLaunch">
+      <text class="nav-item__text">reLaunch → 重启回对拍总览首页</text>
+      <text class="nav-item__arrow">›</text>
+    </navigator>
+    <navigator class="nav-item nav-item--last" hover-class="nav-item--hover" open-type="navigateBack" delta="1">
+      <text class="nav-item__text">navigateBack → 返回上一页 (delta=1)</text>
+      <text class="nav-item__arrow">‹</text>
+    </navigator>
+  </view>
+</case-frame>

@@ -1,0 +1,44 @@
+tiny-checkbox {
+  -webkit-tap-highlight-color: transparent;
+  display: inline-block;
+}
+tiny-checkbox[hidden] {
+  display: none;
+}
+.tiny-checkbox-wrapper {
+  align-items: center;
+  display: inline-flex;
+  vertical-align: middle;
+}
+.tiny-checkbox-input {
+  -webkit-appearance: none;
+  appearance: none;
+  background-color: #fff;
+  border: 1px solid #d1d1d1;
+  border-radius: 3px;
+  height: 22px;
+  margin-right: 5px;
+  outline: 0;
+  position: relative;
+  text-indent: 0;
+  width: 22px;
+}
+.tiny-checkbox-input.tiny-checkbox-input-checked {
+  color: #09bb07;
+}
+.tiny-checkbox-input.tiny-checkbox-input-checked::before {
+  content: "\EA08";
+  font: normal normal normal 14px/1 weui;
+  font-size: 22px;
+  left: 50%;
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -48%) scale(0.73);
+  -webkit-transform: translate(-50%, -48%) scale(0.73);
+}
+.tiny-checkbox-input.tiny-checkbox-input-disabled {
+  background-color: #e1e1e1;
+}
+.tiny-checkbox-input.tiny-checkbox-input-disabled::before {
+  color: #adadad;
+}

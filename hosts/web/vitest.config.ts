@@ -5,7 +5,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@tiny/runtime/glass-easel': path.resolve(__dirname, '../../packages/runtime/src/glass-easel.ts'),
-      '@tiny/host-web-components': path.resolve(__dirname, '../web-components/src/index.ts'),
+      '@tiny/components-web': path.resolve(__dirname, '../../components/web/src/index.ts'),
       '@tiny/runtime': path.resolve(__dirname, '../../packages/runtime/src/index.ts'),
       '@tiny/manifest': path.resolve(__dirname, '../../packages/manifest/src/index.ts'),
     },

@@ -1,0 +1,7 @@
+page {
+  background-color: #f5f6f8;
+  color: #1f2329;
+  font-size: 14px;
+  line-height: 1.5;
+  font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Helvetica, sans-serif;
+}

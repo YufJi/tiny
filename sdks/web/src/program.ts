@@ -1,4 +1,5 @@
 import { HOST_CORE_API_KEYS, WasmBrowserHost, createPersistentStorage } from '@tiny/host-web'
+import type { RenderUrlContext } from '@tiny/host-web'
 import type { HostApiHandlers, StorageValues, SyncApiHandlers } from '@tiny/api'
 import type { RuntimeDiagnostic, RuntimeManifest } from '@tiny/runtime'
 import { createTinyArtifactLoader } from './artifacts'
@@ -17,7 +18,10 @@ import {
   serializeThreadConfig,
 } from './threads/thread-config'
 import type { TinyThreadConfig } from './threads/thread-config'
-import { renderThreadSource, serviceThreadSource } from './generated/thread-sources'
+import {
+  renderThreadSource,
+  serviceThreadSource,
+} from './generated/thread-sources'
 
 const DEFAULT_APP_ID = 'tiny-program'
 const CLOSE_WAIT_MS = 250
@@ -410,7 +414,7 @@ export async function mountTinyProgram(options: TinyProgramOptions): Promise<Tin
   const configJson = serializeThreadConfig(threadConfig)
   const threadUrls: string[] = []
   let serviceUrl: string
-  let renderUrl: () => string
+  let renderUrl: (context: RenderUrlContext) => string
   let renderUrlQuery = false
   if (options.threads) {
     const base = resolveThreadBaseUrl(options.threads.baseUrl, view.location.href)

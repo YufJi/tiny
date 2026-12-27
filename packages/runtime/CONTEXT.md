@@ -71,7 +71,8 @@ property installation.
   data, properties, observers, relations, lifetimes, user WXML template evaluation,
   WXS expression evaluation, and event dispatch, emitting initial and incremental
   `NodeOperation` streams to the host render mirror (with per-page `selectBackend`
-  supporting Shadow mode for WebView and Composed mode for a future Skyline host).
+  supporting Shadow mode for WebView and Composed mode for Skyline client hosts;
+  Worklet symbols and `NativeWorkletHost` live in `@tiny/manifest`).
 - **Trait behavior**: a service-only `Behavior.trait()` identity implemented
   through `implement()` on a behavior/component. Glass-easel owns the
   `TraitBehavior`/`TraitGroup`; Tiny maps the token at definition registration
@@ -175,7 +176,7 @@ property installation.
   such as `view`, `text`, `image`, `button`, and `input`. The service logic tree
   emits only semantic tags; the web host supplies `tiny-*` implementations and
   CSS, and a native host supplies its own `TreeRenderer` views. The factory and
-  its host context live with the implementation in `@tiny/host-web-components`;
+  its host context live with the implementation in `@tiny/components-web`;
   the runtime does not re-export a built-in component contract.
 - **Runtime compatibility**: manifest-provided API namespace/aliases,
   registration globals, behavior scheme, and legacy opaque globals. These affect

@@ -1,0 +1,7 @@
+{
+  "renderer": "webview",
+  "navigationBarTitleText": "audio · WebView",
+  "usingComponents": {
+    "case-view": "/components/cases/audio/index"
+  }
+}

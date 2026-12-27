@@ -1,0 +1,112 @@
+<case-frame
+  title="scroll-view"
+  desc="严格超集 wechat-demo：纵横滚动、回弹、scroll-top/left/into-view、white+black 默认下拉刷新、自定义下拉刷新与 3 段滚动驱动动画。"
+  renderer="{{renderer}}"
+  statusText="{{statusText}}"
+>
+  <view class="card">
+    <text class="card__title">1. 纵向滚动（scroll-y + 编程定位）</text>
+    <scroll-view
+      class="sv-v"
+      scroll-y="{{true}}"
+      scroll-with-animation="{{true}}"
+      scroll-top="{{scrollTop}}"
+      scroll-into-view="{{toView}}"
+      bindscrolltoupper="onUpper"
+      bindscrolltolower="onLower"
+      bindscroll="onScroll"
+    >
+      <view id="sv-v-a" class="sv-block sv-block--green"><text class="sv-text">A · 顶部</text></view>
+      <view id="sv-v-b" class="sv-block sv-block--blue"><text class="sv-text">B · 中段</text></view>
+      <view id="sv-v-c" class="sv-block sv-block--orange"><text class="sv-text">C · 底部</text></view>
+    </scroll-view>
+    <view class="btn-row">
+      <view class="action-chip" data-target="sv-v-a" bindtap="onJumpView"><text class="action-chip__text">滚到 A</text></view>
+      <view class="action-chip" data-target="sv-v-b" bindtap="onJumpView"><text class="action-chip__text">滚到 B</text></view>
+      <view class="action-chip" data-target="sv-v-c" bindtap="onJumpView"><text class="action-chip__text">滚到 C</text></view>
+      <view class="action-chip action-chip--primary" bindtap="onScrollTopStep"><text class="action-chip__text action-chip__text--primary">scrollTop +60</text></view>
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="card__title">2. 横向滚动（scroll-x + 弹性回弹 + scroll-left）</text>
+    <scroll-view
+      class="sv-h"
+      scroll-x="{{true}}"
+      enable-flex="{{true}}"
+      scroll-with-animation="{{true}}"
+      scroll-left="{{scrollLeft}}"
+      bindscrolltoupper="onUpper"
+      bindscrolltolower="onLower"
+      bindscroll="onScroll"
+    >
+      <view class="sv-h-track">
+        <view class="sv-h-item sv-block--green"><text class="sv-text">H-1</text></view>
+        <view class="sv-h-item sv-block--blue"><text class="sv-text">H-2</text></view>
+        <view class="sv-h-item sv-block--orange"><text class="sv-text">H-3</text></view>
+      </view>
+    </scroll-view>
+    <view class="btn-row">
+      <view class="action-chip" data-left="0" bindtap="onScrollLeft"><text class="action-chip__text">left=0</text></view>
+      <view class="action-chip" data-left="190" bindtap="onScrollLeft"><text class="action-chip__text">left=190</text></view>
+      <view class="action-chip" data-left="380" bindtap="onScrollLeft"><text class="action-chip__text">left=380</text></view>
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="card__title">3. 自定义下拉刷新（slot="refresher"）</text>
+    <scroll-view
+      class="sv-refresher"
+      scroll-y="{{true}}"
+      refresher-enabled="{{true}}"
+      refresher-threshold="{{80}}"
+      refresher-default-style="none"
+      refresher-background="lightgreen"
+      refresher-triggered="{{customTriggered}}"
+      bindrefresherpulling="onCustomPulling"
+      bindrefresherrefresh="onCustomRefresh"
+      bindrefresherrestore="onRestore"
+      bindrefresherabort="onAbort"
+    >
+      <view slot="refresher" class="custom-refresher">
+        <text class="custom-refresher__text">{{customTriggered ? '自定义刷新中...' : '下拉释放自定义刷新'}}</text>
+      </view>
+      <view class="sv-block sv-block--green"><text class="sv-text">A</text></view>
+      <view class="sv-block sv-block--blue"><text class="sv-text">B</text></view>
+      <view class="sv-block sv-block--gray"><text class="sv-text sv-text--dark">C</text></view>
+    </scroll-view>
+  </view>
+
+  <view class="card">
+    <text class="card__title">4. 默认下拉刷新（white + black 对照）</text>
+    <scroll-view
+      class="sv-refresher"
+      scroll-y="{{true}}"
+      refresher-enabled="{{true}}"
+      refresher-threshold="{{100}}"
+      refresher-default-style="{{refresherStyle}}"
+      refresher-background="{{refresherStyle === 'white' ? '#2782d7' : '#f0f2f5'}}"
+      refresher-triggered="{{triggered}}"
+      bindrefresherpulling="onPulling"
+      bindrefresherrefresh="onRefresh"
+      bindrefresherrestore="onRestore"
+      bindrefresherabort="onAbort"
+    >
+      <view class="sv-block sv-block--green"><text class="sv-text">默认刷新 ({{refresherStyle}})</text></view>
+      <view class="sv-block sv-block--blue"><text class="sv-text">刷新保持 1.2s 自动复位</text></view>
+      <view class="sv-block sv-block--gray"><text class="sv-text sv-text--dark">C</text></view>
+    </scroll-view>
+    <view class="btn-row">
+      <view class="action-chip" bindtap="onToggleRefresherStyle"><text class="action-chip__text">切换样式: {{refresherStyle}}</text></view>
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="card__title">5. 滚动驱动动画（3 段：borderRadius / opacity / background）</text>
+    <scroll-view id="sv-anim" class="sv-v" scroll-y="{{true}}">
+      <view id="sv-anim-1" class="sv-block sv-block--green"><text class="sv-text">A · borderRadius</text></view>
+      <view id="sv-anim-2" class="sv-block sv-block--blue"><text class="sv-text">B · opacity</text></view>
+      <view id="sv-anim-3" class="sv-block sv-block--gray"><text class="sv-text sv-text--dark">C · background</text></view>
+    </scroll-view>
+  </view>
+</case-frame>

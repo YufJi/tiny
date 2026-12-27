@@ -30,7 +30,7 @@ const aliases = [
   ['@tiny/wxs-runtime', 'packages/wxs-runtime/src/index.ts'],
   ['@tiny/css-units', 'packages/css-units/src/index.ts'],
   ['@tiny/host-web', 'hosts/web/src/index.ts'],
-  ['@tiny/host-web-components', 'hosts/web-components/src/index.ts'],
+  ['@tiny/components-web', 'components/web/src/index.ts'],
   ['glass-easel', 'packages/runtime/node_modules/glass-easel/dist/glass_easel.all.es.js'],
 ].map(([find, relative]) => ({
   find,
@@ -98,5 +98,6 @@ fs.writeFileSync(
 const kb = (value) => `${(value / 1024).toFixed(1)} KB`
 console.log(
   `[web-sdk] runtime assets: service ${kb(serviceSource.length)}, ` +
-    `render ${kb(renderSource.length)}, wasm ${kb(wasmBase64.length)} (base64)`,
+    `render ${kb(renderSource.length)}, ` +
+    `host-core wasm ${kb(wasmBase64.length)} (base64)`,
 )

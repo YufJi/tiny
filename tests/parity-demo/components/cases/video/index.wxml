@@ -1,0 +1,28 @@
+<case-frame
+  title="video"
+  desc="严格超集 wechat-demo video（离线无外网依赖）：poster 封面、controls/muted/object-fit 切换与弹幕配置。"
+  renderer="{{renderer}}"
+  statusText="{{statusText}}"
+>
+  <view class="card">
+    <text class="card__title">1. 视频组件（离线 poster + 控制开关）</text>
+    <video
+      id="parity-video"
+      class="vid"
+      poster="/assets/sample-photo.png"
+      controls="{{controls}}"
+      muted="{{muted}}"
+      show-mute-btn="{{true}}"
+      enable-danmu="{{true}}"
+      danmu-btn="{{true}}"
+      object-fit="{{objectFit}}"
+      binderror="onError"
+    />
+    <view class="btn-row">
+      <view class="action-chip" bindtap="onToggleControls"><text class="action-chip__text">controls: {{controls ? 'ON' : 'OFF'}}</text></view>
+      <view class="action-chip" bindtap="onToggleMuted"><text class="action-chip__text">muted: {{muted ? 'ON' : 'OFF'}}</text></view>
+      <view class="action-chip action-chip--primary" bindtap="onCycleFit"><text class="action-chip__text action-chip__text--primary">fit: {{objectFit}}</text></view>
+    </view>
+    <text class="card__note">为保证离线稳定对拍，仅绑定本地 poster，重点对拍容器尺寸、控制条与属性响应。</text>
+  </view>
+</case-frame>

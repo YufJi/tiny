@@ -15,19 +15,15 @@ public struct TinyProgramView: View {
     program.app
   }
 
-  private var customNavigation: Bool {
-    program.uiState?.nav.custom ?? false
-  }
-
   private var prefersDarkChrome: Bool {
     program.uiState?.nav.textStyle == "white"
   }
 
+  /// Keep the top edge permanently full-bleed so per-page `TinyPageContainerView`
+  /// instances own their own navigation bar without shifting the shared viewport
+  /// during `default <-> custom` page transitions.
   private var ignoredEdges: Edge.Set {
-    var edges: Edge.Set = []
-    if customNavigation {
-      edges.insert(.top)
-    }
+    var edges: Edge.Set = [.top]
     if program.uiState?.tabBar == nil || program.uiState?.tabBar?.position == "top" {
       edges.insert(.bottom)
     }
@@ -37,11 +33,9 @@ public struct TinyProgramView: View {
   public var body: some View {
     ZStack {
       VStack(spacing: 0) {
-        if !customNavigation {
-          navigationBar
-        }
         if let tabBar = program.uiState?.tabBar, tabBar.position == "top" {
           tabBarView(tabBar)
+            .padding(.top, program.systemInfo.safeAreaTop + ((program.uiState?.nav.custom ?? false) ? 0 : 44))
         }
         NativeHostView(program: program)
         if let tabBar = program.uiState?.tabBar, tabBar.position != "top" {
@@ -50,9 +44,7 @@ public struct TinyProgramView: View {
       }
       .ignoresSafeArea(edges: ignoredEdges)
 
-      if customNavigation {
-        customNavigationCapsule
-      }
+      floatingNavigationCapsule
       if program.loading {
         loadingOverlay
       }
@@ -80,52 +72,7 @@ public struct TinyProgramView: View {
     .interactiveDismissDisabled()
   }
 
-  private var navigationBar: some View {
-    let nav = program.uiState?.nav
-    let background = Color(hex: nav?.backgroundColor ?? "#ffffff")
-    let foreground: Color = nav?.textStyle == "white" ? .white : .black
-
-    return ZStack {
-      Text(program.uiState?.title ?? app.title)
-        .font(.system(size: 16, weight: .semibold))
-        .foregroundColor(foreground)
-        .lineLimit(1)
-        .padding(.horizontal, 108)
-
-      HStack(spacing: 0) {
-        if program.uiState?.canBack == true {
-          Button {
-            program.back()
-          } label: {
-            Image(systemName: "chevron.left")
-              .font(.system(size: 21, weight: .semibold))
-              .foregroundColor(foreground)
-              .frame(width: 34, height: 34)
-              .contentShape(Rectangle())
-          }
-          .buttonStyle(.plain)
-        } else {
-          Color.clear.frame(width: 34, height: 34)
-        }
-        Spacer(minLength: 0)
-      }
-      .padding(.horizontal, 8)
-    }
-    .frame(height: 44)
-    .background(background.ignoresSafeArea(edges: .top))
-    .overlay(alignment: .bottom) {
-      Rectangle()
-        .fill(Color(white: 0.5).opacity(0.13))
-        .frame(height: 0.5)
-    }
-    .overlay(alignment: .topTrailing) {
-      capsuleMenu(dark: nav?.textStyle == "white")
-        .padding(.top, program.systemInfo.menuButtonTopInset)
-        .padding(.trailing, program.systemInfo.menuButtonTrailingInset)
-    }
-  }
-
-  private var customNavigationCapsule: some View {
+  private var floatingNavigationCapsule: some View {
     VStack {
       HStack {
         Spacer(minLength: 0)

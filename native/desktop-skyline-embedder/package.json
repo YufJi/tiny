@@ -1,0 +1,20 @@
+{
+  "name": "@tiny/desktop-skyline-embedder",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Node-API (.node) bindings for Tiny Skyline CSS bincode compiler and Desktop Headless Flutter Embedder",
+  "type": "module",
+  "main": "./index.cjs",
+  "module": "./index.mjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs",
+      "require": "./index.cjs"
+    }
+  },
+  "scripts": {
+    "build": "node ./build-addon.mjs"
+  }
+}

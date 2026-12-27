@@ -1,0 +1,28 @@
+<case-frame
+  title="picker-view & picker-view-column"
+  desc="严格超集 wechat-demo：年/月/日/昼夜 4 列滚轮选择器、indicator-style 指示条与编程设值。"
+  renderer="{{renderer}}"
+  statusText="{{statusText}}"
+>
+  <view class="card">
+    <text class="card__title">当前选中：{{years[value[0]]}}年{{months[value[1]]}}月{{days[value[2]]}}日 {{periods[value[3]]}}</text>
+    <picker-view class="pv" indicator-style="height: 44px;" value="{{value}}" bindchange="onChange">
+      <picker-view-column>
+        <view class="pv-item" wx:for="{{years}}" wx:key="*this"><text class="pv-text">{{item}}年</text></view>
+      </picker-view-column>
+      <picker-view-column>
+        <view class="pv-item" wx:for="{{months}}" wx:key="*this"><text class="pv-text">{{item}}月</text></view>
+      </picker-view-column>
+      <picker-view-column>
+        <view class="pv-item" wx:for="{{days}}" wx:key="*this"><text class="pv-text">{{item}}日</text></view>
+      </picker-view-column>
+      <picker-view-column>
+        <view class="pv-item" wx:for="{{periods}}" wx:key="*this"><text class="pv-text">{{item}}</text></view>
+      </picker-view-column>
+    </picker-view>
+    <view class="btn-row">
+      <view class="action-chip action-chip--primary" bindtap="onJumpPreset"><text class="action-chip__text action-chip__text--primary">跳至 2027-06-15 夜晚</text></view>
+      <view class="action-chip" bindtap="onReset"><text class="action-chip__text">重置默认</text></view>
+    </view>
+  </view>
+</case-frame>

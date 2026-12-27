@@ -143,7 +143,7 @@ WebView renderer 和 glass-easel component framework 为准。
 
 > 20 个按基线不做的平台/开放能力组件：editor、editor-portal、ad、ad-custom、camera、channel-live、channel-video、keyboard-accessory、live-player、live-pusher、official-account、official-account-publish、open-data、store-coupon、store-gift、store-home、store-product、voip-room、reward、functional-page-navigator。
 
-**已实现组件**（[tags.ts](../hosts/web-components/src/tags.ts:1)）：
+**已实现组件**（[tags.ts](../components/web/src/tags.ts:1)）：
 `view`、`grid-view`、`scroll-view`、`swiper`、`swiper-item`、`cover-view`、`cover-image`、`match-media`、`page-container`、`root-portal`、`movable-area`、`movable-view`、`icon`、`text`、`progress`、`rich-text`、`button`、`checkbox`、`checkbox-group`、`radio`、`radio-group`、`slider`、`switch`、`input`、`label`、`picker`、`picker-view`、`picker-view-column`、`form`、`textarea`、`navigator`、`image`、`video`、`audio`、`map`、`canvas`、`web-view`、`navigation-bar`、`page-meta`。
 
 > 历史组件结构审计见 [archive/component-reference-diff-2.33.0.md](./archive/component-reference-diff-2.33.0.md)；后续组件状态应对照 3.17.5 重新建表。
@@ -223,7 +223,7 @@ WebView renderer 和 glass-easel component framework 为准。
 
 > 降级策略是“静默 undefined”，不是抛错。页面不会立刻崩，但失败会推迟到调用方 `.then`/属性访问时才暴露，排查成本高。
 
-`wx.canIUse` 的判定依据是**引擎实际实现**而不是 `SDKVersion`，且只声明内核自身能保证的部分：裸 API 名（`canIUse('nextTick')`）看注入的 `wx.*` 表；`return`/`success`/`object` 子路径只覆盖内核驱动的回调和内核读取的参数（`navigateTo.object.url`、`getStorage.object.key`）与内核自己组装的返回（`getLaunchOptionsSync.return.path`）——宿主返回的字段和宿主参数集**不声明**，因为宿主可能只用 `errMsg` stub 响应（iOS 原生目前只实现 `storage.*` 与 `system.info`）；`getSystemInfoSync.return.*` / `getSystemInfo.success.*` 通过宿主同步通道读取实时事实；组件标签与属性来自由内置组件定义生成的清单（[builtin-capabilities.ts](../packages/manifest/src/builtin-capabilities.ts:1)，由 host-web-components 的守卫测试防止漂移），语义是“内置组件定义接受该 WXML 属性”，与微信按组件表回答一致，不承诺逐个属性的视觉完全对齐（后续按 3.17.5 重建组件状态表）；组件属性**选项**（`button.open-type.contact`）暂不跟踪，按保守的 `false` 回答。非字符串 schema 按微信行为抛错。
+`wx.canIUse` 的判定依据是**引擎实际实现**而不是 `SDKVersion`，且只声明内核自身能保证的部分：裸 API 名（`canIUse('nextTick')`）看注入的 `wx.*` 表；`return`/`success`/`object` 子路径只覆盖内核驱动的回调和内核读取的参数（`navigateTo.object.url`、`getStorage.object.key`）与内核自己组装的返回（`getLaunchOptionsSync.return.path`）——宿主返回的字段和宿主参数集**不声明**，因为宿主可能只用 `errMsg` stub 响应（iOS 原生目前只实现 `storage.*` 与 `system.info`）；`getSystemInfoSync.return.*` / `getSystemInfo.success.*` 通过宿主同步通道读取实时事实；组件标签与属性来自由内置组件定义生成的清单（[builtin-capabilities.ts](../packages/manifest/src/builtin-capabilities.ts:1)，由 components-web 的守卫测试防止漂移），语义是“内置组件定义接受该 WXML 属性”，与微信按组件表回答一致，不承诺逐个属性的视觉完全对齐（后续按 3.17.5 重建组件状态表）；组件属性**选项**（`button.open-type.contact`）暂不跟踪，按保守的 `false` 回答。非字符串 schema 按微信行为抛错。
 
 > 已知边界：`canIUse` 的 API 名来自**注入的 API 表**，宿主若没有实现某个已声明 API 的 host handler（例如 iOS 侧暂无 `request`），canIUse 无法感知；这类差异需要宿主能力上报补齐。
 
@@ -364,7 +364,7 @@ Shadow DOM：
 2026-11-18 本地跑 `pnpm accept:glass-easel`，全部通过（45.9s）：
 
 - 编译器/运行时/宿主目标构建（含 fixture 平台约束检查）
-- **583 个单元测试**（runtime、host-web-components、template-compiler、stylesheet-compiler、cli、wxs-runtime、bridge、api、manifest、css-units、devtool、simulator）
+- **583 个单元测试**（runtime、components-web、template-compiler、stylesheet-compiler、cli、wxs-runtime、bridge、api、manifest、css-units、devtool、simulator）
 - 5 段浏览器验收：P0 demo、mini、Taro 3、微信 demo 子集、运行时调试器
 - **80 个浏览器步骤**全部通过；P0 覆盖组件语义/样式隔离/button/relations/selectComponent、真实滚动触发的 onPageScroll，WeChat demo 覆盖 swiper autoplay 开关、radio 点击与 WeUI 勾选结构、navigator 点击跳转、WXS 拖拽，devtool 覆盖列表/保活/LRU/tabBar/页面栈上限/每页 render 帧，canvas 覆盖 2D/WebGL/legacy/ECharts
 - 2026-11-11 用微信 3.17.5 自动化 fixture 对照 WXS scope：页面模板按页隔离；同页两个组件实例共用同一模块实例，B 页和 A 页重入各自新建模块实例。`wcc` 生成码的 `f_ = __WXML_GLOBAL__.modules` 与 `nv_require` 缓存给出同一结论；Tiny 的 service 页级 runtime、render 每页 runtime 和事件状态回放都按这一边界实现
@@ -581,7 +581,7 @@ pnpm --filter @tiny/cli exec vite --config ../../tests/host/vite.config.ts --por
 ### 9.2 更新本文的步骤
 
 1. **跑门禁**：确认单测/浏览器验收仍通过；记录测试数量与步骤数。
-2. **重数组件与组件语义**：对照[微信组件文档](https://developers.weixin.qq.com/miniprogram/dev/component/)与 [tags.ts](../hosts/web-components/src/tags.ts:1)，更新 39/60、分类表、属性/事件表；同时按第 4.5 节更新 behaviors/observers/relations/styleIsolation/selectComponent 状态。
+2. **重数组件与组件语义**：对照[微信组件文档](https://developers.weixin.qq.com/miniprogram/dev/component/)与 [tags.ts](../components/web/src/tags.ts:1)，更新 39/60、分类表、属性/事件表；同时按第 4.5 节更新 behaviors/observers/relations/styleIsolation/selectComponent 状态。
 3. **重数 API**：对照[微信 API 索引](https://developers.weixin.qq.com/miniprogram/dev/api/)与 [api](../packages/api/src/index.ts:1) + [sdks/web/src/threads/service.ts](../sdks/web/src/threads/service.ts:1) 的 `apiExtensions`，更新 73/502、能力表。
 4. **重数生命周期/路由/配置**：对照第 4.3、4.4 节逐项打勾。
 5. **重跑 125 页探针**：`pnpm parity:probe`，按 `tests/host/generated/parity-report.json` 更新启动率、可见文本与失败明细。
@@ -745,8 +745,8 @@ pnpm --filter @tiny/cli exec vite --config ../../tests/host/vite.config.ts --por
 
 | 主题 | 位置 |
 | --- | --- |
-| 内置组件标签清单 | [tags.ts](../hosts/web-components/src/tags.ts:1) |
-| 内置组件默认样式 | [styles/index.css](../hosts/web-components/src/styles/index.css:1) |
+| 内置组件标签清单 | [tags.ts](../components/web/src/tags.ts:1) |
+| 内置组件默认样式 | [styles/index.css](../components/web/src/styles/index.css:1) |
 | service API 宿主 | [api/index.ts](../packages/api/src/index.ts:1) |
 | 不支持 API 的降级 | [service/api/globals.ts](../packages/runtime/src/service/api/globals.ts) |
 | 宿主 API（toast/storage/navigate） | [api/index.ts](../packages/api/src/index.ts) |
@@ -765,9 +765,9 @@ pnpm --filter @tiny/cli exec vite --config ../../tests/host/vite.config.ts --por
 | 组件语义验收 fixture | [semantics.js](../tests/e2e/demo/pages/semantics/semantics.js:1) |
 | Component-as-page 实例 | [service/page/instance.ts](../packages/runtime/src/service/page/instance.ts:1) |
 | Component-as-page 测试 | [component-page.test.ts](../packages/runtime/tests/component-page.test.ts:1) |
-| 内置组件共享 behaviors | [behaviors/](../hosts/web-components/src/behaviors/index.ts:1) |
+| 内置组件共享 behaviors | [behaviors/](../components/web/src/behaviors/index.ts:1) |
 | runtime 内置 behaviors | [behaviors/](../packages/runtime/src/component/behaviors/index.ts:1) |
-| button 组件 | [button/index.ts](../hosts/web-components/src/components/button/index.ts:1) |
+| button 组件 | [button/index.ts](../components/web/src/components/button/index.ts:1) |
 | 页面/子包/app.json 解析 | [project.ts](../tools/cli/src/compiler/project.ts:75) |
 | 单/多 render 帧宿主 | [wasm-host.ts](../hosts/web/src/wasm-host.ts:1) |
 | 页面滚动生命周期桥 | [page-lifecycle.ts](../hosts/web/src/page-lifecycle.ts:1) |

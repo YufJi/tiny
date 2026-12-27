@@ -27,7 +27,7 @@ That split caused the reported mobile failures:
 
 ## Decision
 
-One compositor per render tree (`hosts/web-components/src/event-compositor`):
+One compositor per render tree (`components/web/src/event-compositor`):
 
 - input adapters normalize touch and mouse into one `InputEvent` stream
   (touch is primary, mouse is how the devtool simulates a finger);

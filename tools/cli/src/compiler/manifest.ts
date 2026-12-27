@@ -219,6 +219,7 @@ function unsupportedRendererDiagnostics(artifacts: PageArtifact[]) {
       typeof renderer !== 'string'
       || renderer.trim() === ''
       || renderer.toLowerCase() === 'webview'
+      || renderer.toLowerCase() === 'skyline'
     ) {
       continue
     }
@@ -229,12 +230,12 @@ function unsupportedRendererDiagnostics(artifacts: PageArtifact[]) {
   return [...unsupported].map(([renderer, entries]) => diagnostic(
     'warning',
     'PAGE_RENDERER_UNSUPPORTED',
-    `${entries.length} page/component entr${entries.length === 1 ? 'y' : 'ies'} request renderer "${renderer}", but Tiny renders every page through the WebView/glass-easel host.`,
+    `${entries.length} page/component entr${entries.length === 1 ? 'y' : 'ies'} request renderer "${renderer}", but Tiny supports "webview" and "skyline" renderers.`,
     entries[0]?.sourcePath,
     undefined,
     {
       renderer,
-      supportedRenderer: 'webview',
+      supportedRenderer: 'webview|skyline',
       pages: entries.map((item) => item.path),
     },
   ))

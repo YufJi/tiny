@@ -1,0 +1,6 @@
+@import "../../../common/case.wxss";
+
+
+.aud {
+  width: 100%;
+}

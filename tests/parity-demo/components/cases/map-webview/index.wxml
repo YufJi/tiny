@@ -1,0 +1,37 @@
+<case-frame
+  title="map & web-view"
+  desc="严格超集 wechat-demo map + web-view：地图标记点、缩放级别与指南针/卫星/路况开关，以及按需挂载 web-view。"
+  renderer="{{renderer}}"
+  statusText="{{statusText}}"
+>
+  <view class="card">
+    <text class="card__title">1. map 容器（39.9042, 116.4074 · scale={{scale}}）</text>
+    <map
+      id="parity-map"
+      class="map-box"
+      latitude="39.9042"
+      longitude="116.4074"
+      scale="{{scale}}"
+      markers="{{markers}}"
+      show-compass="{{showCompass}}"
+      enable-zoom="{{enableZoom}}"
+      enable-satellite="{{enableSatellite}}"
+      enable-traffic="{{enableTraffic}}"
+    />
+    <view class="btn-row">
+      <view class="action-chip action-chip--primary" bindtap="onZoomIn"><text class="action-chip__text action-chip__text--primary">放大 (+)</text></view>
+      <view class="action-chip" bindtap="onZoomOut"><text class="action-chip__text">缩小 (-)</text></view>
+      <view class="action-chip" bindtap="onToggleCompass"><text class="action-chip__text">指南针: {{showCompass ? 'ON' : 'OFF'}}</text></view>
+      <view class="action-chip" bindtap="onToggleSatellite"><text class="action-chip__text">卫星: {{enableSatellite ? 'ON' : 'OFF'}}</text></view>
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="card__title">2. web-view 按需挂载</text>
+    <text class="card__note">web-view 在微信中会自动铺满整页，因此默认关闭，仅用于标签注册与手动验证。</text>
+    <view class="btn-row">
+      <view class="action-chip" bindtap="onToggleWebView"><text class="action-chip__text">{{showWebView ? '卸载 web-view' : '挂载 web-view'}}</text></view>
+    </view>
+    <web-view wx:if="{{showWebView}}" src="https://developers.weixin.qq.com/miniprogram/dev/framework/" />
+  </view>
+</case-frame>

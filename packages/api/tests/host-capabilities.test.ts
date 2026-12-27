@@ -49,11 +49,11 @@ function swiftHandlerKeys(): Set<string> {
 }
 
 function declaredIOSCapabilities(): Set<string> {
-  const source = read('hosts/ios/src/service/start.ts')
-  const body = source.slice(
-    source.indexOf('const IOS_HOST_API_KEYS = ['),
-    source.indexOf(']', source.indexOf('const IOS_HOST_API_KEYS = [')),
-  )
+  const source = read('hosts/ios/src/service/capabilities.ts')
+  const start = source.indexOf('IOS_HOST_API_KEYS')
+  const open = source.indexOf('= [', start)
+  const close = source.indexOf(']', open)
+  const body = source.slice(open, close)
   return new Set([...body.matchAll(/'([^']+)'/g)].map((match) => match[1]!))
 }
 

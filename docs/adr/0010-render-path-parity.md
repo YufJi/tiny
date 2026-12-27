@@ -33,7 +33,7 @@ Tiny's split tree currently evaluates WXML **once**, in the service:
 - `<slot>` is expanded during that flattening; the component boundary survives
   only as an element `tag`.
 - The render tree turns a custom component into a generic container
-  (`containerDefinition` in `hosts/web-components/src/render-tree.ts`) with no
+  (`containerDefinition` in `components/web/src/render-tree.ts`) with no
   template, no properties and no behaviors.
 
 WeChat does the opposite in three specific ways (verified against
@@ -92,7 +92,7 @@ Everything observable lives where it belongs:
 - `wx://functional-page-behavior` — not supported (`UNSUPPORTED_BEHAVIOR`),
   same as `wx://request-filter` / `wx://request-sender`.
 
-The render-side registry (`hosts/web-components/src/behaviors/builtin.ts`)
+The render-side registry (`components/web/src/behaviors/builtin.ts`)
 mirrors that same id set; a unit test compares it with the kernel's
 `BUILTIN_BEHAVIOR_NAMES` so the two cannot drift.
 
@@ -296,7 +296,7 @@ everything else is render-local or positional:
 ## Single path: no switches
 
 The `renderComponentTemplates` / `evaluateComponentTemplates` options are gone
-from the kernel, `hosts/web-components`, `tests/host`, the devtool and iOS.
+from the kernel, `components/web`, `tests/host`, the devtool and iOS.
 Every host uses the same path: the definition crosses the bridge, the render
 thread evaluates the template, and per-instance data crosses through
 `define` + `componentInstances` + `componentData` patches.
@@ -350,5 +350,5 @@ created while evaluating another template are matched through
   WeChat makes; acceptable because correctness of cross-component semantics
   depends on it.
 - Every host that mounts a render tree (`hosts/browser`, `hosts/ios`,
-  `hosts/web-components`, devtool) must consume `define` messages; until then
+  `components/web`, devtool) must consume `define` messages; until then
   the `kind: 'component'` flag is inert.

@@ -15,10 +15,17 @@ Each package is a bounded context. Read only the contexts relevant to the curren
 | Test Host | `tests/host` | Standalone Vite host for test apps and acceptance |
 | Test Apps | `tests/apps` | Mini-program fixtures used by acceptance |
 | Web Host | `hosts/web` | iframe/MessageChannel/DOM canvas and DOM render tree host adapters |
-| Web Components | `hosts/web-components` | Web/DOM implementations of mini-program built-in tags used by the render tree |
+| Shared Behaviors | `components/behaviors` | Glass-easel behaviors shared by WebView and Skyline built-in components |
+| Web Components | `components/web` | Web/DOM implementations of mini-program built-in tags used by the render tree |
+| Skyline Components | `components/skyline` | Skyline built-in component definitions, UA styles, and Worklet event helpers for client hosts |
 | Web SDK | `sdks/web` | Public Web embedding facade: program lifecycle, default host API handlers, artifact loading, capabilities and embedded runtime threads |
-| iOS SDK | `ios/TinyKit` | Embeddable Swift Package: `TinyProgram`/`TinyProgramView`, HostCore runtime, JSCore service, per-page WKWebView render surfaces, default native chrome |
+| Skyline Flutter SDK | `sdks/flutter/skyline_flutter` | 6-layer Flutter Skyline renderer consuming binary `RenderOp` v1 batches via `dart:ffi` |
+| Desktop Devtool | `apps/devtool-desktop` | Electron hybrid desktop DevTools hosting WebView and headless Skyline Flutter Embedder |
+| iOS SDK | `ios/TinyKit` | Embeddable Swift Package: `TinyProgram`/`TinyProgramView`, HostCore runtime, JSCore service, WKWebView and Skyline Flutter render surfaces |
 | iOS App | `ios/TinyHost` | Sample SwiftUI app, Xcode project, launcher/registry, build and simulator scripts |
 | iOS Host Package | `hosts/ios` | One Vite package: `src/service` engine + `src/web` native render entry |
 | Native HostCore | `native/host-core` | Shared Rust host semantics (ADR-0009): bridge, page stack, routing; Android deferred |
+| Native Skyline Core | `native/skyline-core` | Pure Rust Skyline engine: CSS resolution, `float-pigment-forest` layout, animations, Worklets, hit-testing, and binary `RenderOp` v1 |
+| Native Skyline FFI | `native/skyline-ffi` | Pure C ABI (`tiny_skyline_ffi.h`) bridging `tiny-skyline-core` to Dart, iOS Swift, and Desktop N-API |
+| Desktop Skyline Embedder | `native/desktop-skyline-embedder` | Headless `flutter_embedder.h` host, ping-pong TSFM shared frame buffer, and zero-dep Node-API addon |
 | Website | `website` | React + Vite site shell; page content lives in `docs/site` |

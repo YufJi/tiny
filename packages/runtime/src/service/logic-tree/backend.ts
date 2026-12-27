@@ -20,6 +20,14 @@ export function findLogicNodeByElement(element: unknown): LogicBackendElement | 
   return logicNodesByElement.get(element)
 }
 
+export function registerLogicNodeForElement(
+  element: unknown,
+  node: LogicBackendElement,
+): void {
+  if (!element || typeof element !== 'object') return
+  logicNodesByElement.set(element, node)
+}
+
 /**
  * Resolve the definition path of a recorded component node.
  *

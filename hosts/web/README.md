@@ -47,7 +47,7 @@ modules are internal.
 - `canvas-bridge` / `canvas-relay`: OffscreenCanvas handoff and legacy canvas
 - `page-lifecycle`: render document scroll/pull gestures → `page.*` events
 
-`@tiny/host-web-components` provides the built-in component definitions and
+`@tiny/components-web` provides the built-in component definitions and
 styles consumed by the render tree. The core runtime does not import either
 host package.
 

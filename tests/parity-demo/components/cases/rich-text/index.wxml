@@ -1,0 +1,23 @@
+
+<case-frame
+  title="rich-text"
+  desc="严格超集 wechat-demo：HTML 字符串渲染（标题/段落/加粗/斜体/高亮/列表）与结构化 nodes 数组渲染，并支持动态切换更新。"
+  renderer="{{renderer}}"
+  statusText="{{statusText}}"
+>
+  <view class="card">
+    <text class="card__title">1. HTML 字符串渲染（对齐 wechat-demo）</text>
+    <rich-text nodes="{{htmlNodes}}" />
+    <view class="btn-row">
+      <view class="action-chip action-chip--primary" bindtap="onToggleHtml"><text class="action-chip__text action-chip__text--primary">切换 HTML 片段</text></view>
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="card__title">2. 结构化 nodes 数组渲染</text>
+    <rich-text nodes="{{arrayNodes}}" />
+    <view class="btn-row">
+      <view class="action-chip" bindtap="onToggleNodes"><text class="action-chip__text">切换 Node 数组</text></view>
+    </view>
+  </view>
+</case-frame>

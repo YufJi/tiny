@@ -1,0 +1,16 @@
+
+<case-frame
+  title="page-meta & navigation-bar"
+  desc="由页面根节点挂载 page-meta + navigation-bar，点击按钮验证动态标题与背景切换。"
+  renderer="{{renderer}}"
+  statusText="{{statusText}}"
+>
+  <view class="card">
+    <text class="card__title">1. 动态更新页面导航栏属性</text>
+    <view class="btn-row">
+      <view class="action-chip action-chip--primary" bindtap="onToggleTitle"><text class="action-chip__text action-chip__text--primary">切换标题</text></view>
+      <view class="action-chip" bindtap="onToggleLoading"><text class="action-chip__text">loading: {{nbLoading ? 'ON' : 'OFF'}}</text></view>
+    </view>
+    <text class="card__note">注：Skyline 页面使用自定义导航栏时，以页面内 nav-bar 与 page-meta 节点挂载行为为准。</text>
+  </view>
+</case-frame>

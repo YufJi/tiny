@@ -1,0 +1,31 @@
+<case-frame
+  title="grid-view"
+  desc="严格超集 wechat-demo demo-1 & demo-2：type=aligned 等高网格、type=masonry 瀑布流与 cross-axis-count 动态切换。"
+  renderer="{{renderer}}"
+  statusText="{{statusText}}"
+>
+  <view class="card">
+    <text class="card__title">1. 等高网格 (type="aligned", count={{cols}})</text>
+    <scroll-view class="gv-scroll" scroll-y="{{true}}" type="{{renderer === 'skyline' ? 'custom' : ''}}">
+      <grid-view type="aligned" cross-axis-count="{{cols}}" cross-axis-gap="8" main-axis-gap="8">
+        <view class="gv-tile" wx:for="{{alignedTiles}}" wx:key="id" style="background-color: {{item.bg}};">
+          <text class="gv-title">{{item.label}}</text>
+        </view>
+      </grid-view>
+    </scroll-view>
+    <view class="btn-row">
+      <view class="action-chip action-chip--primary" bindtap="onToggleCols"><text class="action-chip__text action-chip__text--primary">切换列数 ({{cols}} → {{cols === 2 ? 3 : 2}})</text></view>
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="card__title">2. 瀑布流网格 (type="masonry", 对齐 wechat-demo demo-1)</text>
+    <scroll-view class="gv-scroll gv-scroll--tall" scroll-y="{{true}}" type="{{renderer === 'skyline' ? 'custom' : ''}}">
+      <grid-view type="masonry" cross-axis-count="2" cross-axis-gap="8" main-axis-gap="8">
+        <view class="gv-tile" wx:for="{{masonryTiles}}" wx:key="id" style="height: {{item.h}}px; background-color: {{item.bg}};">
+          <text class="gv-title">{{item.label}} ({{item.h}}px)</text>
+        </view>
+      </grid-view>
+    </scroll-view>
+  </view>
+</case-frame>

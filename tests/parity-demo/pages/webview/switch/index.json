@@ -1,0 +1,7 @@
+{
+  "renderer": "webview",
+  "navigationBarTitleText": "switch · WebView",
+  "usingComponents": {
+    "case-view": "/components/cases/switch/index"
+  }
+}

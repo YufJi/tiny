@@ -1,0 +1,74 @@
+
+<case-frame
+  title="form & label"
+  desc="严格超集 wechat-demo 的 form + label 两页：完整表单提交/重置（switch/radio/checkbox/slider/input）以及 label 嵌套、for 绑定与多子项命中首个规则。"
+  renderer="{{renderer}}"
+  statusText="{{statusText}}"
+>
+  <view class="card">
+    <text class="card__title">1. 完整表单提交与重置（对齐 wechat-demo form）</text>
+    <form bindsubmit="onSubmit" bindreset="onReset">
+      <view class="field-row">
+        <text class="field-label">switch</text>
+        <switch name="switch" checked="{{true}}" />
+      </view>
+      <view class="field-block">
+        <text class="field-label">radio-group</text>
+        <radio-group name="radio" class="inline-row">
+          <label class="inline-opt"><radio value="radio1" checked="{{true}}" /><text class="opt-txt">选项一</text></label>
+          <label class="inline-opt"><radio value="radio2" /><text class="opt-txt">选项二</text></label>
+        </radio-group>
+      </view>
+      <view class="field-block">
+        <text class="field-label">checkbox-group</text>
+        <checkbox-group name="checkbox" class="inline-row">
+          <label class="inline-opt"><checkbox value="cb1" checked="{{true}}" /><text class="opt-txt">复选一</text></label>
+          <label class="inline-opt"><checkbox value="cb2" /><text class="opt-txt">复选二</text></label>
+        </checkbox-group>
+      </view>
+      <view class="field-block">
+        <text class="field-label">slider</text>
+        <slider name="slider" value="50" show-value="{{true}}" />
+      </view>
+      <view class="field-block">
+        <text class="field-label">input</text>
+        <input class="field-input" name="input" value="tiny-user" placeholder="这是一个输入框" />
+      </view>
+      <view class="form-btns">
+        <button class="form-btn" type="primary" size="mini" form-type="submit">Submit</button>
+        <button class="form-btn" type="default" size="mini" form-type="reset">Reset</button>
+      </view>
+    </form>
+  </view>
+
+  <view class="card">
+    <text class="card__title">2. label 三种关联规则（对齐 wechat-demo label）</text>
+    <view class="field-block">
+      <text class="field-label">① label for 绑定 radio</text>
+      <radio-group class="inline-row" bindchange="onLabelRadio">
+        <view class="inline-opt">
+          <radio id="lbl-r1" value="USA" />
+          <label class="for-label" for="lbl-r1"><text>点击文字选 USA</text></label>
+        </view>
+        <view class="inline-opt">
+          <radio id="lbl-r2" value="CHN" checked="{{true}}" />
+          <label class="for-label" for="lbl-r2"><text>点击文字选 CHN</text></label>
+        </view>
+      </radio-group>
+    </view>
+    <view class="field-block field-block--last">
+      <text class="field-label">② label 内含多个 checkbox 时默认命中第一个</text>
+      <checkbox-group bindchange="onLabelMulti">
+        <label class="multi-label">
+          <view class="inline-row">
+            <checkbox value="first" />
+            <text class="opt-txt opt-txt--mr">第一个</text>
+            <checkbox value="second" />
+            <text class="opt-txt">第二个</text>
+          </view>
+          <text class="for-label for-label--mt">点击此段文字应切换「第一个」checkbox</text>
+        </label>
+      </checkbox-group>
+    </view>
+  </view>
+</case-frame>

@@ -143,6 +143,11 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios, aarch64-apple-ios-sim
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
       - name: Package the standalone TinyKit SDK
         run: pnpm release:tinykit
       - name: Test the standalone TinyKit package

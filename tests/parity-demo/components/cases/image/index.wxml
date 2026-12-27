@@ -1,0 +1,70 @@
+<case-frame
+  title="image"
+  desc="严格超集 wechat-demo：本地图、网络图、webp、全量裁剪缩放 mode、widthFix/heightFix、圆角裁剪与 load/error 事件。"
+  renderer="{{renderer}}"
+  statusText="{{statusText}}"
+>
+  <view class="card">
+    <text class="card__title">1. 核心裁剪缩放模式（容器固定 140x110）</text>
+    <view class="mode-grid">
+      <view class="mode-cell" wx:for="{{modes}}" wx:key="*this">
+        <image
+          class="mode-img"
+          src="/assets/sample-photo.png"
+          mode="{{item}}"
+          data-mode="{{item}}"
+          bindload="onImageLoad"
+        />
+        <text class="mode-label">{{item}}</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="card__title">2. widthFix & heightFix 自适应比例</text>
+    <image class="img-width-fix" src="/assets/sample-photo.png" mode="widthFix" data-mode="widthFix" bindload="onImageLoad" />
+    <view class="height-fix-wrap">
+      <image class="img-height-fix" src="/assets/sample-photo.png" mode="heightFix" data-mode="heightFix" bindload="onImageLoad" />
+      <text class="card__note">heightFix（高度固定 72px，宽度按 320:180 等比）</text>
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="card__title">3. 圆角与圆形头像裁剪</text>
+    <view class="row">
+      <image class="img-round" src="/assets/sample-photo.png" mode="aspectFill" />
+      <image class="img-circle" src="/assets/sample-photo.png" mode="aspectFill" />
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="card__title">4. 网络图片、WebP 与异常 src 回调（对齐 wechat-demo）</text>
+    <view class="mode-grid">
+      <view class="mode-cell">
+        <image
+          class="mode-img"
+          src="https://res.wx.qq.com/wxdoc/dist/assets/img/0.4cb08bb4.jpg"
+          mode="aspectFit"
+          data-mode="internet"
+          bindload="onImageLoad"
+          binderror="onImageError"
+        />
+        <text class="mode-label">Internet Image</text>
+      </view>
+      <view class="mode-cell">
+        <image
+          class="mode-img"
+          webp="{{true}}"
+          src="https://res.wx.qq.com/wxdoc/dist/assets/img/0.4cb08bb4.jpg"
+          mode="aspectFit"
+          data-mode="webp"
+          bindload="onImageLoad"
+          binderror="onImageError"
+        />
+        <text class="mode-label">WebP Image</text>
+      </view>
+    </view>
+    <image class="img-broken" src="/assets/does-not-exist.png" data-mode="broken" binderror="onImageError" />
+    <text class="card__note">错误回调计数：{{errorCount}}</text>
+  </view>
+</case-frame>

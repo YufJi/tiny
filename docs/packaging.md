@@ -14,7 +14,7 @@
 @tiny/template-compiler
 @tiny/api
 @tiny/runtime
-@tiny/host-web-components
+@tiny/components-web
 @tiny/host-web
 @tiny/web-sdk
 @tiny/cli

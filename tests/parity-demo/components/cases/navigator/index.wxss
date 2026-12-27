@@ -1,0 +1,7 @@
+@import "../../../common/case.wxss";
+
+.nav-item { display: flex; flex-direction: row; align-items: center; justify-content: space-between; padding: 13px 10px; border-bottom: 1px solid #f0f2f5; border-radius: 6px; }
+.nav-item--last { border-bottom-width: 0; }
+.nav-item--hover { background-color: #eef5ff; }
+.nav-item__text { font-size: 14px; color: #1f2329; }
+.nav-item__arrow { font-size: 18px; color: #8f959e; }

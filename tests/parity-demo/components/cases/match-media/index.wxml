@@ -1,0 +1,25 @@
+<case-frame
+  title="match-media"
+  desc="严格超集 wechat-demo：min-width/max-width、min-height 与 portrait/landscape 组合条件渲染。"
+  renderer="{{renderer}}"
+>
+  <view class="card">
+    <text class="card__title">1. 视口宽度条件块（对齐 wechat-demo）</text>
+    <match-media min-width="200" max-width="600">
+      <view class="mm-box mm-box--green"><text class="mm-text">命中：200px ≤ width ≤ 600px（典型手机竖屏）</text></view>
+    </match-media>
+    <match-media min-width="601">
+      <view class="mm-box mm-box--blue"><text class="mm-text">命中：width ≥ 601px（宽屏/平板）</text></view>
+    </match-media>
+  </view>
+
+  <view class="card">
+    <text class="card__title">2. 高度与屏幕方向组合条件</text>
+    <match-media min-height="150" orientation="portrait">
+      <view class="mm-box mm-box--gray"><text class="mm-text mm-text--dark">命中：height ≥ 150px 且 orientation="portrait"（竖屏）</text></view>
+    </match-media>
+    <match-media min-height="150" orientation="landscape">
+      <view class="mm-box mm-box--orange"><text class="mm-text">命中：height ≥ 150px 且 orientation="landscape"（横屏）</text></view>
+    </match-media>
+  </view>
+</case-frame>

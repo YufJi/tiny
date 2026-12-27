@@ -318,7 +318,7 @@ export async function runBrowserAcceptance({ baseUrl, app = 'demo', browser }) {
       })
       assert.ok(iconMetrics.fontFamily.includes('weui'), 'icon should use the weui font')
       assert.equal(iconMetrics.fontSize, '23px', 'icon default size mismatch')
-      assert.equal(iconMetrics.color, 'rgb(7, 193, 96)', 'icon success color mismatch')
+      assert.equal(iconMetrics.color, 'rgb(9, 187, 7)', 'icon success color mismatch')
       assert.notEqual(iconMetrics.content, 'none', 'icon should render a font glyph')
       assert.equal(iconMetrics.width, 23, 'icon width mismatch')
       const imageLoaded = await render.waitForFunction(
@@ -990,7 +990,7 @@ export async function runBrowserAcceptance({ baseUrl, app = 'demo', browser }) {
         !(await text()).includes('long: tap'),
         'longpress listener still let the tap through',
       )
-      // R4: form-control tokens match the WeChat 3.17.5 simulator (#07c160).
+      // R4: form-control tokens follow WeChat 3.17.5 v1 defaults until style: "v2" is introduced.
       const formColors = await render.evaluate(() => {
         const style = (selector, property, pseudo) => {
           const element = document.querySelector(selector)
@@ -1004,10 +1004,10 @@ export async function runBrowserAcceptance({ baseUrl, app = 'demo', browser }) {
         }
       })
       assert.deepEqual(formColors, {
-        switch: 'rgb(7, 193, 96)',
-        checkbox: 'rgb(7, 193, 96)',
-        radio: 'rgb(7, 193, 96)',
-        slider: 'rgb(7, 193, 96)',
+        switch: 'rgb(4, 190, 2)',
+        checkbox: 'rgb(9, 187, 7)',
+        radio: 'rgb(9, 187, 7)',
+        slider: 'rgb(26, 173, 25)',
       })
       // R4: input/textarea hosts follow the 3.17.5 simulator (1.4rem input,
       // 300x150 textarea, hidden overflow, 20px auto-height) and the native
@@ -1088,7 +1088,7 @@ export async function runBrowserAcceptance({ baseUrl, app = 'demo', browser }) {
         }
       })
       assert.ok(media.family.includes('weuiv2'), `icon font family ${media.family}`)
-      assert.equal(media.color, 'rgb(7, 193, 96)')
+      assert.equal(media.color, 'rgb(9, 187, 7)')
       assert.equal(media.width, 80)
       assert.equal(media.height, 40)
       assert.equal(media.backgroundSize, 'cover')
@@ -2333,7 +2333,7 @@ export async function runWechatDemoAcceptance({ baseUrl, app = 'wechat-demo', br
       })
       assert.deepEqual(
         [radioVisual?.tag, radioVisual?.width, radioVisual?.radius, radioVisual?.background],
-        ['div', '22px', '50%', 'rgb(7, 193, 96)'],
+        ['div', '22px', '50%', 'rgb(9, 187, 7)'],
         'radio visual structure does not match WeChat',
       )
       assert.ok(radioVisual?.fontFamily.includes('weui'), 'radio check glyph should use the weui font')

@@ -1,0 +1,9 @@
+{
+  "desc": "Tiny dual-renderer parity benchmark",
+  "rules": [
+    {
+      "action": "allow",
+      "page": "*"
+    }
+  ]
+}

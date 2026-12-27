@@ -28,6 +28,9 @@
       "dependsOn": [
         "^build"
       ],
+      "passThroughEnv": [
+        "CARGO_HOME"
+      ],
       "outputs": [
         "pkg/**"
       ],
@@ -39,7 +42,16 @@
         "../../Cargo.lock"
       ]
     },
-    "@tiny/host-web-components#build": {
+    "@tiny/components-web#build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "outputs": [
+        "dist/**",
+        "src/generated/**"
+      ]
+    },
+    "@tiny/components-skyline#build": {
       "dependsOn": [
         "^build"
       ],

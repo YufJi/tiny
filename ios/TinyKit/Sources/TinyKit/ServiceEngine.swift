@@ -134,6 +134,8 @@ final class ServiceEngine {
       }
       context.setObject(sync, forKeyedSubscript: "__tinySyncHostCall" as NSString)
     }
+
+    SkylineServiceBridge.install(in: context)
   }
 
   private func injectHostInfo(_ info: [String: Any], into context: JSContext) {

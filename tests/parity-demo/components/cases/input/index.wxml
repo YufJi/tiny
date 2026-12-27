@@ -1,0 +1,43 @@
+
+<case-frame
+  title="input"
+  desc="严格超集 wechat-demo：受控聚焦、maxlength、实时同步、返回值替换(11→2)、收起键盘(123)、number/password/digit/idcard、红色 placeholder-class 与 disabled。"
+  renderer="{{renderer}}"
+  statusText="{{statusText}}"
+>
+  <view class="card">
+    <text class="card__title">1. 实时同步 & 受控替换 & 收起键盘</text>
+    <input
+      class="field"
+      value="{{syncValue}}"
+      maxlength="10"
+      focus="{{focusFlag}}"
+      confirm-type="done"
+      placeholder="输入同步到下方 (maxlength=10)"
+      bindinput="onSyncInput"
+      bindfocus="onFocus"
+      bindblur="onBlur"
+      bindconfirm="onConfirm"
+    />
+    <text class="card__note">实时值：{{syncValue || '(空)'}}</text>
+    <input class="field field--mt" bindinput="onReplaceInput" placeholder="连续两个 1 会被替换为 2 (return value)" />
+    <input class="field" bindinput="onHideKbInput" placeholder="输入 123 自动 wx.hideKeyboard()" />
+    <view class="btn-row">
+      <view class="action-chip" bindtap="onToggleFocus"><text class="action-chip__text">focus={{focusFlag ? 'true' : 'false'}}</text></view>
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="card__title">2. 键盘类型（number / password / digit / idcard）</text>
+    <input class="field" type="number" placeholder="数字输入框 (type=number)" bindinput="onTypedInput" data-kind="number" />
+    <input class="field" password="{{true}}" type="text" placeholder="密码输入框 (password=true)" bindinput="onTypedInput" data-kind="password" />
+    <input class="field" type="digit" placeholder="带小数点数字键盘 (type=digit)" bindinput="onTypedInput" data-kind="digit" />
+    <input class="field" type="idcard" placeholder="身份证输入键盘 (type=idcard)" bindinput="onTypedInput" data-kind="idcard" />
+  </view>
+
+  <view class="card">
+    <text class="card__title">3. 占位符颜色（placeholder-style / placeholder-class）与禁用</text>
+    <input class="field" placeholder-style="color: #fa5151;" placeholder-class="red-ph" placeholder="占位符字体是红色的" />
+    <input class="field field--disabled" value="禁用输入框 (disabled=true)" disabled="{{true}}" />
+  </view>
+</case-frame>

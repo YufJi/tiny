@@ -1,0 +1,28 @@
+@import "../../../common/case.wxss";
+
+
+.inline-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+.inline-opt {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  margin-right: 20px;
+}
+.opt {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid #f0f1f4;
+}
+.opt:last-child { border-bottom-width: 0; }
+.opt__text {
+  margin-left: 8px;
+  font-size: 14px;
+  color: #1f2329;
+}
+.opt__text--disabled { color: #8f959e; }

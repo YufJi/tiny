@@ -1,0 +1,39 @@
+{
+  "appid": "wxe74013f8e3c6e90f",
+  "compileType": "miniprogram",
+  "componentFramework": "glass-easel",
+  "libVersion": "3.17.5",
+  "projectname": "tiny-parity-demo",
+  "miniprogramRoot": "./",
+  "setting": {
+    "enhance": true,
+    "es6": true,
+    "useGlassEaselForWxml": true,
+    "skylineRenderEnable": true,
+    "compileHotReLoad": true,
+    "postcss": false,
+    "compileWorklet": false,
+    "minified": false,
+    "uglifyFileName": false,
+    "uploadWithSourceMap": true,
+    "packNpmManually": false,
+    "packNpmRelationList": [],
+    "minifyWXSS": true,
+    "minifyWXML": true,
+    "localPlugins": false,
+    "disableUseStrict": false,
+    "useCompilerPlugins": false,
+    "condition": false,
+    "babelSetting": {
+      "ignore": [],
+      "disablePlugins": [],
+      "outputPath": ""
+    }
+  },
+  "simulatorPluginLibVersion": {},
+  "packOptions": {
+    "ignore": [],
+    "include": []
+  },
+  "editorSetting": {}
+}

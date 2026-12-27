@@ -1,6 +1,8 @@
 import type { BridgeConnection } from '@tiny/bridge'
 import type { GlobalEventHub } from './global-events'
-import type { AssetUrlResolver } from '@tiny/manifest'
+import type { AssetUrlResolver, NativeWorkletHost } from '@tiny/manifest'
+
+export type { NativeWorkletHost } from '@tiny/manifest'
 
 /**
  * The `wx.*` API table and the capabilities it runs against.
@@ -162,4 +164,10 @@ export type ApiContext = {
    * Returns a function that drops the binding again.
    */
   setNextPageEventChannel?: (channel: unknown) => () => void
+  /**
+   * Native UI-thread Worklet host backed by Rust `native/skyline-ffi` (iOS JSCore /
+   * Desktop Electron utilityProcess). When provided, `wx.worklet.*` and
+   * `applyAnimatedStyle` execute directly on the Flutter UI thread at VSync.
+   */
+  nativeWorklet?: NativeWorkletHost
 }

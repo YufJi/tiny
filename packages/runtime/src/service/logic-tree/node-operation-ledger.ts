@@ -27,18 +27,31 @@ export class NodeOperationLedger {
     if (at >= 0) this.stack.splice(at, 1)
   }
 
-  record(operation: NodeOperation): void {
-    const pageId = this.stack[this.stack.length - 1]
-    if (!pageId) {
-      this.unattributed += 1
-      return
-    }
+  get hasActivePage(): boolean {
+    return this.stack.length > 0
+  }
+
+  hasPending(pageId: string): boolean {
+    const operations = this.pages.get(pageId)
+    return Boolean(operations && operations.length > 0)
+  }
+
+  recordFor(pageId: string, operation: NodeOperation): void {
     let operations = this.pages.get(pageId)
     if (!operations) {
       operations = []
       this.pages.set(pageId, operations)
     }
     operations.push(operation)
+  }
+
+  record(operation: NodeOperation): void {
+    const pageId = this.stack[this.stack.length - 1]
+    if (!pageId) {
+      this.unattributed += 1
+      return
+    }
+    this.recordFor(pageId, operation)
   }
 
   take(pageId: string): NodeOperation[] | undefined {

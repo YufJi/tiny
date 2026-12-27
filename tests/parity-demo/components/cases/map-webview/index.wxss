@@ -1,0 +1,3 @@
+@import "../../../common/case.wxss";
+
+.map-box { width: 100%; height: 190px; border-radius: 8px; overflow: hidden; background-color: #e6f4ea; }

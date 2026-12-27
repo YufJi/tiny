@@ -1,0 +1,8 @@
+@import "../../../common/case.wxss";
+
+.clip-box { position: relative; height: 64px; overflow: hidden; border-radius: 8px; background-color: #eef5ff; border: 1px dashed #1677ff; display: flex; flex-direction: row; align-items: center; justify-content: center; padding: 0 12px; }
+.clip-text { font-size: 12px; color: #1677ff; }
+.portal-mask { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: rgba(0,0,0,0.45); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 9999; pointer-events: auto; }
+.portal-dialog { width: 270px; background-color: #ffffff; border-radius: 12px; padding: 20px; display: flex; flex-direction: column; align-items: center; }
+.portal-title { font-size: 16px; font-weight: 700; color: #1f2329; }
+.portal-desc { margin: 8px 0 16px; font-size: 13px; color: #646a73; text-align: center; }

@@ -1,0 +1,7 @@
+{
+  "renderer": "webview",
+  "navigationBarTitleText": "radio · WebView",
+  "usingComponents": {
+    "case-view": "/components/cases/radio/index"
+  }
+}

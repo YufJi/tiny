@@ -1,0 +1,28 @@
+
+<case-frame
+  title="progress"
+  desc="严格超集 wechat-demo：3px 细条、搭配 cancel 图标、color=#10AEFF、粗条圆角、active-mode=forwards 与动态步进。"
+  renderer="{{renderer}}"
+  statusText="{{statusText}}"
+>
+  <view class="card">
+    <text class="card__title">1. 官方基准条（stroke-width=3，对齐 wechat-demo）</text>
+    <view class="p-row"><progress percent="20" show-info="{{true}}" stroke-width="3" /></view>
+    <view class="p-row p-row--flex">
+      <progress class="p-flex" percent="40" active="{{true}}" stroke-width="3" />
+      <icon class="p-cancel" type="cancel" size="18" />
+    </view>
+    <view class="p-row"><progress percent="60" active="{{true}}" stroke-width="3" /></view>
+    <view class="p-row"><progress percent="80" color="#10AEFF" active="{{true}}" stroke-width="3" /></view>
+  </view>
+
+  <view class="card">
+    <text class="card__title">2. 圆角粗条与动态步进（active-mode="forwards"）</text>
+    <view class="p-row"><progress percent="100" show-info="{{true}}" stroke-width="10" border-radius="5" activeColor="#07c160" backgroundColor="#e8fff1" /></view>
+    <progress percent="{{percent}}" show-info="{{true}}" stroke-width="8" border-radius="4" active="{{true}}" active-mode="forwards" activeColor="#1677ff" backgroundColor="#e8f3ff" />
+    <view class="btn-row">
+      <view class="action-chip" bindtap="onMinus"><text class="action-chip__text">-20%</text></view>
+      <view class="action-chip action-chip--primary" bindtap="onPlus"><text class="action-chip__text action-chip__text--primary">+20%</text></view>
+    </view>
+  </view>
+</case-frame>

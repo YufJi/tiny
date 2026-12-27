@@ -1,0 +1,26 @@
+<case-frame
+  title="cover-view & cover-image"
+  desc="严格超集 wechat-demo cover-view：原生层上方水平三色覆盖条 + cover-image/cover-view 交互覆盖层。"
+  renderer="{{renderer}}"
+  statusText="{{statusText}}"
+>
+  <view class="card">
+    <text class="card__title">1. cover-view + cover-image 交互覆盖层</text>
+    <view class="stage">
+      <image class="stage__bg" src="/assets/sample-photo.png" mode="aspectFill" />
+      <cover-view class="overlay" bindtap="onTapCover">
+        <cover-image class="overlay__icon" src="/assets/sample-photo.png" />
+        <cover-view class="overlay__text">cover-view 覆盖层 · 点按 {{count}}</cover-view>
+      </cover-view>
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="card__title">2. cover-view 水平三色条（对齐 wechat-demo）</text>
+    <cover-view class="cv-row">
+      <cover-view class="cv-bar cv-bar--1">A</cover-view>
+      <cover-view class="cv-bar cv-bar--2">B</cover-view>
+      <cover-view class="cv-bar cv-bar--3">C</cover-view>
+    </cover-view>
+  </view>
+</case-frame>

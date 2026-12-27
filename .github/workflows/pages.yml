@@ -8,6 +8,7 @@ on:
       - 'docs/site/**'
       - 'apps/devtool/**'
       - 'hosts/**'
+      - 'components/**'
       - 'native/host-core-wasm/**'
       - 'packages/**'
       - 'tools/cli/**'

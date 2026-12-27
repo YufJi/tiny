@@ -16,6 +16,7 @@ export const TINY_ENGINE_NAMING = Object.freeze({
   scopeMarkerClass: 'tiny-scope',
   tagClassPrefix: 'tiny-tag-',
   builtinDefinitionPrefix: 'tiny-builtin:',
+  skylineBuiltinPrefix: '__skyline_builtin__:',
   builtinStyleScopePrefix: 'tiny-builtin-',
   behaviorPrefix: 'tiny-',
   behaviorScheme: 'tiny://',

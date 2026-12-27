@@ -390,7 +390,7 @@ export type TreeRenderer = {
 
 ::::cards{layout="three"}
 :::card{tag="Web" title="createGlassRenderTree"}
-`@tiny/host-web` 的 DOM 渲染树注册真实 `tiny-*` 内置组件，维护 slot、shadow root、class/scope、样式和 DOM；`createGlassRenderTree` 负责创建它，`bootRenderEntry` / `createGlassRenderEntry` 负责安装基础 CSS。内置组件定义和默认样式来自 `@tiny/host-web-components`。
+`@tiny/host-web` 的 DOM 渲染树注册真实 `tiny-*` 内置组件，维护 slot、shadow root、class/scope、样式和 DOM；`createGlassRenderTree` 负责创建它，`bootRenderEntry` / `createGlassRenderEntry` 负责安装基础 CSS。内置组件定义和默认样式来自 `@tiny/components-web`。
 :::
 
 :::card{tag="iOS" title="WKWebView render root"}
@@ -430,11 +430,11 @@ service 发送增量 `nodeOps`（文本、属性、样式、class、`setClassAli
 :::card{tag="AOT" title="模板和样式"}
 `build-templates.mjs` 把 39 个 `template.wxml` 编成一个模板 group；`build-styles.mjs` 合成基础样式加 39 份组件样式。
 
-生成物在 `hosts/web-components/src/generated`，不提交到仓库。
+生成物在 `components/web/src/generated`，不提交到仓库。
 :::
 
 :::card{tag="host-owned" title="Web 内置组件"}
-`@tiny/host-web-components` 用真实 `tiny-*` 自定义元素实现 view/button/input/textarea/picker 等组件，并维护 behaviors、默认 CSS、事件归一化和 canvas surface。
+`@tiny/components-web` 用真实 `tiny-*` 自定义元素实现 view/button/input/textarea/picker 等组件，并维护 behaviors、默认 CSS、事件归一化和 canvas surface。
 :::
 
 :::card{tag="semantic" title="service 只发语义 tag"}

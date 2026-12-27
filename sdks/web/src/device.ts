@@ -43,7 +43,10 @@ export function createTinyWebDevice(
     // logical screen size.
     const width = Math.round(container.clientWidth) || view?.innerWidth || 375
     const height = Math.round(container.clientHeight) || view?.innerHeight || 667
-    const baseStatusBarHeight = 20
+    // A full-height phone viewport (e.g. the 375x812 iPhone 12/13 mini the
+    // WeChat simulator and the iOS client use) has a notch / Dynamic Island;
+    // shorter embeds keep the classic 20px status bar.
+    const baseStatusBarHeight = height >= 800 ? 47 : 20
     const base: SystemInfo = {
       SDKVersion: DEFAULT_SDK_VERSION,
       language: view?.navigator?.language || 'zh_CN',

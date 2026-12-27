@@ -13,6 +13,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { activateFlutterFrameworks } from './flutter-framework-mode.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const iosDir = path.resolve(scriptDir, '..')
@@ -21,6 +22,7 @@ const packageDir = path.join(iosDir, 'TinyKit')
 const runtimeDist = path.join(rootDir, 'hosts/ios/dist')
 const runtimeResources = path.join(packageDir, 'Sources/TinyKit/Resources/Runtime')
 const xcframework = path.join(packageDir, 'Vendor/TinyHostCoreFFI.xcframework')
+const flutterXcframework = path.join(packageDir, 'Vendor/Flutter.xcframework')
 const ffiSwift = path.join(packageDir, 'Sources/TinyKit/HostCoreGenerated/tiny_host_core_ffi.swift')
 const ffiHeader = path.join(
   packageDir,
@@ -95,6 +97,9 @@ async function buildGeneratedArtifacts() {
       TINY_IOS_RUST_TARGETS: rustTargets,
     },
   })
+  console.log('Building Flutter XCFrameworks for Skyline...')
+  run(process.execPath, [path.join(iosDir, 'scripts/build-flutter-framework.mjs')])
+  activateFlutterFrameworks(iosDir, 'Debug')
 
   const www = path.join(runtimeResources, 'www')
   await fsp.rm(www, { recursive: true, force: true })
@@ -111,6 +116,9 @@ function copyFilter(source) {
   const relative = path.relative(packageDir, source).split(path.sep).join('/')
   if (relative === '.build' || relative.startsWith('.build/')) return false
   if (relative === '.swiftpm' || relative.startsWith('.swiftpm/')) return false
+  if (relative === 'Vendor/Flutter.xcframework' || relative.startsWith('Vendor/Flutter.xcframework/')) {
+    return false
+  }
   if (relative.endsWith('.DS_Store')) return false
   if (relative.endsWith('.gitkeep')) return false
   return true
@@ -126,6 +134,7 @@ async function main() {
     [ffiSwift, 'Run without --skip-build first.'],
     [ffiHeader, 'Run without --skip-build first.'],
     [xcframework, 'Run without --skip-build first.'],
+    [flutterXcframework, 'Run without --skip-build first.'],
     [path.join(runtimeResources, 'service-engine.js'), 'Run without --skip-build first.'],
     [path.join(runtimeResources, 'www/render.html'), 'Run without --skip-build first.'],
     [path.join(xcframework, 'ios-arm64-simulator/libtiny_host_core_ffi.a'), 'The XCFramework needs a simulator slice.'],
@@ -144,6 +153,14 @@ async function main() {
     recursive: true,
     filter: copyFilter,
   })
+  // Copy the resolved Flutter.xcframework directory so the release archive is
+  // self-contained instead of carrying a relative symlink outside the package.
+  const resolvedFlutterXcframework = await fsp.realpath(flutterXcframework)
+  await fsp.cp(
+    resolvedFlutterXcframework,
+    path.join(targetDir, 'Vendor/Flutter.xcframework'),
+    { recursive: true },
+  )
   await fsp.copyFile(path.join(rootDir, 'LICENSE'), path.join(targetDir, 'LICENSE'))
 
   const git = spawnSync('git', ['rev-parse', 'HEAD'], {

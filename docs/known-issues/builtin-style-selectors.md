@@ -8,9 +8,9 @@ Open。已在浏览器中确认（`c4a769f3`），尚未修复。
 
 内置组件的内部样式表里有三处选择器在真实 DOM 上不会命中：
 
-1. `text` 内部样式 `tiny-text > span`（[hosts/web-components/src/components/text/index.css:11](../../hosts/web-components/src/components/text/index.css#L11)）；
-2. `button` 内部样式 `tiny-button tiny-cover-view`（[hosts/web-components/src/components/button/index.css:201](../../hosts/web-components/src/components/button/index.css#L201)）；
-3. `button` 宿主样式 `tiny-button[native] .tiny-button-cover-view-wrapper` / `.tiny-button-cover-view-inner`（[hosts/web-components/src/components/button/index.css:185](../../hosts/web-components/src/components/button/index.css#L185)）。
+1. `text` 内部样式 `tiny-text > span`（[components/web/src/components/text/index.css:11](../../components/web/src/components/text/index.css#L11)）；
+2. `button` 内部样式 `tiny-button tiny-cover-view`（[components/web/src/components/button/index.css:201](../../components/web/src/components/button/index.css#L201)）；
+3. `button` 宿主样式 `tiny-button[native] .tiny-button-cover-view-wrapper` / `.tiny-button-cover-view-inner`（[components/web/src/components/button/index.css:185](../../components/web/src/components/button/index.css#L185)）。
 
 其中第 3 条有可见后果：`native` button 的内部 padding 和继承边框不生效。
 
@@ -75,7 +75,7 @@ tiny-button[native] .tiny-button-cover-view-inner { padding: 0 14px; }
 
 ### 2. `startsWithHostTag` 用前缀而不是主语分类
 
-[hosts/web-components/scripts/build-styles.mjs:28](../../hosts/web-components/scripts/build-styles.mjs#L28) 只检查选择器是否以 `tiny-<tag>` 开头：
+[components/web/scripts/build-styles.mjs:28](../../components/web/scripts/build-styles.mjs#L28) 只检查选择器是否以 `tiny-<tag>` 开头：
 
 - `tiny-button[native] .tiny-button-cover-view-wrapper` 被当成宿主样式，整条规则放进全局表，class 不做任何前缀；
 - 但内部元素的 class 实际是 `tiny-builtin-button--tiny-button-cover-view-wrapper`，全局规则里的无前缀 class 匹配不到；
@@ -85,7 +85,7 @@ tiny-button[native] .tiny-button-cover-view-inner { padding: 0 14px; }
 
 ### 3. 模板与样式的类名不一致
 
-`button` 模板内部元素用的是 `tiny-button-cover-view`（[hosts/web-components/src/components/button/template.wxml:4](../../hosts/web-components/src/components/button/template.wxml#L4)），但样式里写的是 `tiny-button-cover-view-inner`。因此即使把作用域问题修好，`-inner` 这几条规则仍然不会命中。
+`button` 模板内部元素用的是 `tiny-button-cover-view`（[components/web/src/components/button/template.wxml:4](../../components/web/src/components/button/template.wxml#L4)），但样式里写的是 `tiny-button-cover-view-inner`。因此即使把作用域问题修好，`-inner` 这几条规则仍然不会命中。
 
 ## 影响
 
@@ -106,12 +106,12 @@ tiny-button[native] .tiny-button-cover-view-inner { padding: 0 14px; }
 3. `build-styles.mjs`：在分流处加断言，拒绝两类写法，避免回归：
    - 「宿主选择器」含后代/组合子（说明它想穿透到内部）；
    - 「内部选择器」的首个 compound 是宿主 tag（说明它依赖宿主 marker）。
-4. `hosts/web-components/tests/builtin-components.test.ts`：补一条 `native` button 的断言，检查 wrapper 的 `padding-left` / `border-left-width`；再补一条「内部样式不含宿主 marker 选择器」的静态断言。
+4. `components/web/tests/builtin-components.test.ts`：补一条 `native` button 的断言，检查 wrapper 的 `padding-left` / `border-left-width`；再补一条「内部样式不含宿主 marker 选择器」的静态断言。
 
 ## 验证方式
 
 ```bash
-pnpm --filter @tiny/host-web-components test
+pnpm --filter @tiny/components-web test
 pnpm accept:glass-easel   # 至少跑 P0 浏览器阶段
 ```
 

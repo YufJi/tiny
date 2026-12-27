@@ -1,0 +1,26 @@
+<case-frame
+  title="root-portal"
+  desc="严格超集 wechat-demo：enable=true 脱离 overflow:hidden 裁剪容器与 scroll-view 挂载到根层，并支持切换 enable。"
+  renderer="{{renderer}}"
+  statusText="{{statusText}}"
+>
+  <view class="card">
+    <text class="card__title">1. 受限裁剪容器内的 root-portal</text>
+    <view class="clip-box">
+      <text class="clip-text">父容器 height: 64px; overflow: hidden</text>
+      <root-portal wx:if="{{showPortal}}" enable="{{enablePortal}}">
+        <view class="portal-mask" bindtap="onClose">
+          <view class="portal-dialog" catchtap="onNoop">
+            <text class="portal-title">Root Portal 弹层</text>
+            <text class="portal-desc">enable={{enablePortal ? 'true' : 'false'}} · 声明在 overflow:hidden 内，挂载于根层。</text>
+            <button type="primary" size="mini" bindtap="onClose">关闭</button>
+          </view>
+        </view>
+      </root-portal>
+    </view>
+    <view class="btn-row">
+      <view class="action-chip action-chip--primary" bindtap="onOpen"><text class="action-chip__text action-chip__text--primary">打开 Root Portal</text></view>
+      <view class="action-chip" bindtap="onToggleEnable"><text class="action-chip__text">enable: {{enablePortal ? 'true' : 'false'}}</text></view>
+    </view>
+  </view>
+</case-frame>

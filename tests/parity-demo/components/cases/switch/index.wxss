@@ -1,0 +1,27 @@
+@import "../../../common/case.wxss";
+
+
+.inline-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+.sw-gap {
+  margin-right: 16px;
+}
+.line {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0;
+  border-bottom: 1px solid #f0f1f4;
+}
+.line--last {
+  border-bottom-width: 0;
+  padding-bottom: 2px;
+}
+.line__label {
+  font-size: 14px;
+  color: #1f2329;
+}

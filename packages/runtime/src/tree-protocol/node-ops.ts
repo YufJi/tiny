@@ -14,6 +14,14 @@
 
 export type NodeOpId = string
 
+/** Raw stylesheet delivered to a Skyline native/WASM `float-pigment-css` engine. */
+export type SkylineStyleSheetPayload = {
+  path: string
+  content: string
+  /** `0` means global scope (`app.wxss`); positive integers match `glass-easel` scopes. */
+  scopeId: number
+}
+
 export type NodeOperation =
   | {
     op: 'createElement'
@@ -52,6 +60,10 @@ export type NodeOperation =
   }
   | {
     op: 'createFragment'
+    id: NodeOpId
+  }
+  | {
+    op: 'setRoot'
     id: NodeOpId
   }
   | {
@@ -119,14 +131,33 @@ export type NodeOperation =
     value: string
   }
   | {
+    op: 'setAnimatedStyle'
+    id: NodeOpId
+    value: string
+  }
+  | {
+    op: 'clearAnimatedStyle'
+    id: NodeOpId
+    properties?: string[]
+  }
+  | {
+    op: 'setStyleScope'
+    id: NodeOpId
+    styleScope: number
+    extraStyleScope?: number
+    hostStyleScope?: number
+  }
+  | {
     op: 'addClass'
     id: NodeOpId
     value: string
+    scope?: number
   }
   | {
     op: 'removeClass'
     id: NodeOpId
     value: string
+    scope?: number
   }
   | {
     op: 'setClassAlias'

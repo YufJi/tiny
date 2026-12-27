@@ -115,6 +115,8 @@ export class RenderProjection {
     const rootViewId = logicTree.pageRootId(pageId)
     if (!rootViewId) return null
     const pagePath = logicTree.pagePathFor(pageId)
+    const renderer = logicTree.pageRenderer(pageId)
+    const isSkyline = renderer === 'skyline'
     const definitions = this.renderDefinitions(pageId)
     const messages: Array<
       | { type: 'define'; path: string; definition: ComponentDefinitionPayload }
@@ -141,6 +143,7 @@ export class RenderProjection {
     return {
       pageId,
       pagePath,
+      renderer,
       pageFrame: { rootViewId },
       ...(logicTree.pageScopeName(pageId)
         ? { pageScope: logicTree.pageScopeName(pageId) }
@@ -152,6 +155,12 @@ export class RenderProjection {
       ...(wxsModules ? { wxsModules: cloneJsonSafe(wxsModules) } : {}),
       componentData: cloneJsonSafe(logicTree.snapshotComponentData(pageId)),
       ...this.styles(pageId),
+      ...(isSkyline
+        ? {
+            skylineOptions: cloneJsonSafe(logicTree.skylineOptions(pageId)),
+            skylineStyles: cloneJsonSafe(logicTree.skylineStyles(pageId)),
+          }
+        : {}),
       ...(ack ? { ack } : {}),
     }
   }

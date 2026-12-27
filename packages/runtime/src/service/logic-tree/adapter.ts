@@ -1,5 +1,11 @@
-import { TINY_ENGINE_NAMING } from '@tiny/manifest'
-import { DIAGNOSTIC_CODES, type Manifest, type PageArtifact } from '@tiny/manifest'
+import {
+  DIAGNOSTIC_CODES,
+  TINY_ENGINE_NAMING,
+  resolveSkylineOptions,
+  type Manifest,
+  type PageArtifact,
+  type SkylineRendererOptions,
+} from '@tiny/manifest'
 import type {
   RenderAnimationRequest,
   RenderClearAnimationRequest,
@@ -8,6 +14,7 @@ import type {
   RenderPatch,
   NodeOperationSink,
   NodeOperation,
+  SkylineStyleSheetPayload,
 } from '../../tree-protocol/protocol'
 import { diffRenderTree } from '../../tree-protocol/diff'
 import type { AssetUrlResolver, ProtocolRelativeUrlResolver } from '../../shared/assets'
@@ -20,6 +27,7 @@ import type { NormalizedComponentDefinition } from '../../component/definition/t
 import { wxsPageScopeKey, type WxsRuntime } from '@tiny/wxs-runtime'
 import {
   GlassEaselRuntimeAdapter,
+  type BuiltinComponentProvider,
   type LogicFrameworkContext,
   type PageBackendSelector,
   type PageRendererKind,
@@ -31,6 +39,11 @@ import {
   findLogicNodeByElement,
   type LogicStyleSheetRole,
 } from './backend'
+import {
+  ComposedLogicBackendContext,
+  ComposedLogicBackendElement,
+} from './composed-backend'
+import { AnimatedStyleController } from './animated-style'
 import { PageTreeManager } from './page-tree'
 import { createRuntimeDiagnostic } from '../../shared/diagnostics'
 import {
@@ -127,6 +140,10 @@ export type LogicTreeAdapterOptions = {
   nodeOperationLedger?: NodeOperationLedger
   /** Per-page glass-easel backend factory (WebView Shadow vs Skyline Composed). */
   selectBackend?: PageBackendSelector
+  /** Optional host/glue-supplied built-in component provider (keeps kernel pure). */
+  builtinComponents?: BuiltinComponentProvider
+  /** Optional host hook resolving `.fields({ node: true })` / `.node()` handles. */
+  resolveSelectorNode?: import('./query').SelectorNodeResolver
 }
 
 /**
@@ -135,7 +152,9 @@ export type LogicTreeAdapterOptions = {
  */
 export class LogicTreeAdapter {
   readonly backend: LogicBackendContext
+  readonly composedBackend: ComposedLogicBackendContext
   readonly glass: GlassEaselRuntimeAdapter
+  private readonly animatedStyles = new AnimatedStyleController()
   private readonly pageTrees = new Map<string, PageTreeManager>()
   private activePageId?: string
   private readonly pageStyleEntries = new Map<string, Array<{
@@ -165,6 +184,9 @@ export class LogicTreeAdapter {
   private readonly wxsRuntime?: WxsRuntime
   private readonly wxsThreadScope: boolean
   private readonly nodeOperationLedger?: NodeOperationLedger
+  private readonly onDataChange?: (pageId: string) => void
+  private readonly builtinComponents?: BuiltinComponentProvider
+  private readonly resolveSelectorNode?: import('./query').SelectorNodeResolver
   private readonly intersectionObservers = new Map<string, {
     callbacks: Map<string, (entry: Record<string, unknown>) => void>
     selectorByViewId: Map<string, string>
@@ -174,14 +196,32 @@ export class LogicTreeAdapter {
 
   constructor(options: LogicTreeAdapterOptions) {
     this.nodeOperationLedger = options.nodeOperationLedger
-    this.backend = new LogicBackendContext({
-      ...(options.nodeOperations || options.nodeOperationLedger
-        ? {
-          nodeOperations: (operation: NodeOperation) => {
-            this.nodeOperationLedger?.record(operation)
-            options.nodeOperations?.(operation)
-          },
+    this.onDataChange = options.onDataChange
+    this.builtinComponents = options.builtinComponents
+    this.resolveSelectorNode = options.resolveSelectorNode
+    const recordNodeOp = options.nodeOperations || options.nodeOperationLedger
+      ? (operation: NodeOperation) => {
+          if (this.nodeOperationLedger) {
+            if (!this.nodeOperationLedger.hasActivePage && this.activePageId) {
+              this.nodeOperationLedger.recordFor(this.activePageId, operation)
+              this.onDataChange?.(this.activePageId)
+            } else {
+              this.nodeOperationLedger.record(operation)
+            }
+          }
+          options.nodeOperations?.(operation)
         }
+      : undefined
+    this.backend = new LogicBackendContext({
+      ...(recordNodeOp ? { nodeOperations: recordNodeOp } : {}),
+    })
+    this.composedBackend = new ComposedLogicBackendContext({
+      ...(recordNodeOp ? { nodeOperations: recordNodeOp } : {}),
+      ...(options.resolveAssetUrl ? { resolveAssetUrl: options.resolveAssetUrl } : {}),
+      resolveSourcePath: (node) => this.glass.sourcePathForNode(node),
+      resolvePageId: (node) => this.glass.pageIdForNode(node),
+      ...(options.builtinComponents?.transformAttribute
+        ? { transformAttribute: options.builtinComponents.transformAttribute }
         : {}),
     })
     this.componentDefinitions = options.componentDefinitions
@@ -221,7 +261,15 @@ export class LogicTreeAdapter {
     this.afterRender = options.afterRender
     this.glass = new GlassEaselRuntimeAdapter({
       backend: this.backend as unknown as glassEasel.GeneralBackendContext,
-      ...(options.selectBackend ? { selectBackend: options.selectBackend } : {}),
+      ...(options.builtinComponents ? { builtinComponents: options.builtinComponents } : {}),
+      selectBackend: (context) => {
+        const custom = options.selectBackend?.(context)
+        if (custom) return custom
+        if (context.renderer === 'skyline') {
+          return this.composedBackend as unknown as glassEasel.GeneralBackendContext
+        }
+        return undefined
+      },
       manifest: options.manifest,
       templates: options.templates,
       ...(options.resolveAssetUrl ? { resolveAssetUrl: options.resolveAssetUrl } : {}),
@@ -255,11 +303,17 @@ export class LogicTreeAdapter {
         clear: (component, selector, options, callback) => (
           this.clearAnimateFor(component, selector, options, callback)
         ),
+        applyAnimatedStyle: (component, selector, updater, animOptions, callback) => (
+          this.applyAnimatedStyleFor(component, selector, updater, animOptions, callback)
+        ),
+        clearAnimatedStyle: (component, selector, properties, callback) => (
+          this.clearAnimatedStyleFor(component, selector, properties, callback)
+        ),
       },
       onCustomEvent: (pageId, component, name, detail, eventOptions) => {
         const node = findLogicNodeByElement(component)
         if (!node) return
-        options.onCustomEvent?.(pageId, this.backend.ensureViewId(node), name, detail, eventOptions)
+        options.onCustomEvent?.(pageId, this.ensureViewId(node), name, detail, eventOptions)
       },
     })
     this.wxsRuntime?.bindScopeResolver?.((renderer) => this.wxsScopeForRenderer(renderer))
@@ -360,6 +414,7 @@ export class LogicTreeAdapter {
   /** Tear down a page root and its render/relation state. */
   unmountPage(pageId: string): void {
     try {
+      this.animatedStyles.releasePage(pageId)
       this.nodeOperationLedger?.drop(pageId)
       this.pageTrees.get(pageId)?.clear()
       this.pageTrees.delete(pageId)
@@ -395,6 +450,14 @@ export class LogicTreeAdapter {
 
   /** Take and clear the node operations attributed to a page. */
   takeNodeOperations(pageId: string): NodeOperation[] | undefined {
+    if (this.nodeOperationLedger) {
+      this.nodeOperationLedger.begin(pageId)
+      try {
+        this.composedBackend.refreshDeferredAttributes()
+      } finally {
+        this.nodeOperationLedger.end(pageId)
+      }
+    }
     return this.nodeOperationLedger?.take(pageId)
   }
 
@@ -418,13 +481,13 @@ export class LogicTreeAdapter {
   /** Shared view id of the mounted page root (O(1), no tree snapshot). */
   pageRootId(pageId: string): string | undefined {
     const root = this.pageTrees.get(pageId)?.root
-    return root ? this.backend.ensureViewId(root) : undefined
+    return root ? this.ensureViewId(root) : undefined
   }
 
   /** Shared view id of the mounted custom tabBar root, when the page has one. */
   tabBarRootId(pageId: string): string | undefined {
     const root = this.pageTrees.get(pageId)?.getTabBarRoot()
-    return root ? this.backend.ensureViewId(root) : undefined
+    return root ? this.ensureViewId(root) : undefined
   }
 
   /** Backend context selected for one mounted page (Shadow or Composed). */
@@ -435,6 +498,26 @@ export class LogicTreeAdapter {
   /** Renderer kind resolved for one mounted page (`webview` or `skyline`). */
   pageRenderer(pageId: string): PageRendererKind {
     return this.glass.pageRenderer(pageId)
+  }
+
+  /** Resolved Skyline feature flags for one mounted page. */
+  skylineOptions(pageId: string): SkylineRendererOptions {
+    const pagePath = this.pageTrees.get(pageId)?.path
+    return resolveSkylineOptions(this.manifest, pagePath)
+  }
+
+  /** Raw (unrewritten) WXSS stylesheets with integer scope IDs for a Skyline page. */
+  skylineStyles(pageId: string): SkylineStyleSheetPayload[] {
+    const pagePath = this.pageTrees.get(pageId)?.path
+    if (!pagePath) return []
+    const defaultSheets = this.builtinComponents?.defaultStyles?.({ renderer: 'skyline' }) ?? []
+    return this.glass.skylineStylesForPage(
+      this.manifest,
+      pagePath,
+      this.loadStyle,
+      this.componentSchemas,
+      defaultSheets,
+    )
   }
 
   /** Component paths whose definitions are visible to one page tree. */
@@ -638,6 +721,7 @@ export class LogicTreeAdapter {
   /** Resolve a render view id back to its logic node. */
   findNodeByViewId(viewId: string): LogicBackendElement | undefined {
     return this.backend.findByViewId(viewId)
+      ?? (this.composedBackend.findByViewId(viewId) as unknown as LogicBackendElement | undefined)
   }
 
   /**
@@ -648,11 +732,14 @@ export class LogicTreeAdapter {
    * addressed by a component scope + selector, never by a cross-thread node id.
    */
   renderIdentity(node: LogicBackendElement): string {
-    return this.backend.ensureViewId(node)
+    return this.ensureViewId(node)
   }
 
   /** Ensure a logic node has a stable render view id. */
   ensureViewId(node: LogicBackendElement): string {
+    if (node instanceof ComposedLogicBackendElement) {
+      return this.composedBackend.ensureViewId(node)
+    }
     return this.backend.ensureViewId(node)
   }
 
@@ -681,7 +768,7 @@ export class LogicTreeAdapter {
           const component = element.asGeneralComponent?.() ?? element as unknown as Record<string, unknown>
           const data = component.data
           if (data && typeof data === 'object') {
-            result[this.backend.ensureViewId(node)] = data as Record<string, unknown>
+            result[this.ensureViewId(node)] = data as Record<string, unknown>
           }
         }
         if (node.shadowRoot) for (const child of node.shadowRoot.children) visit(child)
@@ -859,7 +946,7 @@ export class LogicTreeAdapter {
       if (!selector) continue
       const callback = registration.callbacks.get(selector)
       if (!callback) continue
-      const node = this.backend.findByViewId(entry.viewId)
+      const node = this.findNodeByViewId(entry.viewId)
       const dataset: Record<string, unknown> = {}
       if (node) for (const [key, value] of node.dataset) dataset[key] = value
       callback({
@@ -916,19 +1003,94 @@ export class LogicTreeAdapter {
     )
   }
 
+  /** Page-level `this.applyAnimatedStyle(selector, updater, options, callback)`. */
+  pageApplyAnimatedStyle(
+    pageId: string,
+    selector: string,
+    updater: () => unknown,
+    options?: Record<string, unknown>,
+    callback?: () => void,
+  ): boolean {
+    return this.applyAnimatedStyleFor(
+      this.glass.getMountedComponentByPageId(pageId),
+      selector,
+      updater,
+      options,
+      callback,
+    )
+  }
+
+  /** Page-level `this.clearAnimatedStyle(selector, properties, callback)`. */
+  pageClearAnimatedStyle(
+    pageId: string,
+    selector: string,
+    properties?: string[],
+    callback?: () => void,
+  ): boolean {
+    return this.clearAnimatedStyleFor(
+      this.glass.getMountedComponentByPageId(pageId),
+      selector,
+      properties,
+      callback,
+    )
+  }
+
+  applyAnimatedStyleFor(
+    component: unknown,
+    selector: string,
+    updater: () => unknown,
+    _options?: Record<string, unknown>,
+    callback?: () => void,
+  ): boolean {
+    const pageId = this.pageIdFor(component)
+    if (!pageId || !component) return false
+    return this.animatedStyles.apply({
+      pageId,
+      component: component as glassEasel.GeneralComponent,
+      selector,
+      updater,
+      onUpdate: (id) => this.onDataChange?.(id),
+      beginPageUpdate: (id) => this.nodeOperationLedger?.begin(id),
+      endPageUpdate: (id) => this.nodeOperationLedger?.end(id),
+      callback,
+    })
+  }
+
+  clearAnimatedStyleFor(
+    component: unknown,
+    selector: string,
+    properties?: string[],
+    callback?: () => void,
+  ): boolean {
+    const pageId = this.pageIdFor(component)
+    if (!pageId || !component) return false
+    return this.animatedStyles.clear({
+      pageId,
+      component: component as glassEasel.GeneralComponent,
+      selector,
+      properties,
+      onUpdate: (id) => this.onDataChange?.(id),
+      beginPageUpdate: (id) => this.nodeOperationLedger?.begin(id),
+      endPageUpdate: (id) => this.nodeOperationLedger?.end(id),
+      callback,
+    })
+  }
+
   createSelectorQueryFor(component: unknown): Record<string, unknown> {
     const firstPageTree = this.pageTrees.values().next().value as PageTreeManager | undefined
     const node = findLogicNodeByElement(component)
       ?? firstPageTree?.root
       ?? this.backend.getRootNode()
-    const pageId = this.pageIdFor(node)
+    const pageId = this.pageIdFor(component)
     return createLogicSelectorQuery(
-      this.backend,
+      { ensureViewId: (target) => this.ensureViewId(target) },
       node,
       this.measureView,
       this.queryView
         ? (request) => this.queryView!({ ...request, ...(pageId ? { pageId } : {}) })
         : undefined,
+      this.resolveSelectorNode,
+      pageId,
     )
   }
 
@@ -1038,7 +1200,7 @@ export class LogicTreeAdapter {
     const scope = findLogicNodeByElement(component)
       ?? firstPageTree?.root
       ?? this.backend.getRootNode()
-    return this.backend.ensureViewId(scope)
+    return this.ensureViewId(scope)
   }
 
   private animationTarget(component: unknown, selector: string): LogicBackendElement | undefined {
@@ -1059,8 +1221,9 @@ export class LogicTreeAdapter {
 
   query(pageId: string, selector: string, all: boolean): QueryNodeSnapshot[] {
     const root = this.pageTrees.get(pageId)?.root ?? this.backend.getRootNode()
+    const viewIds = { ensureViewId: (target: LogicBackendElement) => this.ensureViewId(target) }
     return queryLogicNodes(root, selector, all)
-      .map((node) => snapshotLogicNode(this.backend, node))
+      .map((node) => snapshotLogicNode(viewIds, node))
   }
 
   /** Dispatch a projected DOM event through the glass-easel logic tree. */
@@ -1072,11 +1235,11 @@ export class LogicTreeAdapter {
       this.activeTouches = payload.touches
       this.activeChangedTouches = payload.changedTouches
     }
-    const node = this.backend.findByViewId(payload.viewId)
+    const node = this.findNodeByViewId(payload.viewId)
     const element = node?.__wxElement
     if (!element) return false
     const targetElement = payload.targetId
-      ? this.backend.findByViewId(payload.targetId)?.__wxElement
+      ? this.findNodeByViewId(payload.targetId)?.__wxElement
       : undefined
     const dispatchElement = targetElement
       && typeof (targetElement as { triggerEvent?: unknown }).triggerEvent === 'function'
@@ -1130,6 +1293,8 @@ export class LogicTreeAdapter {
           ?? ownerShadow?._$host
       }
     }
+    const eventPageId = payload.pageId ?? this.pageIdFor(element)
+    if (eventPageId) this.nodeOperationLedger?.begin(eventPageId)
     try {
       // WXML/WXS handlers read `event.touches` directly (not `detail.touches`),
       // so touch payloads ride along as extra event fields.
@@ -1152,10 +1317,30 @@ export class LogicTreeAdapter {
         ...(extraFields ? { extraFields } : {}),
         handleListenerReturn,
       })
+      if (
+        this.builtinComponents?.onViewEvent
+        && (node as unknown) instanceof ComposedLogicBackendElement
+      ) {
+        const composedNode = node as unknown as ComposedLogicBackendElement
+        this.builtinComponents.onViewEvent({
+          name: payload.name,
+          tagName: composedNode.tagName,
+          attributes: composedNode.attributes,
+          element,
+          detail,
+          listenerReturn,
+        })
+      }
       onListenerReturn?.(listenerReturn)
     } finally {
       this.activeTouches = undefined
       this.activeChangedTouches = undefined
+      if (eventPageId) {
+        this.nodeOperationLedger?.end(eventPageId)
+        if (this.nodeOperationLedger?.hasPending(eventPageId)) {
+          this.onDataChange?.(eventPageId)
+        }
+      }
     }
     return true
   }

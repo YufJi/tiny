@@ -1,0 +1,12 @@
+@import "../../../common/case.wxss";
+
+
+.p-row { margin-bottom: 14px; }
+.p-row:last-child { margin-bottom: 0; }
+.p-row--flex {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+.p-flex { flex: 1; }
+.p-cancel { margin-left: 10px; }

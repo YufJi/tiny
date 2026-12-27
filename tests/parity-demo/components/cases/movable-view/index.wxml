@@ -1,0 +1,61 @@
+<case-frame
+  title="movable-area & movable-view"
+  desc="严格超集 wechat-demo：区域小于/大于容器、仅横向/仅纵向、out-of-bounds、inertia、scale 缩放与编程移动。"
+  renderer="{{renderer}}"
+  statusText="{{statusText}}"
+>
+  <view class="card">
+    <text class="card__title">1. 全方向拖拽 + inertia + out-of-bounds + 编程移动</text>
+    <movable-area class="area">
+      <movable-view
+        class="box"
+        direction="all"
+        inertia="{{true}}"
+        out-of-bounds="{{true}}"
+        x="{{x}}"
+        y="{{y}}"
+        bindchange="onMoveChange"
+      >
+        <text class="box__text">DRAG</text>
+      </movable-view>
+    </movable-area>
+    <view class="btn-row">
+      <view class="action-chip" bindtap="onReset"><text class="action-chip__text">移到 (30, 30)</text></view>
+      <view class="action-chip action-chip--primary" bindtap="onJumpCenter"><text class="action-chip__text action-chip__text--primary">移到 (140, 50)</text></view>
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="card__title">2. 仅横向 (horizontal) 与 仅纵向 (vertical)</text>
+    <movable-area class="area area--short">
+      <movable-view class="box box--blue" direction="horizontal">
+        <text class="box__text">H</text>
+      </movable-view>
+    </movable-area>
+    <movable-area class="area area--tall">
+      <movable-view class="box box--orange" direction="vertical">
+        <text class="box__text">V</text>
+      </movable-view>
+    </movable-area>
+  </view>
+
+  <view class="card">
+    <text class="card__title">3. 可放缩 (scale-area + scale-value) 与大于容器</text>
+    <movable-area class="area" scale-area="{{true}}">
+      <movable-view
+        class="box"
+        direction="all"
+        scale="{{true}}"
+        scale-min="0.5"
+        scale-max="3"
+        scale-value="{{scale}}"
+        bindscale="onScaleChange"
+      >
+        <text class="box__text">{{scale}}x</text>
+      </movable-view>
+    </movable-area>
+    <view class="btn-row">
+      <view class="action-chip action-chip--primary" bindtap="onToggleScale"><text class="action-chip__text action-chip__text--primary">切换缩放 ({{scale === 1 ? '2x' : '1x'}})</text></view>
+    </view>
+  </view>
+</case-frame>

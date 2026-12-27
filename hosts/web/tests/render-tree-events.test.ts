@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import * as glassEasel from '@tiny/runtime/glass-easel'
-import { EVENT_RETURN_TOKEN_FIELD } from '@tiny/host-web-components'
+import { EVENT_RETURN_TOKEN_FIELD } from '@tiny/components-web'
 import { createGlassRenderTree } from '../src/render/tree'
 import type { GlassRenderEvent } from '../src/render/tree'
 

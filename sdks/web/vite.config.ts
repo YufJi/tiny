@@ -1,5 +1,8 @@
 import { defineConfig, type Plugin } from 'vite'
-import { renderThreadSource, serviceThreadSource } from './src/generated/thread-sources'
+import {
+  renderThreadSource,
+  serviceThreadSource,
+} from './src/generated/thread-sources'
 
 function threadDocument(script: string): string {
   return `<!doctype html>

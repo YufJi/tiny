@@ -1,0 +1,40 @@
+
+<case-frame
+  title="slider"
+  desc="严格超集 wechat-demo：step=5、show-value、min=50/max=200、自定义轨道/滑块色值、disabled 与 changing/change。"
+  renderer="{{renderer}}"
+  statusText="{{statusText}}"
+>
+  <view class="card">
+    <text class="card__title">1. 设置 step=5（对齐 wechat-demo）</text>
+    <slider value="{{v1}}" step="5" data-id="step5" bindchanging="onChanging" bindchange="onChange" />
+  </view>
+
+  <view class="card">
+    <text class="card__title">2. 显示当前 value（show-value）</text>
+    <slider value="{{v2}}" show-value="{{true}}" data-id="showVal" bindchanging="onChanging" bindchange="onChange" />
+  </view>
+
+  <view class="card">
+    <text class="card__title">3. 设置最小/最大值 (50–200) + 自定义主题色</text>
+    <slider
+      value="{{v3}}"
+      min="50"
+      max="200"
+      step="10"
+      show-value="{{true}}"
+      activeColor="#1677ff"
+      backgroundColor="#dbeafe"
+      block-color="#1677ff"
+      block-size="22"
+      data-id="range"
+      bindchanging="onChanging"
+      bindchange="onChange"
+    />
+  </view>
+
+  <view class="card">
+    <text class="card__title">4. 禁用状态（disabled=true）</text>
+    <slider value="45" disabled="{{true}}" show-value="{{true}}" />
+  </view>
+</case-frame>

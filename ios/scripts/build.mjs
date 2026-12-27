@@ -36,6 +36,15 @@ const APP_DEFS = discoverTestApps().map((app) => {
     title: app.title || label,
   }
 })
+const parityDemoDir = path.join(rootDir, 'tests/parity-demo')
+if (fs.existsSync(path.join(parityDemoDir, 'app.json'))) {
+  APP_DEFS.unshift({
+    id: 'parity-demo',
+    source: parityDemoDir,
+    label: 'Parity Demo (Dual)',
+    title: 'Tiny 双渲染对拍基准',
+  })
+}
 
 const requiredBuilds = [
   'packages/manifest/dist/index.js',
@@ -43,7 +52,7 @@ const requiredBuilds = [
   'packages/api/dist/index.js',
   'packages/bridge/dist/index.js',
   'hosts/web/dist/index.js',
-  'hosts/web-components/dist/index.js',
+  'components/web/dist/index.js',
   'tools/cli/dist/index.js',
 ]
 
@@ -100,7 +109,7 @@ async function buildPackages() {
 async function readStyles(manifest, compiledDir) {
   const styles = {}
   for (const style of manifest.styles ?? []) {
-    for (const stylePath of [style.outputPath, style.lowPriorityPath]) {
+    for (const stylePath of [style.outputPath, style.lowPriorityPath, style.rawOutputPath]) {
       if (!stylePath || styles[stylePath] !== undefined) continue
       const file = path.join(compiledDir, stylePath)
       if (fs.existsSync(file)) styles[stylePath] = await fsp.readFile(file, 'utf8')
@@ -203,6 +212,30 @@ async function buildApp(appDef) {
   }
 }
 
+function newestMtimeIn(dirOrFile) {
+  if (!fs.existsSync(dirOrFile)) return 0
+  const stat = fs.statSync(dirOrFile)
+  if (!stat.isDirectory()) return stat.mtimeMs
+  let newest = stat.mtimeMs
+  for (const entry of fs.readdirSync(dirOrFile, { withFileTypes: true })) {
+    const child = newestMtimeIn(path.join(dirOrFile, entry.name))
+    if (child > newest) newest = child
+  }
+  return newest
+}
+
+async function ensureFlutterFrameworks() {
+  const markers = ['Debug', 'Release'].map((mode) => path.join(iosDir, `Vendor/Flutter/${mode}/App.xcframework`))
+  const newestSource = Math.max(
+    newestMtimeIn(path.join(rootDir, 'sdks/flutter/skyline_flutter/lib')),
+    newestMtimeIn(path.join(rootDir, 'sdks/flutter/skyline_flutter/pubspec.yaml')),
+  )
+  const stale = markers.some((marker) => !fs.existsSync(marker) || newestSource > fs.statSync(marker).mtimeMs)
+  if (!stale) return
+  console.log('Building Flutter xcframeworks for the iOS Skyline renderer...')
+  run('node', [path.join(iosDir, 'scripts/build-flutter-framework.mjs')])
+}
+
 console.log('Assembling iOS host artifacts...')
 if (!skipPackages) {
   await buildPackages()
@@ -210,6 +243,8 @@ if (!skipPackages) {
 } else {
   console.log('  reusing package dist outputs')
 }
+
+await ensureFlutterFrameworks()
 
 await fsp.rm(generatedDir, { recursive: true, force: true })
 await fsp.mkdir(appsDir, { recursive: true })

@@ -7,19 +7,21 @@ import WebKit
 /// The Rust HostCore owns the render Bridge; this class only transfers frames
 /// between the HostCore and `render.html`.
 @MainActor
-final class NativeRenderSurface: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+final class NativeRenderSurface: NSObject, TinyRenderSurface, WKScriptMessageHandler, WKNavigationDelegate {
   let pageId: String
   let appId: String
   let runtimeRoot: URL
   let appRoot: URL
   let templatesSource: String?
   let view = UIView()
+  let rendererKind = "webview"
   let sameLayerHost = NativeSameLayerHost()
   private(set) var webView: WKWebView!
 
   var onReady: (() -> Void)?
   var onFrame: ((String) -> Void)?
   var onError: ((String) -> Void)?
+  var onRequestNavigateBack: (() -> Void)?
   private var ready = false
   private var pendingFrames: [String] = []
   private var pendingHostEvents: [[String: Any]] = []
@@ -156,6 +158,10 @@ final class NativeRenderSurface: NSObject, WKScriptMessageHandler, WKNavigationD
     if !visible {
       sameLayerHost.detachAll()
     }
+  }
+
+  func dismissKeyboard() {
+    webView.endEditing(true)
   }
 
   func destroy() {

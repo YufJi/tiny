@@ -2,7 +2,7 @@
 
 根目录的 `scripts/` 按职责分组。`package.json` 里的 pnpm 命令保持不变，本目录只放实现；新增脚本时请放进对应分组，不要再平铺到 `scripts/` 根目录。
 
-`hosts/*/scripts`、`sdks/web/scripts`、`website/scripts` 等包内脚本仍由所属包维护，不属于本目录。
+`hosts/*/scripts`、`components/*/scripts`、`sdks/web/scripts`、`website/scripts` 等包内脚本仍由所属包维护，不属于本目录。
 
 ## 分组
 

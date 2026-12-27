@@ -1,0 +1,25 @@
+
+<case-frame
+  title="checkbox & checkbox-group"
+  desc="严格超集 wechat-demo：行内独立 checkbox、checkbox-group 多选列表、禁用项与自定义颜色。"
+  renderer="{{renderer}}"
+  statusText="{{statusText}}"
+>
+  <view class="card">
+    <text class="card__title">1. 默认行内样式（对齐 wechat-demo）</text>
+    <view class="inline-row">
+      <label class="inline-opt"><checkbox value="cb1" checked="{{true}}" /><text class="opt__text">选中</text></label>
+      <label class="inline-opt"><checkbox value="cb2" /><text class="opt__text">未选中</text></label>
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="card__title">2. 推荐列表样式（checkbox-group）</text>
+    <checkbox-group bindchange="onGroupChange">
+      <label class="opt" wx:for="{{items}}" wx:key="value">
+        <checkbox value="{{item.value}}" checked="{{item.checked}}" disabled="{{item.disabled}}" color="{{item.color}}" />
+        <text class="opt__text {{item.disabled ? 'opt__text--disabled' : ''}}">{{item.name}}</text>
+      </label>
+    </checkbox-group>
+  </view>
+</case-frame>
