@@ -7,7 +7,9 @@ use std::slice;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use tiny_skyline_core::{RenderNodeKind, RenderOp, RenderOpDecoder, INVALID_NODE_ID};
+use tiny_skyline_core::{
+    encode_tsno_skyline_ops, RenderNodeKind, RenderOp, RenderOpDecoder, SkylineOp, INVALID_NODE_ID,
+};
 use tiny_skyline_ffi::*;
 
 static SCHEDULE_HITS: AtomicUsize = AtomicUsize::new(0);
@@ -138,23 +140,52 @@ fn real_skyline_page_end_to_end_ffi_pipeline() {
     );
     unsafe { tiny_skyline_free_buffer(out_ptr, out_len) };
 
-    // Apply SkylineOps (as sent by glass-easel Composed backend).
-    let ops_json = br#"[
-        {"op":"createElement","id":"root","tag":"page","stylingName":"page"},
-        {"op":"setStyleScope","id":"root","styleScope":1},
-        {"op":"setRoot","id":"root"},
-        {"op":"createElement","id":"card","tag":"view","stylingName":"view"},
-        {"op":"setStyleScope","id":"card","styleScope":1},
-        {"op":"addClass","id":"card","value":"card","scope":1},
-        {"op":"createText","id":"t1","text":"Unified Skia Layout"},
-        {"op":"appendChild","parent":"card","child":"t1"},
-        {"op":"appendChild","parent":"root","child":"card"}
-    ]"#;
+    // Apply binary TSNO SkylineOps (as sent by glass-easel Composed backend).
+    let tsno = encode_tsno_skyline_ops(&[
+        SkylineOp::CreateElement {
+            id: "root".to_string(),
+            tag: "page".to_string(),
+            styling_name: Some("page".to_string()),
+        },
+        SkylineOp::SetStyleScope {
+            id: "root".to_string(),
+            style_scope: 1,
+            extra_style_scope: None,
+            host_style_scope: None,
+        },
+        SkylineOp::SetRoot { id: "root".to_string() },
+        SkylineOp::CreateElement {
+            id: "card".to_string(),
+            tag: "view".to_string(),
+            styling_name: Some("view".to_string()),
+        },
+        SkylineOp::SetStyleScope {
+            id: "card".to_string(),
+            style_scope: 1,
+            extra_style_scope: None,
+            host_style_scope: None,
+        },
+        SkylineOp::AddClass {
+            id: "card".to_string(),
+            value: "card".to_string(),
+            scope: Some(1),
+        },
+        SkylineOp::CreateText {
+            id: "t1".to_string(),
+            text: "Unified Skia Layout".to_string(),
+        },
+        SkylineOp::AppendChild {
+            parent: "card".to_string(),
+            child: "t1".to_string(),
+        },
+        SkylineOp::AppendChild {
+            parent: "root".to_string(),
+            child: "card".to_string(),
+        },
+    ]);
     let prev_sched = SCHEDULE_HITS.load(Ordering::SeqCst);
     assert_eq!(
-        unsafe {
-            tiny_skyline_page_apply_ops_json(win_id, 1, ops_json.as_ptr(), ops_json.len())
-        },
+        unsafe { tiny_skyline_page_apply_ops_binary(win_id, 1, tsno.as_ptr(), tsno.len()) },
         TINY_SKYLINE_OK
     );
     assert!(SCHEDULE_HITS.load(Ordering::SeqCst) > prev_sched);
@@ -282,16 +313,34 @@ fn phase2_3_texture_sliver_and_worklet_event_closure() {
     assert_eq!(unsafe { tiny_skyline_register_dart_table(win_id, &table) }, TINY_SKYLINE_OK);
     assert_eq!(tiny_skyline_page_create(win_id, 1, 375.0, 812.0, 2.0), TINY_SKYLINE_OK);
 
-    let ops_json = r#"[
-      {"op":"createElement","id":"root","tag":"view"},
-      {"op":"createElement","id":"cv","tag":"canvas"},
-      {"op":"createElement","id":"lb","tag":"list-builder"},
-      {"op":"appendChild","parent":"root","child":"cv"},
-      {"op":"appendChild","parent":"root","child":"lb"},
-      {"op":"setRoot","id":"root"}
-    ]"#;
+    let tsno = encode_tsno_skyline_ops(&[
+        SkylineOp::CreateElement {
+            id: "root".to_string(),
+            tag: "view".to_string(),
+            styling_name: None,
+        },
+        SkylineOp::CreateElement {
+            id: "cv".to_string(),
+            tag: "canvas".to_string(),
+            styling_name: None,
+        },
+        SkylineOp::CreateElement {
+            id: "lb".to_string(),
+            tag: "list-builder".to_string(),
+            styling_name: None,
+        },
+        SkylineOp::AppendChild {
+            parent: "root".to_string(),
+            child: "cv".to_string(),
+        },
+        SkylineOp::AppendChild {
+            parent: "root".to_string(),
+            child: "lb".to_string(),
+        },
+        SkylineOp::SetRoot { id: "root".to_string() },
+    ]);
     assert_eq!(
-        unsafe { tiny_skyline_page_apply_ops_json(win_id, 1, ops_json.as_ptr(), ops_json.len()) },
+        unsafe { tiny_skyline_page_apply_ops_binary(win_id, 1, tsno.as_ptr(), tsno.len()) },
         TINY_SKYLINE_OK
     );
 

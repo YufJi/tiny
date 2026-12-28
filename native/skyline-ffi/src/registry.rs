@@ -10,6 +10,7 @@ use crate::abi::{
     DispatchedHostEvent, RegisteredHostCallback, SkylineDartFfiTable, SliverMountRequest,
     TINY_SKYLINE_ERR_LOCK, TINY_SKYLINE_ERR_NOT_FOUND,
 };
+use crate::trace_api::SkylineTraceBuffer;
 
 pub(crate) struct SkylineFfiPage {
     pub(crate) page: SkylinePage,
@@ -53,6 +54,7 @@ pub(crate) struct SkylineFfiWindow {
     pub(crate) last_frame_timestamp_us: u64,
     pub(crate) events: Vec<DispatchedHostEvent>,
     pub(crate) sliver_requests: Vec<SliverMountRequest>,
+    pub(crate) trace: SkylineTraceBuffer,
 }
 
 impl SkylineFfiWindow {
@@ -70,6 +72,7 @@ impl SkylineFfiWindow {
             last_frame_timestamp_us: 0,
             events: Vec::new(),
             sliver_requests: Vec::new(),
+            trace: SkylineTraceBuffer::new(),
         }
     }
 }

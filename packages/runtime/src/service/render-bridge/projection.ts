@@ -108,7 +108,7 @@ export class RenderProjection {
     pageId: string,
     ack: string[] | undefined,
     wxsModules: WxsModuleTable | undefined,
-    nodeOps: NodeOperation[],
+    nodeOpsAttachment?: number,
   ): Record<string, unknown> | null {
     const logicTree = this.getLogicTree()
     if (!logicTree) return null
@@ -150,7 +150,7 @@ export class RenderProjection {
         : {}),
       behaviorScheme: this.options.behaviorScheme,
       messages: cloneJsonSafe(messages),
-      ...(nodeOps.length > 0 ? { nodeOps: cloneJsonSafe(nodeOps) } : {}),
+      ...(nodeOpsAttachment !== undefined ? { nodeOpsAttachment } : {}),
       ...(tabFrame ? { tabFrame: cloneJsonSafe(tabFrame) } : {}),
       ...(wxsModules ? { wxsModules: cloneJsonSafe(wxsModules) } : {}),
       componentData: cloneJsonSafe(logicTree.snapshotComponentData(pageId)),
@@ -201,7 +201,7 @@ export class RenderProjection {
     pageId: string,
     options: {
       definitions?: ComponentDefinitionPayload[]
-      nodeOps?: NodeOperation[]
+      nodeOpsAttachment?: number
       componentData?: Record<string, Record<string, unknown>>
       ack?: string[]
     },
@@ -209,8 +209,8 @@ export class RenderProjection {
     const componentData = options.componentData ?? {}
     return {
       pageId,
-      ...(options.nodeOps && options.nodeOps.length > 0
-        ? { nodeOps: cloneJsonSafe(options.nodeOps) }
+      ...(options.nodeOpsAttachment !== undefined
+        ? { nodeOpsAttachment: options.nodeOpsAttachment }
         : {}),
       ...(options.definitions && options.definitions.length > 0
         ? { definitions: cloneJsonSafe(options.definitions) }

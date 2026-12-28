@@ -5,6 +5,7 @@ import { BridgeConnection, createInMemoryTransportPair } from '@tiny-devkit/brid
 import { createApiHost } from '@tiny-devkit/api'
 import {
   bootServiceThread,
+  decodeTsno,
   TREE_PROTOCOL,
   type NodeOperation,
   type SkylineNativeBackend,
@@ -48,7 +49,7 @@ describe('Zero-JSON SkylineNativeBackend (ADR-0036 P1-4)', () => {
     const hostConn = new BridgeConnection({ transport: hostTransport, localRole: 'host', peerRole: 'service' })
     const serviceConn = new BridgeConnection({ transport: serviceTransport, localRole: 'service', peerRole: 'host' })
 
-    const nativeOps: Array<{ pageId: string; ops: readonly NodeOperation[] }> = []
+    const nativeOps: Array<{ pageId: string; ops: readonly NodeOperation[]; bytes: number }> = []
     const flushed: string[] = []
     const destroyed: string[] = []
     const skylineBackend: SkylineNativeBackend = {
@@ -56,7 +57,11 @@ describe('Zero-JSON SkylineNativeBackend (ADR-0036 P1-4)', () => {
       destroyPage: (pageId) => destroyed.push(pageId),
       clearStyleSheets: vi.fn(),
       appendSourceStylesheet: vi.fn(),
-      applyOperations: (pageId, ops) => nativeOps.push({ pageId, ops: [...ops] }),
+      applyOperationsBinary: (pageId, tsnoBytes) => nativeOps.push({
+        pageId,
+        ops: decodeTsno(tsnoBytes),
+        bytes: tsnoBytes.byteLength,
+      }),
       flush: (pageId) => flushed.push(pageId),
     }
 
@@ -124,11 +129,12 @@ describe('Zero-JSON SkylineNativeBackend (ADR-0036 P1-4)', () => {
     expect(nativeOps.length).toBeGreaterThan(0)
     expect(flushed).toContain(activePage!.pageId)
 
-    // Initial flow frame carries zero `nodeOps` because they went directly to `skylineBackend`.
+    // Initial flow frame carries zero `nodeOpsAttachment` because TSNO bytes went directly to `skylineBackend`.
     const flowFrame = sentFrames.find(
       (f) => f.domain === TREE_PROTOCOL.domain && f.method === TREE_PROTOCOL.flow,
     )
     expect(flowFrame).toBeDefined()
+    expect(flowFrame?.payload.nodeOpsAttachment).toBeUndefined()
     expect(flowFrame?.payload.nodeOps).toBeUndefined()
 
     // Trigger setData -> ops go directly to skylineBackend; ZERO `tree.patch` JSON frames cross bridge!

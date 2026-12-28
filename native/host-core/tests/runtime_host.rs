@@ -36,6 +36,7 @@ fn message(
         payload: Some(payload),
         page_id: page_id.map(str::to_string),
         reply_to: reply_to.map(str::to_string),
+        trace: None,
         timestamp: 1_700_000_000_000,
     }
 }
@@ -128,7 +129,7 @@ fn bootstraps_service_then_creates_and_binds_one_page() {
     let actions = host.handle_event(HostEvent::ServiceFrame(frame(vec![reply])), 1_020);
     assert!(actions.iter().any(|action| matches!(
         action,
-        HostAction::CreatePage { page_id, path, renderer }
+        HostAction::CreatePage { page_id, path, renderer, .. }
             if page_id == "page-1" && path == "pages/index" && renderer == "webview"
     )));
     assert_eq!(host.page_stack(), &["page-1"]);
@@ -361,7 +362,7 @@ fn navigation_updates_the_page_stack_and_emits_surface_actions() {
     let actions = host.handle_event(HostEvent::ServiceFrame(frame(vec![navigate_reply])), 9_040);
     assert!(actions.iter().any(|action| matches!(
         action,
-        HostAction::CreatePage { page_id, path, renderer }
+        HostAction::CreatePage { page_id, path, renderer, .. }
             if page_id == "page-2" && path == "pages/detail" && renderer == "webview"
     )));
     assert_eq!(host.page_stack(), &["page-1", "page-2"]);
@@ -878,7 +879,7 @@ fn render_host_action_runs_navigation() {
     let actions = host.handle_event(HostEvent::ServiceFrame(frame(vec![reply])), 16_070);
     assert!(actions.iter().any(|action| matches!(
         action,
-        HostAction::CreatePage { page_id, path, renderer }
+        HostAction::CreatePage { page_id, path, renderer, .. }
             if page_id == "page-2" && path == "pages/detail" && renderer == "webview"
     )));
 }
@@ -925,7 +926,7 @@ fn resolves_skyline_renderer_per_page_from_manifest() {
     let actions = host.handle_event(HostEvent::ServiceFrame(frame(vec![reply])), 1_020);
     assert!(actions.iter().any(|action| matches!(
         action,
-        HostAction::CreatePage { page_id, path, renderer }
+        HostAction::CreatePage { page_id, path, renderer, .. }
             if page_id == "page-1" && path == "pages/skyline" && renderer == "skyline"
     )));
 }
@@ -968,4 +969,122 @@ fn service_host_request_round_trips_for_skyline_picker() {
     assert_eq!(reply.method, "hostRequest");
     assert_eq!(reply.payload.as_ref().unwrap()["result"]["status"], "ok");
     assert_eq!(reply.payload.as_ref().unwrap()["result"]["value"], "1");
+}
+
+#[test]
+fn emits_style_preload_on_create_page_respecting_independent_subpackages() {
+    let manifest = json!({
+        "app": {
+            "style": {
+                "path": "app.wxss",
+                "outputPath": "styles/app.css",
+                "bincodeOutputPath": "styles/app.fpcssb"
+            }
+        },
+        "pages": [
+            {
+                "path": "pages/index/index",
+                "style": {
+                    "path": "pages/index/index.wxss",
+                    "outputPath": "styles/pages/index/index.css",
+                    "bincodeOutputPath": "styles/pages/index/index.fpcssb"
+                }
+            },
+            {
+                "path": "pkgA/pages/sub/index",
+                "subpackage": "pkgA",
+                "style": {
+                    "path": "pkgA/pages/sub/index.wxss",
+                    "outputPath": "styles/pkgA/pages/sub/index.css"
+                }
+            }
+        ],
+        "subPackages": [
+            { "root": "pkgA", "independent": true, "pages": ["pages/sub/index"] }
+        ]
+    });
+    let mut host = HostCore::new(HostConfig {
+        app_id: "preload-demo".to_string(),
+        manifest,
+        initial_path: "pages/index/index".to_string(),
+        max_page_stack: Some(10),
+        initial_exit_state: None,
+    });
+    let start_actions = host.start(100);
+    let hello_id = only_frame_message(&start_actions, true).message_id.clone();
+    let ready = message(
+        ProtocolKind::Control,
+        ProtocolDomain::Runtime,
+        "ready",
+        ProtocolRole::Service,
+        ProtocolRole::Host,
+        json!({ "protocolVersion": 1, "role": "service", "capabilities": {} }),
+        None,
+        None,
+    );
+    let hello_reply = message(
+        ProtocolKind::Reply,
+        ProtocolDomain::Runtime,
+        "hello",
+        ProtocolRole::Service,
+        ProtocolRole::Host,
+        json!({ "ok": true, "result": {} }),
+        None,
+        Some(&hello_id),
+    );
+    let boot_actions = host.handle_event(HostEvent::ServiceFrame(frame(vec![ready, hello_reply])), 110);
+    let boot_id = only_frame_message(&boot_actions, true).message_id.clone();
+    let boot_reply = message(
+        ProtocolKind::Reply,
+        ProtocolDomain::Runtime,
+        "bootstrap",
+        ProtocolRole::Service,
+        ProtocolRole::Host,
+        json!({
+            "ok": true,
+            "result": { "pageId": "page-1", "currentPath": "pages/index/index" }
+        }),
+        None,
+        Some(&boot_id),
+    );
+    let create_actions = host.handle_event(HostEvent::ServiceFrame(frame(vec![boot_reply])), 120);
+    let preloads = create_actions.iter().find_map(|a| match a {
+        HostAction::CreatePage { style_preload, .. } => Some(style_preload.clone()),
+        _ => None,
+    }).expect("CreatePage action");
+    assert_eq!(preloads.len(), 2);
+    assert_eq!(preloads[0].output_path, "styles/app.css");
+    assert_eq!(preloads[0].bincode_output_path.as_deref(), Some("styles/app.fpcssb"));
+    assert_eq!(preloads[1].output_path, "styles/pages/index/index.css");
+
+    // Navigate to independent subpackage page -> app.css must NOT be preloaded
+    let nav_actions = host.handle_event(
+        HostEvent::Command(HostCommand::NavigateTo {
+            url: "/pkgA/pages/sub/index".to_string(),
+        }),
+        130,
+    );
+    let nav_id = only_frame_message(&nav_actions, true).message_id.clone();
+    let nav_reply = message(
+        ProtocolKind::Reply,
+        ProtocolDomain::Page,
+        "navigateTo",
+        ProtocolRole::Service,
+        ProtocolRole::Host,
+        json!({
+            "ok": true,
+            "result": { "pageId": "page-2", "path": "pkgA/pages/sub/index" }
+        }),
+        None,
+        Some(&nav_id),
+    );
+    let sub_actions = host.handle_event(HostEvent::ServiceFrame(frame(vec![nav_reply])), 140);
+    let sub_preloads = sub_actions.iter().find_map(|a| match a {
+        HostAction::CreatePage { page_id, style_preload, .. } if page_id == "page-2" => {
+            Some(style_preload.clone())
+        }
+        _ => None,
+    }).expect("subpackage CreatePage");
+    assert_eq!(sub_preloads.len(), 1);
+    assert_eq!(sub_preloads[0].output_path, "styles/pkgA/pages/sub/index.css");
 }

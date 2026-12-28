@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { TmplGroup } from '@tiny-devkit/template-compiler'
 import { WECHAT_RUNTIME_COMPATIBILITY, type Manifest } from '@tiny-devkit/manifest'
-import { bootServiceThread } from '@tiny-devkit/runtime'
+import { bootServiceThread, decodeTsno } from '@tiny-devkit/runtime'
 import { connectHostBridge, installHostBridge } from '@tiny-devkit/bridge'
 import type { TransportFrame } from '@tiny-devkit/bridge'
 import { createSkylineBuiltinComponentProvider } from '../src/provider'
@@ -131,16 +131,17 @@ describe('Skyline built-in component provider (host glue layer)', () => {
     })
     await new Promise((r) => setTimeout(r, 40))
 
-    const flowMsg = sent
-      .flatMap((f) => f.messages)
-      .find((m) => m.domain === 'tree' && m.method === 'flow')
+    const flowFrame = sent.find((f) => f.messages.some((m) => m.domain === 'tree' && m.method === 'flow'))
+    const flowMsg = flowFrame?.messages.find((m) => m.domain === 'tree' && m.method === 'flow')
     const flow = (flowMsg?.payload ?? {}) as {
       pageId: string
       skylineStyles?: Array<{ path: string; scopeId: number }>
-      nodeOps?: Array<Record<string, unknown>>
+      nodeOpsAttachment?: number
     }
     expect(flow.skylineStyles?.[0]).toMatchObject({ path: '__tiny_skyline_builtin__.wxss', scopeId: 0 })
-    const ops = flow.nodeOps ?? []
+    const ops: Array<Record<string, unknown>> = typeof flow.nodeOpsAttachment === 'number' && flowFrame?.attachments?.[flow.nodeOpsAttachment]
+      ? decodeTsno(flowFrame.attachments[flow.nodeOpsAttachment]!) as Array<Record<string, unknown>>
+      : []
     const hasText = (expected: string) => ops.some(
       (op) => (op.op === 'createText' || op.op === 'setText') && op.text === expected,
     )
@@ -318,10 +319,15 @@ describe('Skyline built-in component provider (host glue layer)', () => {
     })
     await new Promise((r) => setTimeout(r, 40))
 
-    const allOps = () => sent
-      .flatMap((f) => f.messages)
-      .filter((m) => m.domain === 'tree' && (m.method === 'flow' || m.method === 'patch'))
-      .flatMap((m) => ((m.payload as { nodeOps?: Array<Record<string, unknown>> })?.nodeOps ?? []))
+    const allOps = (): Array<Record<string, unknown>> => sent.flatMap((f) => (
+      f.messages
+        .filter((m) => m.domain === 'tree' && (m.method === 'flow' || m.method === 'patch'))
+        .flatMap((m) => {
+          const idx = (m.payload as { nodeOpsAttachment?: number } | undefined)?.nodeOpsAttachment
+          if (typeof idx !== 'number' || !f.attachments?.[idx]) return []
+          return decodeTsno(f.attachments[idx]!) as Array<Record<string, unknown>>
+        })
+    ))
 
     const flowMsg = sent.flatMap((f) => f.messages).find((m) => m.domain === 'tree' && m.method === 'flow')
     const pageId = String((flowMsg?.payload as { pageId?: string })?.pageId ?? '')

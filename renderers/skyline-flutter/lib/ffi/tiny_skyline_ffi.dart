@@ -98,11 +98,11 @@ class TinySkylineFfi {
               int,
             )
           >('tiny_skyline_page_append_bincode_stylesheet'),
-      _pageApplyOpsJson = lib
+      _pageApplyOpsBinary = lib
           .lookupFunction<
             ffi.Int32 Function(ffi.Uint32, ffi.Uint32, ffi.Pointer<ffi.Uint8>, ffi.Size),
             int Function(int, int, ffi.Pointer<ffi.Uint8>, int)
-          >('tiny_skyline_page_apply_ops_json'),
+          >('tiny_skyline_page_apply_ops_binary'),
       _pageEnqueueRenderOps = lib
           .lookupFunction<
             ffi.Int32 Function(ffi.Uint32, ffi.Uint32, ffi.Pointer<ffi.Uint8>, ffi.Size),
@@ -243,7 +243,7 @@ class TinySkylineFfi {
       _pageAppendSourceStylesheet;
   final int Function(int, int, ffi.Pointer<ffi.Uint8>, int, ffi.Pointer<ffi.Uint8>, int, int)
       _pageAppendBincodeStylesheet;
-  final int Function(int, int, ffi.Pointer<ffi.Uint8>, int) _pageApplyOpsJson;
+  final int Function(int, int, ffi.Pointer<ffi.Uint8>, int) _pageApplyOpsBinary;
   final int Function(int, int, ffi.Pointer<ffi.Uint8>, int) _pageEnqueueRenderOps;
   final int Function(int, int, int, double, double) _pageSetImageMetrics;
   final int Function(
@@ -495,8 +495,8 @@ class TinySkylineFfi {
         ),
       );
 
-  int applyOpsJson(int windowId, int pageId, String opsJson) =>
-      _arena.withUtf8(opsJson, (ptr, len) => _pageApplyOpsJson(windowId, pageId, ptr, len));
+  int applyOpsBinary(int windowId, int pageId, Uint8List tsnoBytes) =>
+      _arena.withBytes(tsnoBytes, (ptr, len) => _pageApplyOpsBinary(windowId, pageId, ptr, len));
 
   int enqueueRenderOps(int windowId, int pageId, Uint8List encodedBatch) =>
       _arena.withBytes(encodedBatch, (ptr, len) => _pageEnqueueRenderOps(windowId, pageId, ptr, len));

@@ -4,6 +4,8 @@ import { PROTOCOL_VERSION, type ProtocolMessage, validateEnvelope } from './mess
 export type TransportFrame = {
   protocolVersion: typeof PROTOCOL_VERSION;
   messages: ProtocolMessage[];
+  /** Optional zero-copy binary payloads (e.g. TSNO v1 nodeOps) transferred alongside JSON envelopes. */
+  attachments?: Uint8Array[];
 };
 
 export type TransportFrameListener = (frame: TransportFrame) => void;
@@ -34,11 +36,19 @@ export function getHostBridge(): Transport | undefined {
   return (globalThis as unknown as Record<string, unknown>)[HOST_BRIDGE_GLOBAL] as Transport | undefined;
 }
 
-export function createTransportFrame(messages: ProtocolMessage[]): TransportFrame {
+export function createTransportFrame(messages: ProtocolMessage[], attachments?: Uint8Array[]): TransportFrame {
   if (messages.length === 0) {
     throw new ProtocolError('INVALID_PAYLOAD', 'A transport frame must contain at least one message');
   }
   messages.forEach(validateEnvelope);
+  if (attachments !== undefined) {
+    if (!Array.isArray(attachments) || !attachments.every((item) => item instanceof Uint8Array)) {
+      throw new ProtocolError('INVALID_PAYLOAD', 'Transport frame attachments must be an array of Uint8Array');
+    }
+    if (attachments.length > 0) {
+      return { protocolVersion: PROTOCOL_VERSION, messages, attachments };
+    }
+  }
   return { protocolVersion: PROTOCOL_VERSION, messages };
 }
 
@@ -56,9 +66,17 @@ export function validateTransportFrame(value: unknown): TransportFrame {
   if (!Array.isArray(frame.messages) || frame.messages.length === 0) {
     throw new ProtocolError('INVALID_ENVELOPE', 'Transport frame must contain a non-empty message array');
   }
+  let attachments: Uint8Array[] | undefined;
+  if (frame.attachments !== undefined) {
+    if (!Array.isArray(frame.attachments) || !frame.attachments.every((item) => item instanceof Uint8Array)) {
+      throw new ProtocolError('INVALID_PAYLOAD', 'Transport frame attachments must be an array of Uint8Array');
+    }
+    if (frame.attachments.length > 0) attachments = frame.attachments;
+  }
   return {
     protocolVersion: PROTOCOL_VERSION,
     messages: frame.messages.map((message) => validateEnvelope(message)),
+    ...(attachments ? { attachments } : {}),
   };
 }
 
@@ -79,7 +97,7 @@ class InMemoryTransport implements Transport {
   }
 
   send(frame: TransportFrame): void {
-    const validated = createTransportFrame(frame.messages);
+    const validated = createTransportFrame(frame.messages, frame.attachments);
     if (!this.peer || this.peer.closed) {
       throw new ProtocolError('TRANSPORT_CLOSED', `The ${this.name} transport peer is closed`);
     }

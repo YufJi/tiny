@@ -12,6 +12,9 @@ export const RUNTIME_CONTROL = Object.freeze({
   measure: 'measure',
   resize: 'resize',
   themeChange: 'themeChange',
+  traceControl: 'traceControl',
+  hmrStyle: 'hmrStyle',
+  hmrApply: 'hmrApply',
 } as const)
 
 export const PAGE_CONTROL = Object.freeze({

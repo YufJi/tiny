@@ -1,5 +1,6 @@
 import type { BridgeConnection, ProtocolMessage } from '@tiny-devkit/bridge'
 import { DIAGNOSTIC_CODES } from '@tiny-devkit/manifest'
+import type { RuntimeTracer } from '../../shared/trace'
 import type { LogicTreeAdapter } from '../logic-tree/adapter'
 import type {
   ViewEventPayload,
@@ -37,6 +38,8 @@ export type RenderInboundHost = {
   dispatchWxsEffect: (pageId: string, effect: RenderWxsEffect) => void
   /** The render thread reflected a batch; run its `setData` completions. */
   acknowledgeRenders: (tokens: string[]) => void
+  /** Optional runtime tracer for flamegraph spans. */
+  tracer?: RuntimeTracer
 }
 
 /**
@@ -78,7 +81,12 @@ export function attachRenderInbound(
   })
   connection.onEvent(TREE_PROTOCOL.domain, TREE_PROTOCOL.pageReady, (message) => {
     if (!host.getLogicTree() || !message.pageId || !host.isMounted(message.pageId)) return
-    host.flushPageReady(message.pageId)
+    const pageId = message.pageId
+    if (host.tracer?.isEnabled()) {
+      host.tracer.span('service.pageReady', 'page', () => host.flushPageReady(pageId), { pageId })
+    } else {
+      host.flushPageReady(pageId)
+    }
   })
 
   connection.onEvent(TREE_PROTOCOL.domain, TREE_PROTOCOL.ack, (message) => {
@@ -87,7 +95,16 @@ export function attachRenderInbound(
       ? payload.tokens.filter((token): token is string => typeof token === 'string')
       : []
     if (tokens.length === 0) return
-    host.acknowledgeRenders(tokens)
+    if (host.tracer?.isEnabled()) {
+      host.tracer.span(
+        'service.ack',
+        'tree',
+        () => host.acknowledgeRenders(tokens),
+        { ...(message.pageId ? { pageId: message.pageId } : {}), args: { tokenCount: tokens.length } },
+      )
+    } else {
+      host.acknowledgeRenders(tokens)
+    }
   })
 }
 
@@ -111,11 +128,11 @@ function handleViewEvent(
     eventToken?: string
   }
   if (!payload.id || !payload.name) return
-  try {
+  const runEvent = (): void => {
     tree.dispatchViewEvent({
-      viewId: payload.id,
+      viewId: payload.id!,
       ...(payload.targetId ? { targetId: payload.targetId } : {}),
-      name: payload.name,
+      name: payload.name!,
       pageId: message.pageId,
       detail: payload.detail,
       touches: payload.touches,
@@ -141,6 +158,21 @@ function handleViewEvent(
         message.pageId ? { pageId: message.pageId } : {},
       )
     })
+  }
+  try {
+    if (host.tracer?.isEnabled()) {
+      host.tracer.span(
+        `service.event:${payload.name}`,
+        'event',
+        runEvent,
+        {
+          ...(message.pageId ? { pageId: message.pageId } : {}),
+          args: { viewId: payload.id, event: payload.name },
+        },
+      )
+    } else {
+      runEvent()
+    }
   } catch (error) {
     const description = error instanceof Error ? error.message : String(error)
     host.reportError(

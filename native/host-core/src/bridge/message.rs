@@ -39,6 +39,16 @@ pub enum ProtocolDomain {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
+pub struct TraceContext {
+    pub trace_id: u64,
+    pub span_id: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_span_id: Option<u64>,
+    pub ts_us: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct ProtocolMessage {
     pub protocol_version: u32,
     pub message_id: String,
@@ -53,6 +63,8 @@ pub struct ProtocolMessage {
     pub page_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_to: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace: Option<TraceContext>,
     pub timestamp: i64,
 }
 
@@ -95,6 +107,13 @@ impl ProtocolMessage {
         }
         if self.kind == ProtocolKind::Reply && self.reply_to.is_none() {
             return Err(BridgeError::invalid("reply messages require replyTo"));
+        }
+        if let Some(trace) = &self.trace {
+            if !trace.ts_us.is_finite() || trace.ts_us < 0.0 {
+                return Err(BridgeError::invalid(
+                    "trace.tsUs must be a non-negative finite number",
+                ));
+            }
         }
         Ok(())
     }

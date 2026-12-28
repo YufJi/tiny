@@ -9,6 +9,9 @@ pub mod host;
 
 pub use bridge::{
     decode_frame, encode_frame, now_ms, BridgeConnection, BridgeError, BridgeEvent, ProtocolDomain,
-    ProtocolKind, ProtocolMessage, ProtocolRole, TransportFrame, PROTOCOL_VERSION,
+    ProtocolKind, ProtocolMessage, ProtocolRole, TraceContext, TransportFrame, PROTOCOL_VERSION,
 };
-pub use host::{HostAction, HostCommand, HostConfig, HostCore, HostEvent, PageDescriptor};
+pub use host::{
+    HostAction, HostCommand, HostConfig, HostCore, HostEvent, PageDescriptor, StylePreloadEntry,
+    TraceCollector, TraceLane, TracePhase, TraceSpan, DEFAULT_MAX_TRACE_EVENTS,
+};

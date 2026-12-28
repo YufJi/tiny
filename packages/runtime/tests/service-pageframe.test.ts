@@ -7,7 +7,11 @@ import {
 } from '@tiny-devkit/manifest'
 import { createInMemoryTransportPair } from '@tiny-devkit/bridge'
 import type { TransportFrame } from '@tiny-devkit/bridge'
-import { TREE_PROTOCOL } from '../src/tree-protocol/protocol'
+import {
+  decodeTsno,
+  TREE_PROTOCOL,
+  type NodeOperation,
+} from '../src/tree-protocol/protocol'
 import { createTestHost } from './support/host'
 import { createHarnessRenderConnector } from './helpers/render-connector'
 import { bootServiceThread } from './helpers/split-service'
@@ -96,24 +100,32 @@ async function capturePatch(): Promise<Record<string, unknown>> {
 
   service.activePage?.setData({ label: 'after' })
   await new Promise((resolve) => setTimeout(resolve, 10))
-  const patch = frames
-    .flatMap((frame) => frame.messages)
-    .find((message) => (
-      message.domain === TREE_PROTOCOL.domain
-      && message.method === TREE_PROTOCOL.patch
-    ))
+  const patchFrame = frames.find((frame) => frame.messages.some((message) => (
+    message.domain === TREE_PROTOCOL.domain
+    && message.method === TREE_PROTOCOL.patch
+  )))
+  const patch = patchFrame?.messages.find((message) => (
+    message.domain === TREE_PROTOCOL.domain
+    && message.method === TREE_PROTOCOL.patch
+  ))
   expect(patch).toBeDefined()
   await host.close()
-  return (patch?.payload ?? {}) as Record<string, unknown>
+  return {
+    payload: (patch?.payload ?? {}) as Record<string, unknown>,
+    attachments: patchFrame?.attachments ?? [],
+  }
 }
 
 describe('service-owned node-op projection', () => {
-  test('emits incremental node operations without pageData or snapshot patches', async () => {
-    const payload = await capturePatch()
+  test('emits incremental binary TSNO node operations without pageData or snapshot patches', async () => {
+    const { payload, attachments } = await capturePatch()
     expect(payload).not.toHaveProperty('patches')
     expect(payload).not.toHaveProperty('pageData')
     expect(payload).not.toHaveProperty('pageDataPatches')
-    expect(payload.nodeOps).toEqual([
+    expect(payload).not.toHaveProperty('nodeOps')
+    expect(payload.nodeOpsAttachment).toBe(0)
+    const ops: NodeOperation[] = decodeTsno(attachments[0]!)
+    expect(ops).toEqual([
       expect.objectContaining({ op: 'setText', text: 'after' }),
     ])
   })

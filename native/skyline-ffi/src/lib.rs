@@ -19,6 +19,7 @@ pub mod marshal;
 pub mod page_api;
 pub mod query_api;
 pub mod registry;
+pub mod trace_api;
 pub mod window_api;
 pub mod worklet_api;
 
@@ -28,6 +29,7 @@ pub use interaction_api::*;
 pub use marshal::{tiny_skyline_alloc_zeroed, tiny_skyline_free_buffer};
 pub use page_api::*;
 pub use query_api::*;
+pub use trace_api::*;
 pub use window_api::*;
 pub use worklet_api::*;
 
@@ -61,7 +63,7 @@ pub extern "C" fn tiny_skyline_ffi_ensure_linked() -> u32 {
         tiny_skyline_page_clear_style_sheets as *const () as usize,
         tiny_skyline_page_append_source_stylesheet as *const () as usize,
         tiny_skyline_page_append_bincode_stylesheet as *const () as usize,
-        tiny_skyline_page_apply_ops_json as *const () as usize,
+        tiny_skyline_page_apply_ops_binary as *const () as usize,
         tiny_skyline_page_enqueue_render_ops as *const () as usize,
         tiny_skyline_page_set_hover_active as *const () as usize,
         tiny_skyline_page_set_image_metrics as *const () as usize,
@@ -98,6 +100,8 @@ pub extern "C" fn tiny_skyline_ffi_ensure_linked() -> u32 {
         tiny_skyline_worklet_unregister_mapper as *const () as usize,
         tiny_skyline_worklet_register_event_binding as *const () as usize,
         tiny_skyline_worklet_unregister_event_binding as *const () as usize,
+        tiny_skyline_trace_set_enabled as *const () as usize,
+        tiny_skyline_trace_drain_json as *const () as usize,
     ];
     let mut acc = TINY_SKYLINE_FFI_ABI_VERSION;
     for &addr in fns {

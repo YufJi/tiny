@@ -92,6 +92,8 @@ export type ServiceThreadOptions = {
   skylineBackend?: SkylineNativeBackend
   /** Optional host hook resolving `.fields({ node: true })` / `.node()` handles. */
   resolveSelectorNode?: import('./logic-tree/query').SelectorNodeResolver
+  /** Optional monotonic microsecond clock for Perfetto tracing (ADR-0037 Phase 1). */
+  nowUs?: () => number
 }
 
 export type ServiceThreadRuntime = {
@@ -207,6 +209,7 @@ export function bootServiceThread(options: ServiceThreadOptions): ServiceThreadR
     ...(options.builtinComponents ? { builtinComponents: options.builtinComponents } : {}),
     ...(options.skylineBackend ? { skylineBackend: options.skylineBackend } : {}),
     ...(options.resolveSelectorNode ? { resolveSelectorNode: options.resolveSelectorNode } : {}),
+    ...(options.nowUs ? { nowUs: options.nowUs } : {}),
     onError: (message) => registry.reportError(message),
   })
   const pages = new ServicePageStack({
@@ -260,6 +263,8 @@ export function bootServiceThread(options: ServiceThreadOptions): ServiceThreadR
   }
 
   connection.onControl(RUNTIME_CONTROL.domain, RUNTIME_CONTROL.bootstrap, async (message) => {
+    const tracer = render.trace
+    const bootstrapStartUs = tracer.isEnabled() ? tracer.nowUs() : 0
     try {
       const payload = message.payload as {
         manifest?: ServiceThreadOptions['manifest']
@@ -278,20 +283,53 @@ export function bootServiceThread(options: ServiceThreadOptions): ServiceThreadR
         // An independent package boots without the main package: no app.js,
         // no App lifecycle, and getApp() stays null (WeChat's documented
         // "App may not be registered" behaviour).
+        const subStartUs = tracer.isEnabled() ? tracer.nowUs() : 0
         await subpackages.ensurePath(pages.currentPath)
-      } else {
-        await ensureArtifacts()
-        registry.launchApp(options.launchOptions)
-        if (options.appVisible !== false) {
-          registry.showApp(options.launchOptions)
+        if (tracer.isEnabled()) {
+          tracer.recordComplete('service.loadSubPackage', 'lifecycle', subStartUs, {
+            args: { path: pages.currentPath },
+          })
         }
+      } else {
+        const evalStartUs = tracer.isEnabled() ? tracer.nowUs() : 0
+        await ensureArtifacts()
+        if (tracer.isEnabled()) {
+          tracer.recordComplete('service.evalBundle', 'lifecycle', evalStartUs)
+        }
+        tracer.span('service.launchApp', 'lifecycle', () => {
+          registry.launchApp(options.launchOptions)
+        })
+        if (options.appVisible !== false) {
+          tracer.span('service.showApp', 'lifecycle', () => {
+            registry.showApp(options.launchOptions)
+          })
+        }
+        const subStartUs = tracer.isEnabled() ? tracer.nowUs() : 0
         await subpackages.ensurePath(pages.currentPath)
+        if (tracer.isEnabled()) {
+          tracer.recordComplete('service.loadSubPackage', 'lifecycle', subStartUs, {
+            args: { path: pages.currentPath },
+          })
+        }
       }
+      const renderStartUs = tracer.isEnabled() ? tracer.nowUs() : 0
       const componentSchemas = await render.start()
-      pages.start()
+      if (tracer.isEnabled()) {
+        tracer.recordComplete('service.renderStart', 'lifecycle', renderStartUs)
+      }
+      tracer.span('service.pagesStart', 'lifecycle', () => {
+        pages.start()
+      }, { args: { path: pages.currentPath } })
       subpackages.loadAsyncComponentsForPage(pages.activePage?.path)
       subpackages.preloadForPage(pages.activePage?.path)
       const currentPage = pages.pageStack.at(-1)!
+      if (tracer.isEnabled()) {
+        tracer.recordComplete('service.bootstrap', 'lifecycle', bootstrapStartUs, {
+          pageId: currentPage.pageId,
+          args: { path: pages.currentPath },
+        })
+        tracer.flush(false)
+      }
       return {
         status: 'ready',
         registeredPages: [...registry.pages.keys()],
@@ -322,6 +360,15 @@ export function bootServiceThread(options: ServiceThreadOptions): ServiceThreadR
       })
       throw error
     }
+  })
+
+  connection.onControl(RUNTIME_CONTROL.domain, RUNTIME_CONTROL.hmrApply, (message) => {
+    const payload = (message.payload ?? {}) as {
+      kind?: string
+      ownerPath?: string
+      stylePatch?: { ownerPath?: string; outputPath: string; css: string; lowPriorityCss?: string }
+    }
+    return render.applyHmr(payload)
   })
 
   connection.onControl(PAGE_CONTROL.domain, PAGE_CONTROL.ready, async (message) => {

@@ -7,9 +7,10 @@ use crate::bridge::{
     ProtocolRole, TransportFrame,
 };
 
-use super::action::{HostAction, PageDescriptor};
+use super::action::{HostAction, PageDescriptor, StylePreloadEntry};
 use super::command::HostCommand;
 use super::event::HostEvent;
+use super::trace::{TraceCollector, TraceLane, TracePhase, TraceSpan};
 
 #[derive(Debug, Clone)]
 pub struct HostConfig {
@@ -39,6 +40,7 @@ enum PendingCommand {
     Share,
     SnapshotPageState,
     RestorePageState,
+    ApplyHmr,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +82,11 @@ pub struct HostCore {
     active_page: Option<String>,
     app_visible: bool,
     diagnostics: Vec<Value>,
+    trace: TraceCollector,
+    last_now_ms: u64,
+    page_boot_started_ms: HashMap<String, (u64, String, String)>,
+    platform_call_started_ms: HashMap<String, u64>,
+    bootstrap_started_ms: Option<u64>,
 }
 
 impl HostCore {
@@ -109,6 +116,11 @@ impl HostCore {
             active_page: None,
             app_visible: true,
             diagnostics: Vec::new(),
+            trace: TraceCollector::new(),
+            last_now_ms: 0,
+            page_boot_started_ms: HashMap::new(),
+            platform_call_started_ms: HashMap::new(),
+            bootstrap_started_ms: None,
         }
     }
 
@@ -122,6 +134,7 @@ impl HostCore {
     }
 
     pub fn handle_event(&mut self, event: HostEvent, now_ms: u64) -> Vec<HostAction> {
+        self.last_now_ms = now_ms;
         let mut actions = Vec::new();
         match event {
             HostEvent::ServiceFrame(raw) => self.on_service_frame(&raw, now_ms, &mut actions),
@@ -144,6 +157,9 @@ impl HostCore {
                 self.on_render_host_result(&request_id, result, now_ms, &mut actions)
             }
             HostEvent::Command(command) => self.on_command(command, now_ms, &mut actions),
+            HostEvent::TraceSpans { lane, spans } => {
+                self.trace.record_batch(lane, spans);
+            }
             HostEvent::Tick { now_ms } => self.on_tick(now_ms, &mut actions),
         }
         self.drain_service(&mut actions);
@@ -161,6 +177,14 @@ impl HostCore {
 
     pub fn diagnostics(&self) -> &[Value] {
         &self.diagnostics
+    }
+
+    pub fn is_tracing(&self) -> bool {
+        self.trace.is_enabled()
+    }
+
+    pub fn export_trace_json(&self) -> Value {
+        self.trace.export_chrome_trace_json()
     }
 
     pub fn set_app_visible(&mut self, visible: bool) -> Vec<HostAction> {
@@ -354,6 +378,16 @@ impl HostCore {
                 );
             }
             HostCommand::EmitEvent { name, payload } => {
+                if self.trace.is_enabled() && (name == "appShow" || name == "appHide") {
+                    self.trace.record_host_complete(
+                        &format!("host.{name}"),
+                        "lifecycle",
+                        now_ms,
+                        200.0,
+                        self.active_page.clone(),
+                        None,
+                    );
+                }
                 let _ = self.service.send_event(
                     ProtocolDomain::Event,
                     "global",
@@ -362,7 +396,91 @@ impl HostCore {
                     now_ms,
                 );
             }
+            HostCommand::StartTrace {
+                categories,
+                max_events,
+            } => {
+                self.trace.start(categories.clone(), max_events, now_ms);
+                self.broadcast_trace_control(true, now_ms);
+                actions.push(HostAction::CommandResult {
+                    command: "startTrace".to_string(),
+                    result: json!({
+                        "enabled": true,
+                        "maxEvents": self.trace.max_events(),
+                        "categories": self.trace.categories(),
+                    }),
+                });
+            }
+            HostCommand::StopTrace => {
+                self.trace.stop();
+                self.broadcast_trace_control(false, now_ms);
+                actions.push(HostAction::CommandResult {
+                    command: "stopTrace".to_string(),
+                    result: json!({
+                        "enabled": false,
+                        "eventCount": self.trace.event_count(),
+                        "droppedEvents": self.trace.dropped_events(),
+                    }),
+                });
+            }
+            HostCommand::ExportTrace => {
+                actions.push(HostAction::CommandResult {
+                    command: "exportTrace".to_string(),
+                    result: self.trace.export_chrome_trace_json(),
+                });
+            }
+            HostCommand::ApplyHmr { payload } => {
+                let kind = payload
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .unwrap_or("full-reload");
+                if kind == "style" {
+                    if let Some(style_patch) = payload.get("stylePatch") {
+                        for (page_id, page) in &mut self.pages {
+                            if page.render_ready {
+                                let _ = page.bridge.send_event(
+                                    ProtocolDomain::Runtime,
+                                    "hmrStyle",
+                                    style_patch.clone(),
+                                    Some(page_id.clone()),
+                                    now_ms,
+                                );
+                            }
+                        }
+                    }
+                }
+                match self.service.control(
+                    ProtocolDomain::Runtime,
+                    "hmrApply",
+                    payload,
+                    None,
+                    now_ms,
+                ) {
+                    Ok(id) => {
+                        self.pending_commands.insert(id, PendingCommand::ApplyHmr);
+                    }
+                    Err(error) => {
+                        actions.push(HostAction::CommandResult {
+                            command: "applyHmr".to_string(),
+                            result: json!({
+                                "applied": false,
+                                "reason": error.to_string(),
+                            }),
+                        });
+                    }
+                }
+            }
             HostCommand::Close => {
+                if self.trace.is_enabled() {
+                    self.trace.record_host_complete(
+                        "host.close",
+                        "lifecycle",
+                        now_ms,
+                        200.0,
+                        None,
+                        None,
+                    );
+                }
                 let page_ids: Vec<String> = self.pages.keys().cloned().collect();
                 for page_id in page_ids {
                     self.destroy_page(&page_id, actions);
@@ -429,7 +547,9 @@ impl HostCore {
         }
         if matches!(
             &command,
-            PendingCommand::SnapshotPageState | PendingCommand::RestorePageState
+            PendingCommand::SnapshotPageState
+                | PendingCommand::RestorePageState
+                | PendingCommand::ApplyHmr
         ) {
             actions.push(HostAction::CommandResult {
                 command: command_name,
@@ -517,7 +637,8 @@ impl HostCore {
             PendingCommand::InspectTree { .. }
             | PendingCommand::Share
             | PendingCommand::SnapshotPageState
-            | PendingCommand::RestorePageState => {}
+            | PendingCommand::RestorePageState
+            | PendingCommand::ApplyHmr => {}
         }
         actions.push(HostAction::CommandResult {
             command: command_name,
@@ -536,11 +657,96 @@ impl HostCore {
         }
         self.pending_pages.insert(page_id.clone(), path.clone());
         let renderer = self.resolve_page_renderer(&path);
+        let style_preload = self.resolve_page_style_preload(&path);
+        if self.trace.is_enabled() {
+            self.page_boot_started_ms
+                .insert(page_id.clone(), (self.last_now_ms, path.clone(), renderer.clone()));
+            self.trace.record_host_complete(
+                "host.createPage",
+                "page",
+                self.last_now_ms,
+                150.0,
+                Some(page_id.clone()),
+                Some(json!({
+                    "path": path,
+                    "renderer": renderer,
+                    "stylePreloadCount": style_preload.len(),
+                })),
+            );
+        }
         actions.push(HostAction::CreatePage {
             page_id,
             path,
             renderer,
+            style_preload,
         });
+    }
+
+    fn resolve_page_style_preload(&self, page_path: &str) -> Vec<StylePreloadEntry> {
+        let normalized = page_path
+            .trim_start_matches('/')
+            .split(['?', '#'])
+            .next()
+            .unwrap_or(page_path);
+        let mut entries = Vec::new();
+        let mut matched_page: Option<&Value> = None;
+
+        if let Some(pages) = self.config.manifest.get("pages").and_then(Value::as_array) {
+            matched_page = pages
+                .iter()
+                .find(|p| p.get("path").and_then(Value::as_str) == Some(normalized));
+        }
+
+        let is_independent = matched_page
+            .and_then(|p| p.get("subpackage").and_then(Value::as_str))
+            .is_some_and(|root| {
+                self.config
+                    .manifest
+                    .get("subPackages")
+                    .and_then(Value::as_array)
+                    .is_some_and(|pkgs| {
+                        pkgs.iter().any(|pkg| {
+                            pkg.get("root").and_then(Value::as_str) == Some(root)
+                                && pkg.get("independent").and_then(Value::as_bool) == Some(true)
+                        })
+                    })
+            });
+
+        let extract_style = |style: &Value| -> Option<StylePreloadEntry> {
+            let output_path = style.get("outputPath").and_then(Value::as_str)?;
+            if output_path.is_empty() {
+                return None;
+            }
+            let path = style
+                .get("path")
+                .and_then(Value::as_str)
+                .unwrap_or(output_path)
+                .to_string();
+            let bincode_output_path = style
+                .get("bincodeOutputPath")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            Some(StylePreloadEntry {
+                path,
+                output_path: output_path.to_string(),
+                bincode_output_path,
+            })
+        };
+
+        if !is_independent {
+            if let Some(app_style) = self.config.manifest.pointer("/app/style") {
+                if let Some(entry) = extract_style(app_style) {
+                    entries.push(entry);
+                }
+            }
+        }
+        if let Some(page_style) = matched_page.and_then(|p| p.get("style")) {
+            if let Some(entry) = extract_style(page_style) {
+                entries.push(entry);
+            }
+        }
+        entries
     }
 
     fn resolve_page_renderer(&self, page_path: &str) -> String {
@@ -597,6 +803,16 @@ impl HostCore {
         self.page_stack.retain(|id| id != page_id);
         if self.active_page.as_deref() == Some(page_id) {
             self.active_page = self.page_stack.last().cloned();
+        }
+        if self.trace.is_enabled() {
+            self.trace.record_host_complete(
+                "host.destroyPage",
+                "page",
+                self.last_now_ms,
+                150.0,
+                Some(page_id.to_string()),
+                None,
+            );
         }
         actions.push(HostAction::DestroyPage {
             page_id: page_id.to_string(),
@@ -670,6 +886,18 @@ impl HostCore {
 
         let request_id = request.message_id.clone();
         let page_id = request.page_id.clone();
+        if self.trace.is_enabled() {
+            self.platform_call_started_ms.insert(request_id.clone(), now_ms);
+            self.trace.record_host_event(
+                &format!("platformCall:{method}"),
+                "api",
+                TracePhase::FlowStart,
+                now_ms,
+                page_id.clone(),
+                Some(request_id.clone()),
+                Some(json!({ "method": method })),
+            );
+        }
         self.pending_platform_calls
             .insert(request_id.clone(), request);
         actions.push(HostAction::PlatformCall {
@@ -690,6 +918,27 @@ impl HostCore {
         let Some(request) = self.pending_platform_calls.remove(request_id) else {
             return;
         };
+        if self.trace.is_enabled() {
+            let start_ms = self.platform_call_started_ms.remove(request_id).unwrap_or(now_ms);
+            let dur_us = (now_ms.saturating_sub(start_ms) as f64) * 1000.0;
+            self.trace.record_host_complete(
+                &format!("host.platformCall:{}", request.method),
+                "api",
+                start_ms,
+                dur_us.max(150.0),
+                request.page_id.clone(),
+                Some(json!({ "method": request.method, "ok": result.is_ok() })),
+            );
+            self.trace.record_host_event(
+                &format!("platformResult:{}", request.method),
+                "api",
+                TracePhase::FlowEnd,
+                now_ms,
+                request.page_id.clone(),
+                Some(request_id.to_string()),
+                Some(json!({ "ok": result.is_ok() })),
+            );
+        }
         match result {
             Ok(value) => {
                 let _ = self.service.reply(&request, Some(value), None, now_ms);
@@ -752,6 +1001,24 @@ impl HostCore {
             match event {
                 BridgeEvent::Ready { .. } => {
                     self.service_ready = true;
+                    if self.trace.is_enabled() {
+                        self.trace.record_host_complete(
+                            "host.serviceReady",
+                            "lifecycle",
+                            now_ms,
+                            150.0,
+                            None,
+                            None,
+                        );
+                        let ctrl_payload = self.trace_control_payload(true);
+                        let _ = self.service.send_event(
+                            ProtocolDomain::Runtime,
+                            "traceControl",
+                            ctrl_payload,
+                            None,
+                            now_ms,
+                        );
+                    }
                     self.start_bootstrap(now_ms, actions);
                 }
                 BridgeEvent::Reply { message_id, result } => {
@@ -812,7 +1079,7 @@ impl HostCore {
                     if message.domain == ProtocolDomain::Diagnostic {
                         self.on_diagnostic(&message, actions);
                     } else {
-                        self.route_service_event(message, actions);
+                        self.route_service_event(message, now_ms, actions);
                     }
                 }
                 BridgeEvent::Timeout {
@@ -844,6 +1111,19 @@ impl HostCore {
     }
 
     fn on_bootstrap_reply(&mut self, result: Value, actions: &mut Vec<HostAction>) {
+        if self.trace.is_enabled() {
+            if let Some(start_ms) = self.bootstrap_started_ms.take() {
+                let dur_us = (self.last_now_ms.saturating_sub(start_ms) as f64) * 1000.0;
+                self.trace.record_host_complete(
+                    "host.bootstrap",
+                    "lifecycle",
+                    start_ms,
+                    dur_us.max(200.0),
+                    None,
+                    None,
+                );
+            }
+        }
         let page_id = result
             .get("pageId")
             .and_then(Value::as_str)
@@ -869,10 +1149,28 @@ impl HostCore {
         }
         self.page_stack.push(page_id.clone());
         let renderer = self.resolve_page_renderer(&path);
+        let style_preload = self.resolve_page_style_preload(&path);
+        if self.trace.is_enabled() {
+            self.page_boot_started_ms
+                .insert(page_id.clone(), (self.last_now_ms, path.clone(), renderer.clone()));
+            self.trace.record_host_complete(
+                "host.createPage",
+                "page",
+                self.last_now_ms,
+                150.0,
+                Some(page_id.clone()),
+                Some(json!({
+                    "path": path,
+                    "renderer": renderer,
+                    "stylePreloadCount": style_preload.len(),
+                })),
+            );
+        }
         actions.push(HostAction::CreatePage {
             page_id: page_id.clone(),
             path: path.clone(),
             renderer,
+            style_preload,
         });
         self.emit_ui_state(actions);
     }
@@ -896,6 +1194,27 @@ impl HostCore {
             );
             return;
         };
+        if self.trace.is_enabled() {
+            if let Some((start_ms, boot_path, renderer)) = self.page_boot_started_ms.remove(page_id) {
+                let dur_us = (now_ms.saturating_sub(start_ms) as f64) * 1000.0;
+                self.trace.record_host_complete(
+                    &format!("host.pageBoot:{boot_path}"),
+                    "page",
+                    start_ms,
+                    dur_us.max(200.0),
+                    Some(page_id.to_string()),
+                    Some(json!({ "path": boot_path, "renderer": renderer })),
+                );
+            }
+            self.trace.record_host_complete(
+                "host.pageReady",
+                "page",
+                now_ms,
+                150.0,
+                Some(page_id.to_string()),
+                Some(json!({ "path": path })),
+            );
+        }
         let mut bridge =
             BridgeConnection::new(ProtocolRole::Host, ProtocolRole::Render, json!({}), None);
         if let Err(error) = bridge.handshake(now_ms) {
@@ -999,7 +1318,7 @@ impl HostCore {
                     {
                         self.on_render_host_action(&message, now_ms, actions);
                     } else {
-                        self.forward_render_event(message);
+                        self.forward_render_event(message, now_ms);
                     }
                 }
                 BridgeEvent::Call(message) => {
@@ -1038,6 +1357,27 @@ impl HostCore {
     }
 
     fn finish_page(&mut self, page_id: &str, now_ms: u64, actions: &mut Vec<HostAction>) {
+        if self.trace.is_enabled() {
+            self.trace.record_host_event(
+                "host.activatePage",
+                "page",
+                TracePhase::Instant,
+                now_ms,
+                Some(page_id.to_string()),
+                None,
+                None,
+            );
+            let ctrl_payload = self.trace_control_payload(true);
+            if let Some(page) = self.pages.get_mut(page_id) {
+                let _ = page.bridge.send_event(
+                    ProtocolDomain::Runtime,
+                    "traceControl",
+                    ctrl_payload,
+                    Some(page_id.to_string()),
+                    now_ms,
+                );
+            }
+        }
         self.flush_pending_events(page_id);
         let _ = self.service.send_event(
             ProtocolDomain::Tree,
@@ -1079,6 +1419,10 @@ impl HostCore {
     }
 
     fn on_diagnostic(&mut self, message: &ProtocolMessage, actions: &mut Vec<HostAction>) {
+        if message.method == "diagnostic.traceSpans" {
+            self.ingest_trace_spans_message(message);
+            return;
+        }
         let level = message
             .method
             .strip_prefix("diagnostic.")
@@ -1092,7 +1436,72 @@ impl HostCore {
         }
     }
 
-    fn route_service_event(&mut self, message: ProtocolMessage, actions: &mut Vec<HostAction>) {
+    fn ingest_trace_spans_message(&mut self, message: &ProtocolMessage) {
+        let Some(payload) = &message.payload else {
+            return;
+        };
+        let default_lane = payload
+            .get("lane")
+            .and_then(|v| serde_json::from_value::<TraceLane>(v.clone()).ok())
+            .unwrap_or(match message.source {
+                ProtocolRole::Service => TraceLane::Service,
+                ProtocolRole::Render => TraceLane::RenderWebview,
+                _ => TraceLane::HostCore,
+            });
+        let final_flush = payload
+            .get("finalFlush")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let Some(spans_val) = payload.get("spans") else {
+            return;
+        };
+        let Ok(spans) = serde_json::from_value::<Vec<TraceSpan>>(spans_val.clone()) else {
+            return;
+        };
+        if final_flush {
+            self.trace.record_batch_final(default_lane, spans);
+        } else {
+            self.trace.record_batch(default_lane, spans);
+        }
+    }
+
+    fn trace_control_payload(&self, enabled: bool) -> Value {
+        json!({
+            "enabled": enabled,
+            "categories": self.trace.categories(),
+            "maxEvents": self.trace.max_events(),
+        })
+    }
+
+    fn broadcast_trace_control(&mut self, enabled: bool, now_ms: u64) {
+        let payload = self.trace_control_payload(enabled);
+        let _ = self.service.send_event(
+            ProtocolDomain::Runtime,
+            "traceControl",
+            payload.clone(),
+            None,
+            now_ms,
+        );
+        for (page_id, page) in &mut self.pages {
+            if page.render_ready {
+                let _ = page.bridge.send_event(
+                    ProtocolDomain::Runtime,
+                    "traceControl",
+                    payload.clone(),
+                    Some(page_id.clone()),
+                    now_ms,
+                );
+            }
+        }
+    }
+
+    fn route_service_event(
+        &mut self,
+        message: ProtocolMessage,
+        now_ms: u64,
+        actions: &mut Vec<HostAction>,
+    ) {
+        let message_id = message.message_id.clone();
         let payload = message.payload.unwrap_or(Value::Null);
         // Tree flow events from the service carry their pageId inside the
         // payload, unlike most other events. Accept both shapes.
@@ -1120,11 +1529,46 @@ impl HostCore {
             );
             return;
         };
-        if self
+        let ready = self
             .pages
             .get(&page_id)
-            .is_some_and(|page| page.render_ready && page.bootstrap_id.is_none())
-        {
+            .is_some_and(|page| page.render_ready && page.bootstrap_id.is_none());
+        if self.trace.is_enabled() {
+            let event_name = format!("host.route.{:?}.{}", message.domain, message.method);
+            self.trace.record_host_complete(
+                &event_name,
+                "tree",
+                now_ms,
+                120.0,
+                Some(page_id.clone()),
+                Some(json!({ "queued": !ready })),
+            );
+            self.trace.record_host_event(
+                &event_name,
+                "tree",
+                TracePhase::FlowStep,
+                now_ms,
+                Some(page_id.clone()),
+                Some(message_id),
+                Some(json!({ "queued": !ready })),
+            );
+            if message.domain == ProtocolDomain::Tree {
+                if let Some(acks) = payload.get("ack").and_then(Value::as_array) {
+                    for ack in acks.iter().filter_map(Value::as_str) {
+                        self.trace.record_host_event(
+                            "host.route.ack",
+                            "tree",
+                            TracePhase::FlowStep,
+                            now_ms,
+                            Some(page_id.clone()),
+                            Some(format!("ack:{ack}")),
+                            Some(json!({ "queued": !ready })),
+                        );
+                    }
+                }
+            }
+        }
+        if ready {
             self.send_render_event(&page_id, message.domain, &message.method, payload, actions);
             return;
         }
@@ -1352,12 +1796,47 @@ impl HostCore {
         }
     }
 
-    fn forward_render_event(&mut self, message: ProtocolMessage) {
+    fn forward_render_event(&mut self, message: ProtocolMessage, now_ms: u64) {
         let page_id = message.page_id.clone();
         let payload = message.payload.unwrap_or(Value::Null);
+        if self.trace.is_enabled() {
+            let event_name = format!("host.forward.{:?}.{}", message.domain, message.method);
+            self.trace.record_host_complete(
+                &event_name,
+                "tree",
+                now_ms,
+                100.0,
+                page_id.clone(),
+                None,
+            );
+            self.trace.record_host_event(
+                &event_name,
+                "tree",
+                TracePhase::FlowStep,
+                now_ms,
+                page_id.clone(),
+                Some(message.message_id.clone()),
+                None,
+            );
+            if message.domain == ProtocolDomain::Tree && message.method == "ack" {
+                if let Some(tokens) = payload.get("tokens").and_then(Value::as_array) {
+                    for token in tokens.iter().filter_map(Value::as_str) {
+                        self.trace.record_host_event(
+                            "host.forward.ack",
+                            "tree",
+                            TracePhase::FlowStep,
+                            now_ms,
+                            page_id.clone(),
+                            Some(format!("ack:{token}")),
+                            None,
+                        );
+                    }
+                }
+            }
+        }
         let _ = self
             .service
-            .send_event(message.domain, &message.method, payload, page_id, 0);
+            .send_event(message.domain, &message.method, payload, page_id, now_ms);
     }
 
     fn flush_pending_events(&mut self, page_id: &str) {
@@ -1399,6 +1878,7 @@ impl HostCore {
         if self.bootstrap_id.is_some() {
             return;
         }
+        self.bootstrap_started_ms = Some(now_ms);
         let mut payload = json!({
             "manifest": self.config.manifest,
             "initialPath": self.config.initial_path,
@@ -1555,6 +2035,7 @@ fn command_name(command: &PendingCommand) -> &'static str {
         PendingCommand::Share => "share",
         PendingCommand::SnapshotPageState => "snapshotPageState",
         PendingCommand::RestorePageState => "restorePageState",
+        PendingCommand::ApplyHmr => "applyHmr",
     }
 }
 

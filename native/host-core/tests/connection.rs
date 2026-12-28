@@ -24,6 +24,7 @@ fn message(
         payload: Some(payload),
         page_id: None,
         reply_to: reply_to.map(str::to_string),
+        trace: None,
         timestamp: 1_700_000_000_000,
     }
 }

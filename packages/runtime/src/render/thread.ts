@@ -5,9 +5,11 @@ import {
   type SkylineRendererOptions,
 } from '@tiny-devkit/manifest'
 import type { WxsModuleTable } from '@tiny-devkit/wxs-runtime'
+import { RuntimeTracer } from '../shared/trace'
 import {
   CANVAS_CONTROL,
   COMPONENT_CONTROL,
+  decodeTsno,
   QUERY_CONTROL,
   RUNTIME_CONTROL,
   TREE_PROTOCOL,
@@ -83,6 +85,13 @@ export type TreeRenderer = {
   /** Built-in components ask the host for a value (e.g. `<picker>`). */
   setHostRequestSink?: (sink: (method: string, payload: unknown) => Promise<unknown>) => void
   applyStyles?: (styles: string[]) => void
+  /** Hot-replace one stylesheet in place without rebuilding DOM or losing state (ADR-0037 Phase 4A). */
+  applyHmrStyle?: (update: {
+    ownerPath?: string
+    outputPath: string
+    css: string
+    lowPriorityCss?: string
+  }) => void
   /** Install Skyline feature flags before mounting a Skyline page. */
   setSkylineOptions?: (options: SkylineRendererOptions) => void
   /** Install raw (unrewritten) WXSS stylesheets with integer scope IDs for Skyline. */
@@ -131,6 +140,8 @@ export type TreeThreadOptions = {
   connection: BridgeConnection
   renderer: TreeRenderer
   initialPageId?: string
+  /** Optional monotonic microsecond clock for Perfetto tracing (ADR-0037 Phase 1). */
+  nowUs?: () => number
 }
 
 export type TreeThreadRuntime = {
@@ -140,6 +151,11 @@ export type TreeThreadRuntime = {
 /** Render-side thread for the WeChat-style split-tree protocol. */
 export function bootTreeThread(options: TreeThreadOptions): TreeThreadRuntime {
   const connection = options.connection
+  const tracer = new RuntimeTracer({
+    lane: 'render-webview',
+    connection,
+    ...(options.nowUs ? { nowUs: options.nowUs } : {}),
+  })
   let currentPageId = options.initialPageId
 
   /**
@@ -189,11 +205,19 @@ export function bootTreeThread(options: TreeThreadOptions): TreeThreadRuntime {
     afterRendered?: () => void,
   ): void => {
     let applied = false
+    const applyStartUs = tracer.isEnabled() ? tracer.nowUs() : 0
     try {
       apply()
       applied = true
     } catch (error) {
       reportRenderError(pageId, error, method)
+    }
+    if (tracer.isEnabled()) {
+      tracer.recordComplete(`render.${method}`, 'tree', applyStartUs, {
+        ...(pageId ? { pageId } : {}),
+        args: { ok: applied },
+      })
+      tracer.flush(false)
     }
     const tokens = Array.isArray(ack)
       ? ack.filter((token): token is string => typeof token === 'string')
@@ -207,6 +231,14 @@ export function bootTreeThread(options: TreeThreadOptions): TreeThreadRuntime {
         }
       }
       if (tokens.length > 0) {
+        if (tracer.isEnabled()) {
+          for (const token of tokens) {
+            tracer.recordFlow('render.ack', 'tree', 't', `ack:${token}`, {
+              ...(pageId ? { pageId } : {}),
+            })
+          }
+          tracer.flush(false)
+        }
         connection.sendEvent(
           TREE_PROTOCOL.domain,
           TREE_PROTOCOL.ack,
@@ -266,6 +298,14 @@ export function bootTreeThread(options: TreeThreadOptions): TreeThreadRuntime {
   ))
 
   options.renderer.setEventSink?.((event) => {
+    if (tracer.isEnabled()) {
+      const startUs = tracer.nowUs()
+      tracer.recordComplete(`render.event:${event.name}`, 'event', startUs, {
+        ...(event.pageId ?? currentPageId ? { pageId: event.pageId ?? currentPageId } : {}),
+        args: { event: event.name },
+      })
+      tracer.flush(false)
+    }
     connection.sendEvent(
       TREE_PROTOCOL.domain, TREE_PROTOCOL.event,
       { ...event, pageId: event.pageId ?? currentPageId },
@@ -305,7 +345,25 @@ export function bootTreeThread(options: TreeThreadOptions): TreeThreadRuntime {
     )
   }
 
-  const handleFlow = (message: { payload?: unknown; pageId?: string }): void => {
+  const decodeAttachedNodeOps = (
+    attachmentIndex: unknown,
+    attachments?: readonly Uint8Array[],
+  ): NodeOperation[] => {
+    if (typeof attachmentIndex !== 'number' || !attachments) return []
+    const bytes = attachments[attachmentIndex]
+    if (!bytes || bytes.byteLength === 0) return []
+    return tracer.span(
+      'tsno.decode',
+      'bridge',
+      () => decodeTsno(bytes),
+      { ...(currentPageId ? { pageId: currentPageId } : {}), args: { tsnoBytes: bytes.byteLength } },
+    )
+  }
+
+  const handleFlow = (
+    message: { payload?: unknown; pageId?: string },
+    attachments?: readonly Uint8Array[],
+  ): void => {
     const payload = (message.payload ?? {}) as {
       pageId?: string
       pagePath?: string
@@ -324,11 +382,12 @@ export function bootTreeThread(options: TreeThreadOptions): TreeThreadRuntime {
       pageFrame?: {
         rootViewId?: string
       }
-      nodeOps?: NodeOperation[]
+      nodeOpsAttachment?: number
     }
     currentPageId = payload.pageId ?? message.pageId ?? currentPageId
     let mountedPageId: string | undefined
     applyBatch(currentPageId, TREE_PROTOCOL.flow, payload.ack, () => {
+      const nodeOps = decodeAttachedNodeOps(payload.nodeOpsAttachment, attachments)
       options.renderer.setPagePath?.(payload.pagePath ?? '')
       if (payload.pageScope) options.renderer.setPageScope?.(payload.pageScope)
       if (payload.behaviorScheme) options.renderer.setBehaviorScheme?.(payload.behaviorScheme)
@@ -349,16 +408,18 @@ export function bootTreeThread(options: TreeThreadOptions): TreeThreadRuntime {
             options.renderer.setComponentDefinitions?.(definitions)
           }
           if (!currentPageId) throw new Error('tree.flow has no page id')
-          options.renderer.mountServicePage({
-            pageId: currentPageId,
-            ...(payload.pageFrame?.rootViewId
-              ? { rootViewId: payload.pageFrame.rootViewId }
-              : {}),
-            pagePath: payload.pagePath ?? '',
-            ...(payload.pageScope ? { scope: payload.pageScope } : {}),
-            ...(payload.renderer ? { renderer: payload.renderer } : {}),
-            nodeOps: payload.nodeOps ?? [],
-          })
+          tracer.span('dom.mountServicePage', 'render', () => {
+            options.renderer.mountServicePage({
+              pageId: currentPageId!,
+              ...(payload.pageFrame?.rootViewId
+                ? { rootViewId: payload.pageFrame.rootViewId }
+                : {}),
+              pagePath: payload.pagePath ?? '',
+              ...(payload.pageScope ? { scope: payload.pageScope } : {}),
+              ...(payload.renderer ? { renderer: payload.renderer } : {}),
+              nodeOps,
+            })
+          }, { pageId: currentPageId, args: { opCount: nodeOps.length, path: payload.pagePath ?? '' } })
           if (payload.tabFrame) {
             options.renderer.mountTabBarPage?.(payload.tabFrame)
           }
@@ -366,15 +427,34 @@ export function bootTreeThread(options: TreeThreadOptions): TreeThreadRuntime {
         }
       }
       const styles = [...(payload.styles ?? []), ...(payload.fallbackAppStyles ?? [])]
-      if (styles.length > 0) options.renderer.applyStyles?.(styles)
+      if (styles.length > 0) {
+        tracer.span('dom.applyStyles', 'render', () => {
+          options.renderer.applyStyles?.(styles)
+        }, { ...(currentPageId ? { pageId: currentPageId } : {}), args: { styleCount: styles.length } })
+      }
     }, () => {
       // The service flushes pending component `ready` callbacks on this
       // message; it must arrive after the first render completed.
       if (mountedPageId) sendPageReady(mountedPageId)
     })
   }
-  connection.onEvent(TREE_PROTOCOL.domain, TREE_PROTOCOL.flow, (message) => {
-    handleFlow(message)
+  connection.onEvent(TREE_PROTOCOL.domain, TREE_PROTOCOL.flow, (message, attachments) => {
+    handleFlow(message, attachments)
+  })
+  connection.onEvent(RUNTIME_CONTROL.domain, RUNTIME_CONTROL.hmrStyle, (message) => {
+    const payload = (message.payload ?? {}) as {
+      ownerPath?: string
+      outputPath?: string
+      css?: string
+      lowPriorityCss?: string
+    }
+    if (typeof payload.outputPath !== 'string' || typeof payload.css !== 'string') return
+    options.renderer.applyHmrStyle?.({
+      ...(payload.ownerPath ? { ownerPath: payload.ownerPath } : {}),
+      outputPath: payload.outputPath,
+      css: payload.css,
+      ...(payload.lowPriorityCss ? { lowPriorityCss: payload.lowPriorityCss } : {}),
+    })
   })
   connection.onEvent(TREE_PROTOCOL.domain, TREE_PROTOCOL.customEvent, (message) => {
     const payload = (message.payload ?? {}) as Partial<CustomEventMessage>
@@ -389,12 +469,12 @@ export function bootTreeThread(options: TreeThreadOptions): TreeThreadRuntime {
       result: payload.result,
     })
   })
-  connection.onEvent(TREE_PROTOCOL.domain, TREE_PROTOCOL.patch, (message) => {
+  connection.onEvent(TREE_PROTOCOL.domain, TREE_PROTOCOL.patch, (message, attachments) => {
     const payload = (message.payload ?? {}) as {
       pageId?: string
       definitions?: ComponentDefinitionPayload[]
       componentData?: Record<string, Record<string, unknown>>
-      nodeOps?: NodeOperation[]
+      nodeOpsAttachment?: number
       ack?: string[]
     }
     const pageId = payload.pageId ?? message.pageId ?? currentPageId
@@ -406,8 +486,11 @@ export function bootTreeThread(options: TreeThreadOptions): TreeThreadRuntime {
         ))
       }
       if (payload.componentData) options.renderer.setComponentData?.(payload.componentData)
-      if (payload.nodeOps && payload.nodeOps.length > 0) {
-        options.renderer.applyNodeOperations?.(payload.nodeOps)
+      const nodeOps = decodeAttachedNodeOps(payload.nodeOpsAttachment, attachments)
+      if (nodeOps.length > 0) {
+        tracer.span('dom.applyNodeOperations', 'render', () => {
+          options.renderer.applyNodeOperations?.(nodeOps)
+        }, { ...(pageId ? { pageId } : {}), args: { opCount: nodeOps.length } })
       }
     })
   })
