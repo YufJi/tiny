@@ -48,9 +48,9 @@ export type ComponentDefinitionPayload = {
  */
 export type TreePatchPayload = {
   pageId: string
-  /** Incremental service-owned tree operations. */
-  nodeOps?: NodeOperation[]
-  /** Newly registered component shell definitions referenced by `nodeOps`. */
+  /** Index into `TransportFrame.attachments` holding the binary TSNO v1 batch. */
+  nodeOpsAttachment?: number
+  /** Newly registered component shell definitions referenced by the TSNO batch. */
   definitions?: ComponentDefinitionPayload[]
   /** Per-component value updates (WXS `change:prop`, diagnostics). */
   componentData?: Record<string, Record<string, unknown>>

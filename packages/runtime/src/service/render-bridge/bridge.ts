@@ -4,8 +4,11 @@ import type { WxsModuleTable, WxsRuntime } from '@tiny-devkit/wxs-runtime'
 import type { MiniProgramComponentSchema } from '../../component/schema'
 import { cloneJsonSafe } from '../../shared/data'
 import type { StyleLoader, TemplateRegistry } from '../../shared/template'
+import { RuntimeTracer } from '../../shared/trace'
 import {
+  encodeTsno,
   TREE_PROTOCOL,
+  TSNO_FLAG_COMPOSED,
   type TreePatchPayload,
 } from '../../tree-protocol/protocol'
 import { LogicTreeAdapter } from '../logic-tree/adapter'
@@ -83,6 +86,8 @@ export type ServiceRenderBridgeOptions = RenderProjectionOptions & {
   skylineBackend?: SkylineNativeBackend
   /** Optional host hook resolving `.fields({ node: true })` / `.node()` handles. */
   resolveSelectorNode?: import('../logic-tree/query').SelectorNodeResolver
+  /** Optional monotonic microsecond clock for Perfetto tracing (ADR-0037 Phase 1). */
+  nowUs?: () => number
 }
 
 /**
@@ -109,10 +114,16 @@ export class ServiceRenderBridge implements ServiceRenderPort {
     Array<(tabBar: unknown) => void>
   >()
   private readonly nodeOperationLedger = new NodeOperationLedger()
+  private readonly tracer: RuntimeTracer
 
   constructor(options: ServiceRenderBridgeOptions) {
     this.options = options
     this.connection = options.connection
+    this.tracer = new RuntimeTracer({
+      lane: 'service',
+      connection: this.connection,
+      ...(options.nowUs ? { nowUs: options.nowUs } : {}),
+    })
     this.projection = new RenderProjection(options, () => this.logicTree)
     attachRenderInbound(this.connection, {
       getLogicTree: () => this.logicTree,
@@ -122,7 +133,12 @@ export class ServiceRenderBridge implements ServiceRenderPort {
       reportError: (message) => this.options.onError(message),
       dispatchWxsEffect: (pageId, effect) => this.dispatchWxsEffect(pageId, effect),
       acknowledgeRenders: (tokens) => this.acknowledgeRenders(tokens),
+      tracer: this.tracer,
     })
+  }
+
+  get trace(): RuntimeTracer {
+    return this.tracer
   }
 
   /**
@@ -130,9 +146,16 @@ export class ServiceRenderBridge implements ServiceRenderPort {
    * are available. Returns the component schemas the bootstrap reply carries.
    */
   async start(): Promise<MiniProgramComponentSchema[]> {
-    const schemas = this.projection.initialize()
+    const schemas = this.tracer.span('service.initSchemas', 'lifecycle', () => (
+      this.projection.initialize()
+    ))
+    const loadTemplatesStartUs = this.tracer.isEnabled() ? this.tracer.nowUs() : 0
     const templates = await this.options.loadTemplates()
+    if (this.tracer.isEnabled()) {
+      this.tracer.recordComplete('service.loadTemplates', 'lifecycle', loadTemplatesStartUs)
+    }
     this.wxsModules = templates.wxsModules
+    const initTreeStartUs = this.tracer.isEnabled() ? this.tracer.nowUs() : 0
     this.logicTree = new LogicTreeAdapter({
       manifest: this.options.manifest,
       templates,
@@ -194,6 +217,9 @@ export class ServiceRenderBridge implements ServiceRenderPort {
     this.logicTree.registerComponentSchemas(schemas)
     this.installWxsHost()
     this.options.onLogicTreeCreated?.(this.logicTree)
+    if (this.tracer.isEnabled()) {
+      this.tracer.recordComplete('service.initLogicTree', 'lifecycle', initTreeStartUs)
+    }
     return schemas
   }
 
@@ -223,12 +249,18 @@ export class ServiceRenderBridge implements ServiceRenderPort {
 
   mountPage(page: ServiceRenderPage): void {
     if (!this.logicTree || this.mountedPages.has(page.pageId)) return
-    this.logicTree.mountPage(page.path, page.data, page.pageId)
-    this.mountedPages.add(page.pageId)
-    this.sendTreeFlow(page.pageId)
-    // The first snapshot carries the full map; later updates only send changes.
-    this.logicTree.seedComponentData(page.pageId)
-    this.flushTabBarReady(page.pageId)
+    this.tracer.span('service.mountPage', 'page', () => {
+      this.tracer.span('glass.mountPage', 'glass', () => {
+        this.logicTree!.mountPage(page.path, page.data, page.pageId)
+      }, { pageId: page.pageId, args: { path: page.path } })
+      this.mountedPages.add(page.pageId)
+      this.sendTreeFlow(page.pageId)
+      // The first snapshot carries the full map; later updates only send changes.
+      this.tracer.span('glass.seedComponentData', 'glass', () => {
+        this.logicTree!.seedComponentData(page.pageId)
+      }, { pageId: page.pageId })
+      this.flushTabBarReady(page.pageId)
+    }, { pageId: page.pageId, args: { path: page.path } })
   }
 
   unmountPage(pageId: string): void {
@@ -295,7 +327,9 @@ export class ServiceRenderBridge implements ServiceRenderPort {
     try {
       // `applyPageData` goes through the page root's glass `setData`, whose
       // wrapper records the patch; recording it here too would double it.
-      this.logicTree.applyPageData(pageId, patch)
+      this.tracer.span('service.setData', 'service', () => {
+        this.logicTree!.applyPageData(pageId, patch)
+      }, { pageId, args: { keyCount: Object.keys(patch).length } })
       this.scheduleTreeUpdate(pageId)
     } catch (error) {
       // The glass `setData` wrapper records a patch only after glass accepted
@@ -373,6 +407,43 @@ export class ServiceRenderBridge implements ServiceRenderPort {
     return this.logicTree?.pageClearAnimatedStyle(pageId, selector, properties, callback) ?? false
   }
 
+  /**
+   * Apply a service-side HMR update while preserving page stack & component state (ADR-0037 Phase 4A).
+   */
+  applyHmr(payload: {
+    kind?: string
+    ownerPath?: string
+    stylePatch?: { ownerPath?: string; outputPath: string; css: string; lowPriorityCss?: string }
+  }): { applied: boolean; kind: string; reason?: string } {
+    const kind = String(payload.kind ?? 'full-reload')
+    if (kind === 'style' && payload.stylePatch) {
+      const patch = payload.stylePatch
+      for (const pageId of this.mountedPages) {
+        if (this.pageRenderer(pageId) === 'skyline' && this.options.skylineBackend) {
+          this.options.skylineBackend.appendSourceStylesheet(pageId, patch.outputPath, patch.css, 0)
+          this.options.skylineBackend.flush?.(pageId)
+        }
+      }
+      return { applied: true, kind: 'style' }
+    }
+    if (kind === 'template') {
+      // Trigger incremental re-evaluation on mounted pages while preserving live page data.
+      for (const pageId of this.mountedPages) {
+        const page = this.options.getPage(pageId)
+        if (page) {
+          this.syncPageData(pageId, page.data)
+        }
+      }
+      return { applied: true, kind: 'template' }
+    }
+    this.connection.sendDiagnostic('log', {
+      code: 'HMR_RELOAD_REASON',
+      message: `HMR fallback to state-preserved reload for ${kind}`,
+      details: { kind, ownerPath: payload.ownerPath },
+    })
+    return { applied: false, kind, reason: 'state-preserved-reload-required' }
+  }
+
   pageRenderer(pageId: string): 'webview' | 'skyline' {
     return this.logicTree?.pageRenderer(pageId) ?? 'webview'
   }
@@ -401,34 +472,72 @@ export class ServiceRenderBridge implements ServiceRenderPort {
   }
 
   private sendTreeFlow(pageId: string): void {
+    const startUs = this.tracer.isEnabled() ? this.tracer.nowUs() : 0
     const ack = this.scheduler.takeCompletionBatch(pageId)
     const nodeOps = this.logicTree?.takeNodeOperations(pageId) ?? []
     const nativeSkyline = this.pageRenderer(pageId) === 'skyline'
       ? this.options.skylineBackend
       : undefined
-    if (nativeSkyline && nodeOps.length > 0) {
-      nativeSkyline.applyOperations(pageId, nodeOps)
-    }
+    const bridgeTsno = !nativeSkyline && nodeOps.length > 0
+      ? this.tracer.span(
+          'tsno.encode',
+          'bridge',
+          () => encodeTsno(nodeOps),
+          { pageId, args: { opCount: nodeOps.length } },
+        )
+      : undefined
     const payload = this.projection.buildServiceFlow(
       pageId,
       ack,
       this.wxsModules,
-      nativeSkyline ? [] : nodeOps,
+      bridgeTsno ? 0 : undefined,
     )
     if (!payload) return
     if (nativeSkyline) {
       const rootViewId = (payload.pageFrame as { rootViewId?: string } | undefined)?.rootViewId
-      if (rootViewId) {
-        nativeSkyline.applyOperations(pageId, [{ op: 'setRoot', id: rootViewId }])
+      const skylineOps = rootViewId
+        ? [...nodeOps, { op: 'setRoot' as const, id: rootViewId }]
+        : nodeOps
+      if (skylineOps.length > 0) {
+        const tsno = this.tracer.span(
+          'tsno.encode',
+          'bridge',
+          () => encodeTsno(skylineOps, TSNO_FLAG_COMPOSED),
+          { pageId, args: { opCount: skylineOps.length, composed: true } },
+        )
+        this.tracer.span(
+          'skyline.applyOperationsBinary',
+          'skyline',
+          () => nativeSkyline.applyOperationsBinary(pageId, tsno),
+          { pageId, args: { opCount: skylineOps.length, tsnoBytes: tsno.byteLength } },
+        )
       }
       nativeSkyline.flush?.(pageId)
     }
-    this.reportTreePayload('flow', pageId, payload)
+    this.reportTreePayload('flow', pageId, payload, bridgeTsno?.byteLength ?? 0)
+    if (this.tracer.isEnabled()) {
+      this.tracer.recordComplete('service.sendTreeFlow', 'tree', startUs, {
+        pageId,
+        args: {
+          opCount: nodeOps.length,
+          tsnoBytes: bridgeTsno?.byteLength ?? 0,
+          nativeSkyline: Boolean(nativeSkyline),
+        },
+      })
+      if (ack) {
+        for (const token of ack) {
+          this.tracer.recordFlow('tree.flow', 'tree', 's', `ack:${token}`, { pageId })
+        }
+      }
+    }
     this.connection.sendEvent(
       TREE_PROTOCOL.domain,
       TREE_PROTOCOL.flow,
       payload,
-      { pageId },
+      {
+        pageId,
+        ...(bridgeTsno ? { attachments: [bridgeTsno] } : {}),
+      },
     )
   }
 
@@ -439,9 +548,15 @@ export class ServiceRenderBridge implements ServiceRenderPort {
 
   private flushPage(pageId: string): void {
     if (!this.logicTree || !this.mountedPages.has(pageId)) return
+    const startUs = this.tracer.isEnabled() ? this.tracer.nowUs() : 0
     try {
       const nodeOps = this.logicTree?.takeNodeOperations(pageId)
-      const componentData = this.logicTree.updateComponentData(pageId)
+      const componentData = this.tracer.span(
+        'glass.updateComponentData',
+        'glass',
+        () => this.logicTree!.updateComponentData(pageId),
+        { pageId },
+      )
       const hasComponentData = Object.keys(componentData).length > 0
       const definitions = nodeOps
         ? this.projection.newDefinitionsForNodeOps(pageId, nodeOps)
@@ -450,24 +565,60 @@ export class ServiceRenderBridge implements ServiceRenderPort {
         ? this.options.skylineBackend
         : undefined
       if (nativeSkyline && nodeOps && nodeOps.length > 0) {
-        nativeSkyline.applyOperations(pageId, nodeOps)
+        const tsno = this.tracer.span(
+          'tsno.encode',
+          'bridge',
+          () => encodeTsno(nodeOps, TSNO_FLAG_COMPOSED),
+          { pageId, args: { opCount: nodeOps.length, composed: true } },
+        )
+        this.tracer.span(
+          'skyline.applyOperationsBinary',
+          'skyline',
+          () => nativeSkyline.applyOperationsBinary(pageId, tsno),
+          { pageId, args: { opCount: nodeOps.length, tsnoBytes: tsno.byteLength } },
+        )
         nativeSkyline.flush?.(pageId)
       }
-      const bridgeNodeOps = nativeSkyline ? undefined : nodeOps
-      if (Boolean(bridgeNodeOps) || hasComponentData || definitions.length > 0) {
+      const bridgeTsno = !nativeSkyline && nodeOps && nodeOps.length > 0
+        ? this.tracer.span(
+            'tsno.encode',
+            'bridge',
+            () => encodeTsno(nodeOps),
+            { pageId, args: { opCount: nodeOps.length } },
+          )
+        : undefined
+      if (Boolean(bridgeTsno) || hasComponentData || definitions.length > 0) {
         const ack = this.scheduler.takeCompletionBatch(pageId)
         const payload: TreePatchPayload = this.projection.buildPatch(pageId, {
           ...(definitions.length > 0 ? { definitions } : {}),
-          ...(bridgeNodeOps ? { nodeOps: bridgeNodeOps } : {}),
+          ...(bridgeTsno ? { nodeOpsAttachment: 0 } : {}),
           componentData,
           ...(ack ? { ack } : {}),
         })
-        this.reportTreePayload('patch', pageId, payload)
+        this.reportTreePayload('patch', pageId, payload, bridgeTsno?.byteLength ?? 0)
+        if (this.tracer.isEnabled()) {
+          this.tracer.recordComplete('service.flushPage', 'tree', startUs, {
+            pageId,
+            args: {
+              opCount: nodeOps?.length ?? 0,
+              tsnoBytes: bridgeTsno?.byteLength ?? 0,
+              nativeSkyline: Boolean(nativeSkyline),
+            },
+          })
+          if (ack) {
+            for (const token of ack) {
+              this.tracer.recordFlow('tree.patch', 'tree', 's', `ack:${token}`, { pageId })
+            }
+          }
+        }
         this.connection.sendEvent(
           TREE_PROTOCOL.domain,
           TREE_PROTOCOL.patch,
           payload,
-          { pageId },
+          {
+            pageId,
+            ...(bridgeTsno ? { attachments: [bridgeTsno] } : {}),
+          },
         )
       } else {
         this.scheduler.flushCompletions(pageId, (id, callback) => (
@@ -493,6 +644,7 @@ export class ServiceRenderBridge implements ServiceRenderPort {
     kind: 'flow' | 'patch',
     pageId: string,
     payload: Record<string, unknown>,
+    nodeOpsBytes: number,
   ): void {
     const report = this.options.treeProtocol?.onPayload
     if (!report) return
@@ -507,8 +659,8 @@ export class ServiceRenderBridge implements ServiceRenderPort {
     report({
       kind,
       pageId,
-      bytes: size(payload),
-      nodeOpsBytes: size(payload.nodeOps),
+      bytes: size(payload) + nodeOpsBytes,
+      nodeOpsBytes,
       componentDataBytes: size(payload.componentData),
       definitionsBytes: size(payload.definitions),
     })
@@ -516,6 +668,11 @@ export class ServiceRenderBridge implements ServiceRenderPort {
 
   /** The render thread reflected one or more batches. */
   private acknowledgeRenders(tokens: string[]): void {
+    if (this.tracer.isEnabled()) {
+      for (const token of tokens) {
+        this.tracer.recordFlow('service.ackComplete', 'tree', 'f', `ack:${token}`)
+      }
+    }
     this.scheduler.acknowledgeRenders(tokens, (pageId, callback) => (
       this.runCompletion(pageId, callback)
     ))

@@ -1,5 +1,7 @@
 export { TINY_ENGINE_NAMING } from '@tiny-devkit/manifest'
 
+export { RuntimeTracer } from './shared/trace'
+export type { RuntimeTracerOptions, TraceSpanMeta } from './shared/trace'
 export { DIAGNOSTIC_CODES, normalizeTransportDiagnostic } from './shared/diagnostics'
 export type {
   RuntimeDiagnostic,

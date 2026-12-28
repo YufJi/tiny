@@ -8,7 +8,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
-use tiny_host_core::{HostAction, HostCommand, HostConfig, HostCore, HostEvent};
+use tiny_host_core::{
+    HostAction, HostCommand, HostConfig, HostCore, HostEvent, TraceLane, TraceSpan,
+};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -59,6 +61,10 @@ enum WasmEvent {
     Command {
         command: HostCommand,
     },
+    TraceSpans {
+        lane: TraceLane,
+        spans: Vec<TraceSpan>,
+    },
     Tick {
         now_ms: u64,
     },
@@ -94,6 +100,7 @@ impl From<WasmEvent> for HostEvent {
                 },
             },
             WasmEvent::Command { command } => HostEvent::Command(command),
+            WasmEvent::TraceSpans { lane, spans } => HostEvent::TraceSpans { lane, spans },
             WasmEvent::Tick { now_ms } => HostEvent::Tick { now_ms },
         }
     }
@@ -145,6 +152,11 @@ impl WasmHostCore {
 
     pub fn diagnostics_json(&self) -> String {
         serde_json::to_string(self.core.diagnostics()).unwrap_or_else(|_| "[]".to_string())
+    }
+
+    pub fn export_trace_json(&self) -> String {
+        serde_json::to_string(&self.core.export_trace_json())
+            .unwrap_or_else(|_| "{\"traceEvents\":[]}".to_string())
     }
 }
 

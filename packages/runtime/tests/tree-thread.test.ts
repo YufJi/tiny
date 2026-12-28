@@ -3,6 +3,7 @@ import { BridgeConnection, createInMemoryTransportPair } from '@tiny-devkit/brid
 import { bootTreeThread } from '../src/render/thread'
 import {
   COMPONENT_CONTROL,
+  encodeTsno,
   QUERY_CONTROL,
   TREE_PROTOCOL,
   type ComponentDefinitionPayload,
@@ -53,13 +54,13 @@ describe('tree thread', () => {
         { type: 'define', path: 'components/card/card', definition: { path: 'components/card/card', properties: {} } },
         { type: 'ready' },
       ],
-      nodeOps,
+      nodeOpsAttachment: 0,
       tabFrame: {
         pageId: 'page-1',
         rootViewId: 'tab-1',
         pagePath: 'custom-tab-bar/index',
       },
-    }, { pageId: 'page-1' })
+    }, { pageId: 'page-1', attachments: [encodeTsno(nodeOps)] })
     await new Promise((resolve) => setTimeout(resolve, 0))
 
     expect(definitions).toEqual([{
@@ -112,8 +113,8 @@ describe('tree thread', () => {
       pageId: 'page-1',
       definitions: [{ path: 'components/card/card', properties: {} }],
       componentData: { 'card-1': { label: 'new' } },
-      nodeOps: [{ op: 'setText', id: 'text-1', text: 'updated' }],
-    }, { pageId: 'page-1' })
+      nodeOpsAttachment: 0,
+    }, { pageId: 'page-1', attachments: [encodeTsno([{ op: 'setText', id: 'text-1', text: 'updated' }])] })
     await new Promise((resolve) => setTimeout(resolve, 0))
 
     expect(definitions).toEqual(['components/card/card'])
@@ -271,9 +272,9 @@ describe('tree thread', () => {
 
     host.sendEvent('tree', 'patch', {
       pageId: 'page-1',
-      nodeOps: [{ op: 'setText', id: 'text-1', text: 'updated' }],
+      nodeOpsAttachment: 0,
       ack: ['batch-1'],
-    }, { pageId: 'page-1' })
+    }, { pageId: 'page-1', attachments: [encodeTsno([{ op: 'setText', id: 'text-1', text: 'updated' }])] })
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(order).toEqual(['patch'])
     expect(release).toBeTypeOf('function')
@@ -287,8 +288,8 @@ describe('tree thread', () => {
       pagePath: 'pages/index/index',
       pageFrame: { rootViewId: 'page' },
       messages: [{ type: 'ready' }],
-      nodeOps: [{ op: 'createComponent', id: 'page', shadowId: 'shadow', tag: 'page' }],
-    }, { pageId: 'page-1' })
+      nodeOpsAttachment: 0,
+    }, { pageId: 'page-1', attachments: [encodeTsno([{ op: 'createComponent', id: 'page', shadowId: 'shadow', tag: 'page' }])] })
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(order).toContain('mount')
     expect(order).not.toContain('pageReady')

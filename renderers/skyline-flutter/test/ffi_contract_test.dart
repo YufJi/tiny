@@ -234,19 +234,9 @@ void main() {
         tinySkylineOk,
       );
 
-      final opsJson = jsonEncode(<Map<String, Object?>>[
-        <String, Object?>{'op': 'createElement', 'id': 'root', 'tag': 'page', 'stylingName': 'page'},
-        <String, Object?>{'op': 'setStyleScope', 'id': 'root', 'styleScope': 1},
-        <String, Object?>{'op': 'setRoot', 'id': 'root'},
-        <String, Object?>{'op': 'createElement', 'id': 'card', 'tag': 'view', 'stylingName': 'view'},
-        <String, Object?>{'op': 'setStyleScope', 'id': 'card', 'styleScope': 1},
-        <String, Object?>{'op': 'addClass', 'id': 'card', 'value': 'card', 'scope': 1},
-        <String, Object?>{'op': 'createText', 'id': 't1', 'text': 'Skyline persistent RenderObject text'},
-        <String, Object?>{'op': 'appendChild', 'parent': 'card', 'child': 't1'},
-        <String, Object?>{'op': 'appendChild', 'parent': 'root', 'child': 'card'},
-      ]);
+      final tsnoBytes = _encodeTestTsno();
 
-      expect(ffiHost.applyOpsJson(windowId, 1, opsJson), tinySkylineOk);
+      expect(ffiHost.applyOpsBinary(windowId, 1, tsnoBytes), tinySkylineOk);
       // `schedule_frame` is registered via `NativeCallable.listener` (real Dart port),
       // so drain the real event loop outside FakeAsync.
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
@@ -270,4 +260,62 @@ void main() {
       table.dispose();
     }
   });
+}
+
+Uint8List _encodeTestTsno() {
+  final body = BytesBuilder(copy: false);
+  final strings = <String>[];
+  final strIdx = <String, int>{};
+
+  void u8(int v) => body.addByte(v & 0xff);
+  void u32(int v) {
+    final bd = ByteData(4)..setUint32(0, v, Endian.little);
+    body.add(bd.buffer.asUint8List());
+  }
+  int intern(String s) => strIdx.putIfAbsent(s, () {
+    final i = strings.length;
+    strings.add(s);
+    return i;
+  });
+  void str(String s) => u32(intern(s));
+
+  // 1. createElement(id: 'root', tag: 'page', stylingName: 'page')
+  u8(0x01); str('root'); str('page'); str('page'); u32(0); u32(0);
+  // 2. setStyleScope(id: 'root', styleScope: 1)
+  u8(0x27); str('root'); u32(1); u8(0); u32(0); u32(0);
+  // 3. setRoot(id: 'root')
+  u8(0x06); str('root');
+  // 4. createElement(id: 'card', tag: 'view', stylingName: 'view')
+  u8(0x01); str('card'); str('view'); str('view'); u32(0); u32(0);
+  // 5. setStyleScope(id: 'card', styleScope: 1)
+  u8(0x27); str('card'); u32(1); u8(0); u32(0); u32(0);
+  // 6. addClass(id: 'card', value: 'card', scope: 1)
+  u8(0x28); str('card'); str('card'); u8(1); u32(1);
+  // 7. createText(id: 't1', text: 'Skyline persistent RenderObject text')
+  u8(0x02); str('t1'); str('Skyline persistent RenderObject text');
+  // 8. appendChild(parent: 'card', child: 't1')
+  u8(0x10); str('card'); str('t1');
+  // 9. appendChild(parent: 'root', child: 'card')
+  u8(0x10); str('root'); str('card');
+
+  final bodyBytes = body.takeBytes();
+  final stringTableOff = 16 + bodyBytes.length;
+  final out = BytesBuilder(copy: false);
+  final header = ByteData(16)
+    ..setUint32(0, 0x4f4e5354, Endian.little) // "TSNO"
+    ..setUint16(4, 1, Endian.little) // version 1
+    ..setUint16(6, 1, Endian.little) // flags = composed
+    ..setUint32(8, 9, Endian.little) // op_count = 9
+    ..setUint32(12, stringTableOff, Endian.little);
+  out.add(header.buffer.asUint8List());
+  out.add(bodyBytes);
+  final stCount = ByteData(4)..setUint32(0, strings.length, Endian.little);
+  out.add(stCount.buffer.asUint8List());
+  for (final s in strings) {
+    final encoded = utf8.encode(s);
+    final len = ByteData(4)..setUint32(0, encoded.length, Endian.little);
+    out.add(len.buffer.asUint8List());
+    out.add(encoded);
+  }
+  return out.takeBytes();
 }

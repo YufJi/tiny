@@ -3,6 +3,7 @@ import * as glassEasel from 'glass-easel'
 import { TmplGroup } from '@tiny-devkit/template-compiler'
 import { WECHAT_RUNTIME_COMPATIBILITY, type Manifest, type PageArtifact } from '@tiny-devkit/manifest'
 import { createInMemoryTransportPair } from '@tiny-devkit/bridge'
+import { decodeTsno } from '../src/tree-protocol/protocol'
 import { createTestHost } from './support/host'
 import { createHarnessRenderConnector, harnessRenderView } from './helpers/render-connector'
 import { bootServiceThread } from './helpers/split-service'
@@ -266,11 +267,14 @@ describe('tiny runtime', () => {
       manifest,
       initialPath: PAGE_PATH,
     })
-    const patches: Array<Record<string, unknown>> = []
+    const patches: Array<{ payload: Record<string, unknown>; attachments?: Uint8Array[] }> = []
     hostServiceTransport.onFrame((frame) => {
       for (const message of frame.messages) {
         if (message.kind !== 'event' || message.domain !== 'tree' || message.method !== 'patch') continue
-        patches.push(message.payload as Record<string, unknown>)
+        patches.push({
+          payload: message.payload as Record<string, unknown>,
+          attachments: frame.attachments,
+        })
       }
     })
     await host.service.handshake()
@@ -284,14 +288,16 @@ describe('tiny runtime', () => {
 
     // One microtask, one patch: the second setData wins and nothing else ships.
     expect(patches).toHaveLength(baseline + 1)
-    expect(patches[baseline]).toMatchObject({
+    const entry = patches[baseline]!
+    expect(entry.payload).toMatchObject({
       pageId: 'page-1',
-      nodeOps: expect.arrayContaining([
-        expect.objectContaining({ op: 'setText', text: 'second' }),
-      ]),
+      nodeOpsAttachment: 0,
     })
-    expect(patches[baseline]).not.toHaveProperty('patches')
-    expect(patches[baseline]).not.toHaveProperty('pageData')
+    expect(decodeTsno(entry.attachments![0]!)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ op: 'setText', text: 'second' }),
+    ]))
+    expect(entry.payload).not.toHaveProperty('patches')
+    expect(entry.payload).not.toHaveProperty('pageData')
     await host.close()
     void render
   })

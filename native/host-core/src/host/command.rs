@@ -59,6 +59,21 @@ pub enum HostCommand {
         #[serde(default)]
         exit_state: Option<serde_json::Value>,
     },
+    /// Start HostCore-anchored Perfetto / Chrome Trace recording (ADR-0037 Phase 1).
+    StartTrace {
+        #[serde(default)]
+        categories: Option<Vec<String>>,
+        #[serde(default)]
+        max_events: Option<usize>,
+    },
+    /// Stop trace recording and ask connected threads to flush pending spans.
+    StopTrace,
+    /// Export collected trace spans in Chrome Trace Event JSON format.
+    ExportTrace,
+    /// Apply an incremental HMR update payload to Service / Render threads (ADR-0037 Phase 4A).
+    ApplyHmr {
+        payload: serde_json::Value,
+    },
     Close,
 }
 

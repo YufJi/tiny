@@ -8,7 +8,9 @@ use std::sync::{Arc, Mutex};
 
 use serde::Deserialize;
 use serde_json::Value;
-use tiny_host_core::{HostAction, HostCommand, HostConfig, HostCore, HostEvent};
+use tiny_host_core::{
+    HostAction, HostCommand, HostConfig, HostCore, HostEvent, TraceLane, TraceSpan,
+};
 
 // Ensure `tiny_skyline_*` `#[no_mangle] extern "C"` symbols are linked into the staticlib.
 pub extern crate tiny_skyline_ffi;
@@ -75,6 +77,10 @@ enum FfiEvent {
     Command {
         command: HostCommand,
     },
+    TraceSpans {
+        lane: TraceLane,
+        spans: Vec<TraceSpan>,
+    },
     Tick {
         now_ms: u64,
     },
@@ -140,6 +146,7 @@ impl RustHostCore {
                 },
             },
             FfiEvent::Command { command } => HostEvent::Command(command),
+            FfiEvent::TraceSpans { lane, spans } => HostEvent::TraceSpans { lane, spans },
             FfiEvent::Tick { now_ms } => HostEvent::Tick { now_ms },
         };
         let actions = self.with_core(|core| core.handle_event(event, now_ms))?;
@@ -157,6 +164,13 @@ impl RustHostCore {
 
     pub fn diagnostics_json(&self) -> Result<String, HostCoreError> {
         self.with_core(|core| serde_json::to_string(core.diagnostics()).unwrap_or_default())
+    }
+
+    pub fn export_trace_json(&self) -> Result<String, HostCoreError> {
+        self.with_core(|core| {
+            serde_json::to_string(&core.export_trace_json())
+                .unwrap_or_else(|_| "{\"traceEvents\":[]}".to_string())
+        })
     }
 }
 

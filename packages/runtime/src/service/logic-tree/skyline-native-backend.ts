@@ -1,12 +1,10 @@
-import type { NodeOperation } from '../../tree-protocol/protocol'
-
 /**
- * Host-independent native Skyline backend contract (ADR-0036 Phase 3).
+ * Host-independent native Skyline backend contract (ADR-0036 Phase 3 / ADR-0037 Phase 2B).
  *
- * Native hosts (iOS via JSCore C API, Desktop via Electron N-API, Android via JNI)
- * implement this interface directly against Rust `native/skyline-ffi`, bypassing
- * JSON serialization through the HostCore bridge for high-frequency Composed
- * `glass-easel` tree mutations.
+ * Native hosts (iOS via JSCore TypedArray C API, Desktop via Electron N-API,
+ * Android via JNI) implement this interface directly against Rust `native/skyline-ffi`,
+ * passing zero-copy `"TSNO"` v1 binary batches straight into `native/skyline-core`
+ * without JSON serialization or HostCore bridge routing.
  */
 export interface SkylineNativeBackend {
   ensurePage(pageId: string, width: number, height: number, dpr: number): void
@@ -14,6 +12,6 @@ export interface SkylineNativeBackend {
   clearStyleSheets(pageId: string): void
   appendSourceStylesheet(pageId: string, path: string, content: string, scopeId?: number): void
   appendBincodeStylesheet?(pageId: string, path: string, bincode: Uint8Array, scopeId?: number): void
-  applyOperations(pageId: string, ops: readonly NodeOperation[]): void
+  applyOperationsBinary(pageId: string, tsnoBytes: Uint8Array): void
   flush?(pageId: string): void
 }

@@ -1,15 +1,17 @@
 //! Page lifecycle, viewport, stylesheet loading (source + `.fpcssb`), tree ops, and CSS compiler C ABI.
 
 use std::num::NonZeroUsize;
+use std::time::Instant;
 
 use tiny_skyline_core::{
-    compile_stylesheet_bincode, validate_stylesheet_bincode, BincodeStyleSheetInput,
-    RenderOpDecoder, SkylineFeatureFlags, SkylineOp, StyleSheetInput,
+    compile_stylesheet_bincode, decode_tsno_skyline_ops, validate_stylesheet_bincode,
+    BincodeStyleSheetInput, RenderOpDecoder, SkylineFeatureFlags, StyleSheetInput,
 };
 
 use crate::abi::*;
 use crate::marshal::{slice_from_raw, write_owned_bytes};
 use crate::registry::{schedule_frame_if_registered, SkylineFfiPage};
+use crate::trace_api::{is_any_trace_enabled, now_epoch_us};
 
 #[no_mangle]
 pub extern "C" fn tiny_skyline_page_create(
@@ -241,29 +243,19 @@ pub unsafe extern "C" fn tiny_skyline_page_append_bincode_stylesheet(
     TINY_SKYLINE_OK
 }
 
+/// Apply a zero-copy `"TSNO"` v1 binary batch directly to a Skyline page (ADR-0037 Phase 2B).
 #[no_mangle]
-pub unsafe extern "C" fn tiny_skyline_page_apply_ops_json(
+pub unsafe extern "C" fn tiny_skyline_page_apply_ops_binary(
     window_id: u32,
     page_id: u32,
-    ops_ptr: *const u8,
-    ops_len: usize,
+    tsno_ptr: *const u8,
+    tsno_len: usize,
 ) -> i32 {
-    let Ok(bytes) = slice_from_raw(ops_ptr, ops_len) else {
+    let Ok(bytes) = slice_from_raw(tsno_ptr, tsno_len) else {
         return TINY_SKYLINE_ERR_INVALID_ARG;
     };
-    let ops: Vec<SkylineOp> = match serde_json::from_slice::<Vec<SkylineOp>>(bytes) {
-        Ok(parsed) => parsed,
-        Err(_) => {
-            // Filter out non-Skyline glass-easel NodeOperation variants cleanly instead
-            // of rejecting the entire batch.
-            let Ok(values) = serde_json::from_slice::<Vec<serde_json::Value>>(bytes) else {
-                return TINY_SKYLINE_ERR_DECODE;
-            };
-            values
-                .into_iter()
-                .filter_map(|v| serde_json::from_value::<SkylineOp>(v).ok())
-                .collect()
-        }
+    let Ok(ops) = decode_tsno_skyline_ops(bytes) else {
+        return TINY_SKYLINE_ERR_DECODE;
     };
     {
         let Ok(win_arc) = crate::registry::get_window(window_id) else {
@@ -272,10 +264,22 @@ pub unsafe extern "C" fn tiny_skyline_page_apply_ops_json(
         let Ok(mut win) = win_arc.lock() else {
             return TINY_SKYLINE_ERR_LOCK;
         };
+        let trace_on = is_any_trace_enabled() && win.trace.enabled;
+        let t0 = trace_on.then(|| (now_epoch_us(), Instant::now()));
         let Some(entry) = win.pages.get_mut(&page_id) else {
             return TINY_SKYLINE_ERR_NOT_FOUND;
         };
         entry.page.apply_ops(&ops);
+        if let Some((start_us, started)) = t0 {
+            win.trace.record_complete(
+                "skyline.apply_ops_binary",
+                "skyline",
+                start_us,
+                started.elapsed().as_secs_f64() * 1_000_000.0,
+                Some(page_id),
+                Some(serde_json::json!({ "opCount": ops.len(), "tsnoBytes": bytes.len() })),
+            );
+        }
     }
     schedule_frame_if_registered(window_id);
     TINY_SKYLINE_OK

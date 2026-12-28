@@ -1,6 +1,7 @@
 import type { ProtocolErrorPayload } from './errors';
 import { ProtocolError } from './errors';
 import { assertJsonSafe } from './json';
+import { type TraceContext, validateTraceContext } from './trace';
 
 export const PROTOCOL_VERSION = 1;
 
@@ -31,6 +32,7 @@ export type ProtocolMessage<T = unknown> = {
   payload: T;
   pageId?: string;
   replyTo?: string;
+  trace?: TraceContext;
   timestamp: number;
 };
 
@@ -111,6 +113,9 @@ export function validateEnvelope(value: unknown): ProtocolMessage {
   }
   if (message.kind === 'reply' && !isNonEmptyString(message.replyTo)) {
     throw new ProtocolError('INVALID_ENVELOPE', 'reply messages require replyTo');
+  }
+  if (message.trace !== undefined) {
+    validateTraceContext(message.trace);
   }
 
   assertJsonSafe(message.payload);

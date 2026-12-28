@@ -1,6 +1,7 @@
 use serde_json::Value;
 
 use super::command::HostCommand;
+use super::trace::{TraceLane, TraceSpan};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum HostEvent {
@@ -32,6 +33,11 @@ pub enum HostEvent {
     },
     /// A platform/native-chrome command.
     Command(HostCommand),
+    /// Batched trace spans reported by Service, Render, Skyline, or Flutter.
+    TraceSpans {
+        lane: TraceLane,
+        spans: Vec<TraceSpan>,
+    },
     /// Drive Bridge timeouts and other deadline work.
     Tick {
         now_ms: u64,

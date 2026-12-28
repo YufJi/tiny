@@ -19,6 +19,7 @@ pub mod render_commit;
 pub mod render_op;
 pub mod style;
 pub mod tree;
+pub mod tsno;
 pub mod worklet;
 
 // Compatibility module aliases for internal callers.
@@ -51,6 +52,10 @@ pub use style::{
     CompiledBincodeStyleSheet, GradientStop, PaintBorderSide, PaintBorders, ResolvedAnimationSpec,
 };
 pub use tree::{SkylinePage, TextMeasurer};
+pub use tsno::{
+    decode_tsno_skyline_ops, encode_tsno_skyline_ops, TsnoDecodeError, TSNO_FLAG_COMPOSED,
+    TSNO_MAGIC, TSNO_VERSION,
+};
 pub use worklet::{
     MapperId, SharedValueId, WorkletAnimationSpec, WorkletEventBinding, WorkletJsEvalFn,
     WorkletRuntime, WorkletStyleMapper,

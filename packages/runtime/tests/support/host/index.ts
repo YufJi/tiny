@@ -37,6 +37,7 @@ type PendingRenderEvent = {
   domain: 'tree'
   method: string
   payload: unknown
+  attachments?: Uint8Array[]
 }
 
 type RenderPageResult = {
@@ -131,7 +132,10 @@ export function createTestHost(options: RuntimeHostOptions): TestRuntimeHost {
     if (!pending) return
     pendingRenderEvents.delete(pageId)
     for (const event of pending) {
-      connection.sendEvent(event.domain, event.method, event.payload, { pageId })
+      connection.sendEvent(event.domain, event.method, event.payload, {
+        pageId,
+        ...(event.attachments ? { attachments: event.attachments } : {}),
+      })
     }
   }
 
@@ -258,14 +262,19 @@ export function createTestHost(options: RuntimeHostOptions): TestRuntimeHost {
     method: string,
     payload: unknown,
     pageId?: string,
+    attachments?: readonly Uint8Array[],
   ) => {
     if (!pageId) {
       reportMissingRender(undefined, `tree.${method}`, 'missing-page-id')
       return
     }
+    const attached = attachments && attachments.length > 0 ? [...attachments] : undefined
     const connection = getRenderConnection(pageId)
     if (connection) {
-      connection.sendEvent(domain, method, payload, { pageId })
+      connection.sendEvent(domain, method, payload, {
+        pageId,
+        ...(attached ? { attachments: attached } : {}),
+      })
       return
     }
     const pending = pendingRenderEvents.get(pageId)
@@ -274,7 +283,7 @@ export function createTestHost(options: RuntimeHostOptions): TestRuntimeHost {
       return
     }
     const queue = pending ?? []
-    queue.push({ domain, method, payload })
+    queue.push({ domain, method, payload, ...(attached ? { attachments: attached } : {}) })
     pendingRenderEvents.set(pageId, queue)
   }
 
@@ -391,11 +400,11 @@ export function createTestHost(options: RuntimeHostOptions): TestRuntimeHost {
     apiRegistry.handlers['page.stopPullDownRefresh'] = () => ({ status: 'stopped' })
   }
   registerHostApiHandlers(service, apiRegistry)
-  service.onEvent(TREE_PROTOCOL.domain, TREE_PROTOCOL.flow, (message) => {
-    routeServiceEvent(TREE_PROTOCOL.domain, TREE_PROTOCOL.flow, message.payload, message.pageId)
+  service.onEvent(TREE_PROTOCOL.domain, TREE_PROTOCOL.flow, (message, attachments) => {
+    routeServiceEvent(TREE_PROTOCOL.domain, TREE_PROTOCOL.flow, message.payload, message.pageId, attachments)
   })
-  service.onEvent(TREE_PROTOCOL.domain, TREE_PROTOCOL.patch, (message) => {
-    routeServiceEvent(TREE_PROTOCOL.domain, TREE_PROTOCOL.patch, message.payload, message.pageId)
+  service.onEvent(TREE_PROTOCOL.domain, TREE_PROTOCOL.patch, (message, attachments) => {
+    routeServiceEvent(TREE_PROTOCOL.domain, TREE_PROTOCOL.patch, message.payload, message.pageId, attachments)
   })
   service.onEvent(TREE_PROTOCOL.domain, TREE_PROTOCOL.animate, (message) => {
     routeServiceEvent(TREE_PROTOCOL.domain, TREE_PROTOCOL.animate, message.payload, message.pageId)

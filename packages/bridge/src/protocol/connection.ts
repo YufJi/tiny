@@ -10,6 +10,7 @@ import {
   type ProtocolRole,
   validateEnvelope,
 } from './message';
+import type { TraceContext } from './trace';
 import {
   createTransportFrame,
   getHostBridge,
@@ -21,7 +22,7 @@ import {
 
 export type ProtocolCallHandler = (message: ProtocolMessage) => unknown | Promise<unknown>;
 
-export type ProtocolEventHandler = (message: ProtocolMessage) => void;
+export type ProtocolEventHandler = (message: ProtocolMessage, attachments?: readonly Uint8Array[]) => void;
 
 export type ConnectionOptions = {
   localRole: ProtocolRole;
@@ -61,11 +62,12 @@ export class BridgeConnection {
   private readonly callHandlers = new Map<string, ProtocolCallHandler>();
   private readonly eventHandlers = new Map<string, ProtocolEventHandler>();
   private readonly pendingCalls = new Map<string, PendingCall>();
-  private readonly batchedMessages = new Map<string, ProtocolMessage[]>();
+  private readonly batchedMessages = new Map<string, Array<{ message: ProtocolMessage; attachments?: Uint8Array[] }>>();
   private readonly removeFrameListener: () => void;
   private closed = false;
   private flushScheduled = false;
   private readyWaiter: ReadyWaiter | null = null;
+  private traceProvider: (() => TraceContext | undefined) | null = null;
 
   constructor(options: ConnectionOptions) {
     this.localRole = options.localRole;
@@ -115,11 +117,19 @@ export class BridgeConnection {
     }
   }
 
+  /**
+   * Attach an optional trace context provider used when tracing is enabled.
+   * Pass `null` to disable with zero per-message overhead.
+   */
+  setTraceProvider(provider: (() => TraceContext | undefined) | null): void {
+    this.traceProvider = provider;
+  }
+
   call<T>(
     domain: ProtocolDomain,
     method: string,
     payload?: unknown,
-    options: { pageId?: string; timeoutMs?: number } = {}
+    options: { pageId?: string; timeoutMs?: number; trace?: TraceContext } = {}
   ): Promise<T> {
     return this.request('call', domain, method, payload, options);
   }
@@ -128,7 +138,7 @@ export class BridgeConnection {
     domain: ProtocolDomain,
     method: string,
     payload?: unknown,
-    options: { pageId?: string; timeoutMs?: number } = {}
+    options: { pageId?: string; timeoutMs?: number; trace?: TraceContext } = {}
   ): Promise<T> {
     return this.request('control', domain, method, payload, options);
   }
@@ -178,7 +188,13 @@ export class BridgeConnection {
     return result.result as T;
   }
 
-  sendEvent(domain: ProtocolDomain, method: string, payload?: unknown, options: { pageId?: string } = {}): void {
+  sendEvent(
+    domain: ProtocolDomain,
+    method: string,
+    payload?: unknown,
+    options: { pageId?: string; trace?: TraceContext; attachments?: Uint8Array[] } = {}
+  ): void {
+    const trace = options.trace ?? this.traceProvider?.();
     const message = createMessage({
       kind: 'event',
       domain,
@@ -187,15 +203,19 @@ export class BridgeConnection {
       target: this.peerRole,
       payload,
       pageId: options.pageId,
+      ...(trace ? { trace } : {}),
     });
     const key = `${message.source}:${message.pageId ?? ''}`;
     const queue = this.batchedMessages.get(key) ?? [];
-    queue.push(message);
+    queue.push({
+      message,
+      ...(options.attachments && options.attachments.length > 0 ? { attachments: options.attachments } : {}),
+    });
     this.batchedMessages.set(key, queue);
     this.scheduleFlush();
   }
 
-  sendDiagnostic(level: 'log' | 'warn' | 'error' | 'state', payload: unknown, pageId?: string): void {
+  sendDiagnostic(level: 'log' | 'warn' | 'error' | 'state' | 'traceSpans', payload: unknown, pageId?: string): void {
     this.sendNow(
       createMessage({
         kind: 'event',
@@ -211,9 +231,25 @@ export class BridgeConnection {
 
   async flush(): Promise<void> {
     if (this.batchedMessages.size === 0) return;
-    const messages = [...this.batchedMessages.values()].flat();
+    const entries = [...this.batchedMessages.values()].flat();
     this.batchedMessages.clear();
-    this.sendFrame(messages);
+    // Preserve strict FIFO ordering while isolating binary-attached messages into
+    // dedicated frames so attachment indices always stay 0-based and collision-free.
+    let plainChunk: ProtocolMessage[] = [];
+    for (const entry of entries) {
+      if (entry.attachments && entry.attachments.length > 0) {
+        if (plainChunk.length > 0) {
+          this.sendFrame(plainChunk);
+          plainChunk = [];
+        }
+        this.sendFrame([entry.message], entry.attachments);
+      } else {
+        plainChunk.push(entry.message);
+      }
+    }
+    if (plainChunk.length > 0) {
+      this.sendFrame(plainChunk);
+    }
   }
 
   close(): void | Promise<void> {
@@ -237,8 +273,9 @@ export class BridgeConnection {
     domain: ProtocolDomain,
     method: string,
     payload: unknown,
-    options: { pageId?: string; timeoutMs?: number }
+    options: { pageId?: string; timeoutMs?: number; trace?: TraceContext }
   ): Promise<T> {
+    const trace = options.trace ?? this.traceProvider?.();
     const message = createMessage({
       kind,
       domain,
@@ -247,6 +284,7 @@ export class BridgeConnection {
       target: this.peerRole,
       payload,
       pageId: options.pageId,
+      ...(trace ? { trace } : {}),
     });
 
     return new Promise<T>((resolve, reject) => {
@@ -314,7 +352,7 @@ export class BridgeConnection {
 
     for (const message of frame.messages) {
       try {
-        this.handleMessage(message);
+        this.handleMessage(message, frame.attachments);
       } catch (error) {
         this.handleProtocolError(error);
       }
@@ -332,7 +370,7 @@ export class BridgeConnection {
     return validateTransportFrame(value);
   }
 
-  private handleMessage(message: ProtocolMessage): void {
+  private handleMessage(message: ProtocolMessage, attachments?: readonly Uint8Array[]): void {
     const validated = validateEnvelope(message);
     if (validated.target !== this.localRole || validated.source !== this.peerRole) {
       throw new ProtocolError('INVALID_ENVELOPE', 'Message source or target does not match the connection');
@@ -356,7 +394,7 @@ export class BridgeConnection {
         });
         return;
       }
-      handler(validated);
+      handler(validated, attachments);
       return;
     }
 
@@ -422,10 +460,10 @@ export class BridgeConnection {
     this.sendFrame([message]);
   }
 
-  private sendFrame(messages: ProtocolMessage[]): void {
+  private sendFrame(messages: ProtocolMessage[], attachments?: Uint8Array[]): void {
     if (this.closed) throw new ProtocolError('TRANSPORT_CLOSED', 'The bridge connection is closed');
     try {
-      this.transport.send(createTransportFrame(messages));
+      this.transport.send(createTransportFrame(messages, attachments));
     } catch (error) {
       if (error instanceof ProtocolError) {
         const context = messages.map((message) => `${message.kind} ${message.domain}.${message.method}`).join(' | ');

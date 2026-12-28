@@ -420,6 +420,7 @@ impl BridgeConnection {
             payload: Some(payload),
             page_id,
             reply_to,
+            trace: None,
             timestamp: now_ms as i64,
         };
         message.validate()?;

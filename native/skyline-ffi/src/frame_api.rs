@@ -1,10 +1,13 @@
 //! Flutter UI-thread VSync `begin_frame`, unified `calculate_layout`, event dispatch, and Sliver mounting.
 
+use std::time::Instant;
+
 use tiny_skyline_core::SkylineViewport;
 
 use crate::abi::*;
 use crate::marshal::slice_from_raw;
 use crate::registry::{schedule_frame_if_registered, PendingRouteCommand};
+use crate::trace_api::{is_any_trace_enabled, now_epoch_us};
 
 /// Flutter UI-thread VSync entrypoint: commits incremental `RenderOp` diffs from each
 /// `SkylinePage`, advances CSS `@keyframes` animations, drains queued batches, and
@@ -50,11 +53,24 @@ pub unsafe extern "C" fn tiny_skyline_begin_frame(window_id: u32, timestamp_us: 
             return TINY_SKYLINE_OK;
         }
         let route_cmds = std::mem::take(&mut win.pending_route_commands);
+        let trace_on = is_any_trace_enabled() && win.trace.enabled;
         for &page_id in &win.page_order {
             if let Some(entry) = win.pages.get_mut(&page_id) {
+                let t0 = trace_on.then(|| (now_epoch_us(), Instant::now()));
                 let committed = entry.page.commit_render_ops();
+                let committed_len = committed.len();
                 if !committed.is_empty() {
                     batches.push((page_id, committed));
+                }
+                if let Some((start_us, started)) = t0 {
+                    win.trace.record_complete(
+                        "skyline.render_commit",
+                        "skyline",
+                        start_us,
+                        started.elapsed().as_secs_f64() * 1_000_000.0,
+                        Some(page_id),
+                        Some(serde_json::json!({ "tsroBytes": committed_len })),
+                    );
                 }
                 let (anim_ops, still_running) = entry.page.tick_animations(timestamp_us);
                 if still_running {
@@ -130,6 +146,8 @@ pub unsafe extern "C" fn tiny_skyline_calculate_layout(
         return TINY_SKYLINE_ERR_LOCK;
     };
     let measure_cb = win.dart_table.and_then(|t| t.measure_text);
+    let trace_on = is_any_trace_enabled() && win.trace.enabled;
+    let layout_t0 = trace_on.then(|| (now_epoch_us(), Instant::now()));
     let Some(entry) = win.pages.get_mut(&page_id) else {
         return TINY_SKYLINE_ERR_NOT_FOUND;
     };
@@ -158,6 +176,16 @@ pub unsafe extern "C" fn tiny_skyline_calculate_layout(
             }
         },
     );
+    if let Some((start_us, started)) = layout_t0 {
+        win.trace.record_complete(
+            "skyline.layout_pass",
+            "skyline",
+            start_us,
+            started.elapsed().as_secs_f64() * 1_000_000.0,
+            Some(page_id),
+            Some(serde_json::json!({ "rectCount": computed.len() })),
+        );
+    }
 
     if !out_rects.is_null() && capacity > 0 {
         let count = computed.len().min(capacity);

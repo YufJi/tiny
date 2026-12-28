@@ -162,10 +162,10 @@ int32_t tiny_skyline_page_append_bincode_stylesheet(uint32_t window_id,
                                                     const uint8_t* bytes_ptr,
                                                     size_t bytes_len,
                                                     uint32_t scope_id);
-int32_t tiny_skyline_page_apply_ops_json(uint32_t window_id,
-                                         uint32_t page_id,
-                                         const uint8_t* ops_ptr,
-                                         size_t ops_len);
+int32_t tiny_skyline_page_apply_ops_binary(uint32_t window_id,
+                                           uint32_t page_id,
+                                           const uint8_t* tsno_ptr,
+                                           size_t tsno_len);
 int32_t tiny_skyline_page_play_animation_json(uint32_t window_id,
                                               uint32_t page_id,
                                               const uint8_t* json_ptr,
@@ -353,6 +353,10 @@ int32_t tiny_skyline_window_drain_events_json(uint32_t window_id,
 int32_t tiny_skyline_window_drain_sliver_requests_json(uint32_t window_id,
                                                        uint8_t** out_ptr,
                                                        size_t* out_len);
+int32_t tiny_skyline_trace_set_enabled(uint32_t window_id, uint8_t enabled);
+int32_t tiny_skyline_trace_drain_json(uint32_t window_id,
+                                      uint8_t** out_ptr,
+                                      size_t* out_len);
 
 #ifdef __cplusplus
 }

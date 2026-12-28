@@ -16,6 +16,7 @@ fn message(kind: ProtocolKind, method: &str) -> ProtocolMessage {
         payload: Some(json!({ "protocolVersion": 1 })),
         page_id: None,
         reply_to: None,
+        trace: None,
         timestamp: 1_700_000_000_000,
     }
 }
