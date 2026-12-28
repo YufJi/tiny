@@ -554,4 +554,48 @@ describe('compileMiniProgram — compatibility config', () => {
       await fs.rm(namingOutputDir, { recursive: true, force: true })
     }
   })
+
+  test('bundles CommonJS mini-program scripts safely even under an ancestor "type": "module" package.json', async () => {
+    const parentDir = await fs.mkdtemp(path.join(os.tmpdir(), 'compiler-esm-parent-'))
+    const sourceDir = path.join(parentDir, 'src')
+    const outputDir = path.join(parentDir, 'nested/out')
+    try {
+      await fs.writeFile(
+        path.join(parentDir, 'package.json'),
+        JSON.stringify({ name: 'esm-host', type: 'module' }),
+      )
+      await fs.mkdir(path.join(sourceDir, 'pages/index'), { recursive: true })
+      await fs.writeFile(
+        path.join(sourceDir, 'app.json'),
+        JSON.stringify({ pages: ['pages/index/index'] }),
+      )
+      await fs.writeFile(path.join(sourceDir, 'app.js'), 'App({})\n')
+      await fs.writeFile(
+        path.join(sourceDir, 'pages/index/shared.js'),
+        'const value = 42\nmodule.exports = { value }\n',
+      )
+      await fs.writeFile(
+        path.join(sourceDir, 'pages/index/index.js'),
+        'const { value } = require("./shared.js")\nPage({ data: { value } })\n',
+      )
+      await fs.writeFile(
+        path.join(sourceDir, 'pages/index/index.wxml'),
+        '<view>{{value}}</view>\n',
+      )
+
+      const result = await compileMiniProgram({ sourceDir, outputDir, clean: true })
+      expect(result.diagnostics.filter((item) => item.severity === 'error')).toEqual([])
+
+      // Temporary boundary package.json must be cleaned up.
+      await expect(fs.access(path.join(outputDir, 'package.json'))).rejects.toThrow()
+
+      for (const bundleName of ['service.js', 'service.all.js']) {
+        const bundle = await fs.readFile(path.join(outputDir, bundleName), 'utf8')
+        expect(bundle).toContain('__commonJS')
+        expect(bundle).not.toMatch(/var init_shared = __esm/)
+      }
+    } finally {
+      await fs.rm(parentDir, { recursive: true, force: true })
+    }
+  })
 })

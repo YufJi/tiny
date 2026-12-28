@@ -1,3 +1,4 @@
+import fs from 'node:fs/promises'
 import path from 'node:path'
 import { build as esbuild } from 'esbuild'
 import type { Manifest } from '../types'
@@ -64,21 +65,50 @@ export async function writeEntryArtifacts(
     packageEntries.push(pkg.service)
   }
 
-  // Bundle the split entries together with code splitting: modules used by more
-  // than one package land in `chunks/` and are imported once at runtime, so
-  // cross-package module state stays single-instance (WeChat's main-package
-  // module-table behaviour).
-  await bundleServiceEntries(context, ['service.js', ...packageEntries])
+  await withNeutralModuleBoundary(context.options.outputDir, async () => {
+    // Bundle the split entries together with code splitting: modules used by more
+    // than one package land in `chunks/` and are imported once at runtime, so
+    // cross-package module state stays single-instance (WeChat's main-package
+    // module-table behaviour).
+    await bundleServiceEntries(context, ['service.js', ...packageEntries])
 
-  // iOS has no native ESM loader. Build one eager bundle for it so shared
-  // modules still have a single instance; browser hosts use the split entries.
-  const allScripts = [
-    manifest.app?.script?.path,
-    ...manifest.pages.map((page) => page.script?.path),
-    ...manifest.components.map((component) => component.script?.path),
-  ]
-  await emitServiceEntry(context, 'service.all.js', allScripts)
-  await bundleServiceEntry(context, 'service.all.js')
+    // iOS has no native ESM loader. Build one eager bundle for it so shared
+    // modules still have a single instance; browser hosts use the split entries.
+    const allScripts = [
+      manifest.app?.script?.path,
+      ...manifest.pages.map((page) => page.script?.path),
+      ...manifest.components.map((component) => component.script?.path),
+    ]
+    await emitServiceEntry(context, 'service.all.js', allScripts)
+    await bundleServiceEntry(context, 'service.all.js')
+  })
+}
+
+/**
+ * Prevents esbuild from inheriting `"type": "module"` from an ancestor host
+ * repository's `package.json` (which would force CommonJS mini-program `.js`
+ * files using `module.exports` / `require` to be wrapped as ESM without
+ * `module` / `exports` bindings).
+ */
+async function withNeutralModuleBoundary<T>(
+  outputDir: string,
+  run: () => Promise<T>,
+): Promise<T> {
+  const boundaryPath = path.join(path.resolve(outputDir), 'package.json')
+  let created = false
+  try {
+    await fs.writeFile(boundaryPath, '{}\n', { flag: 'wx' })
+    created = true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code !== 'EEXIST') throw error
+  }
+  try {
+    return await run()
+  } finally {
+    if (created) {
+      await fs.rm(boundaryPath, { force: true })
+    }
+  }
 }
 
 async function emitServiceEntry(
