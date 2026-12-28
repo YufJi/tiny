@@ -1,7 +1,0 @@
-.page {
-  padding: 12px;
-}
-.case {
-  margin: 6px 0;
-  min-height: 24px;
-}

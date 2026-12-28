@@ -17,7 +17,7 @@ pub struct ViewAnimationScrollSpec {
     pub time_range: Option<f32>,
 }
 
-/// `tree.animate` request payload forwarded from `@tiny/runtime`'s `this.animate`.
+/// `tree.animate` request payload forwarded from `@tiny-devkit/runtime`'s `this.animate`.
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ViewAnimationRequest {
@@ -39,7 +39,7 @@ pub struct ViewAnimationRequest {
     pub scroll: Option<ViewAnimationScrollSpec>,
 }
 
-/// `tree.clearAnimate` request payload forwarded from `@tiny/runtime`'s `this.clearAnimate`.
+/// `tree.clearAnimate` request payload forwarded from `@tiny-devkit/runtime`'s `this.clearAnimate`.
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClearViewAnimationRequest {

@@ -9,7 +9,7 @@ channel ADRs were merged into this one and removed.
 
 ## Context
 
-The previous attempts put synchronous support inside `@tiny/bridge` (first an
+The previous attempts put synchronous support inside `@tiny-devkit/bridge` (first an
 API-level `Transport.callSync`, then a frame-level `sendSync` plus a sync helper
 file), and at another point put an API-level `hostSync` channel in
 `ApiContext`. Both made the kernel bridge aware of host/platform mechanics:
@@ -24,7 +24,7 @@ travel is host glue's business.
 
 ## Decision
 
-- `@tiny/bridge` is platform-free. It owns the protocol (`call`, `reply`,
+- `@tiny-devkit/bridge` is platform-free. It owns the protocol (`call`, `reply`,
   `event`, `control`, `callSync`), frame validation, `BridgeConnection`, and
   the transport contract:
   - `send(frame)`
@@ -44,14 +44,14 @@ travel is host glue's business.
   (`replyTo`, `ok`/`error`). No pending call or timeout is involved. Inbound
   `callSync` on the asynchronous path is rejected.
 - Host glue owns the handle implementation:
-  - `@tiny/host-web` owns the browser MessagePort transport and the
+  - `@tiny-devkit/host-web` owns the browser MessagePort transport and the
     `answerSyncFrame` reply helper; its service/render entries build the
     handle (MessagePort + injected `__tinySyncHost` direct function), install
     it as `__TINY_HOST_BRIDGE__` and call `connectHostBridge`.
   - `hosts/ios` builds the handle from `__tinySend` / `__tinyReceiveFrame` and
     the JavaScriptCore sync block.
   - Tests inject an in-memory handle.
-- `@tiny/api` no longer has an API context sync field. `callHostSync` delegates
+- `@tiny-devkit/api` no longer has an API context sync field. `callHostSync` delegates
   to `connection.callSync`; system/storage sync APIs use it, and `canIUse`
   probes system-info fields through it.
 - Host facts and system/storage handlers remain host-owned per ADR-0011/0013;

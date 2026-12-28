@@ -1,4 +1,4 @@
-import { DIAGNOSTIC_CODES } from '@tiny/manifest'
+import { DIAGNOSTIC_CODES } from '@tiny-devkit/manifest'
 import type { ApiHost, ApiContext } from './context'
 import { createAnimationStub } from './animation'
 import { callHost, runApi } from './run-api'

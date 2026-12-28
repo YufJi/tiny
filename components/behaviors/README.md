@@ -1,4 +1,4 @@
-# @tiny/components-behaviors
+# @tiny-devkit/components-behaviors
 
 Platform-neutral glass-easel **behavior** layer shared by Tiny's built-in component implementations. It is the JS half of the WeChat-style split:
 
@@ -11,7 +11,7 @@ Platform-neutral glass-easel **behavior** layer shared by Tiny's built-in compon
 - `hover` — hover/touch timers, `hover-class` application, hover stop propagation.
 - `disabled` — disabled property + aria-disabled/related label aria (WebView side effects; guarded through optional runtime hooks).
 - `labelTarget` / `labelAria` — label activation listener contract and aria helpers.
-- `classPrefix`, `sizeNormalizer` (rpx → vw via `@tiny/css-units`), `touchTrack` (glass-easel event based tracking).
+- `classPrefix`, `sizeNormalizer` (rpx → vw via `@tiny-devkit/css-units`), `touchTrack` (glass-easel event based tracking).
 - `group` / `item` — checkbox/radio group membership and change dispatch.
 - `findAncestorWithBehavior`, `bindHostListeners` / `unbindHostListeners` — shared helpers.
 - `BUILTIN_BEHAVIOR_IDS`, public `wx://*` behavior registry (`createPublicBuiltinBehaviors`).
@@ -19,7 +19,7 @@ Platform-neutral glass-easel **behavior** layer shared by Tiny's built-in compon
 ## Usage
 
 ```ts
-import { createSharedBehaviors } from '@tiny/components-behaviors'
+import { createSharedBehaviors } from '@tiny-devkit/components-behaviors'
 
 const behaviors = createSharedBehaviors(componentSpace)
 componentDefinition.behavior(behaviors.base) // WebView and Skyline both use the same object factory

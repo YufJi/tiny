@@ -4,7 +4,7 @@ import {
   WECHAT_RUNTIME_COMPATIBILITY,
   resolveCompatibility,
   runtimeCompatibilityFrom,
-} from '@tiny/manifest'
+} from '@tiny-devkit/manifest'
 import { normalizeComponentDefinition } from '../src/component/component-definition'
 import { installMiniProgramGlobals } from '../src/service/api/globals'
 import { MiniProgramPageRegistry } from '../src/service/page/registry'

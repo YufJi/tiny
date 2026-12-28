@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import type { ComponentArtifact } from '@tiny/manifest'
+import type { ComponentArtifact } from '@tiny-devkit/manifest'
 import { buildComponentSchemas } from '../src/service/render-bridge/component-schema'
 import { normalizeComponentDefinition } from '../src/component/component-definition'
 

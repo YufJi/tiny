@@ -1,7 +1,7 @@
 {
-  "name": "@tiny/api",
+  "name": "@tiny-devkit/api",
   "version": "1.0.0",
-  "description": "WeChat-compatible mini-program API table for @tiny/runtime service threads",
+  "description": "WeChat-compatible mini-program API table for @tiny-devkit/runtime service threads",
   "files": ["dist"],
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -11,6 +11,12 @@
       "import": "./dist/index.js",
       "require": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./catalog": {
+      "types": "./dist/catalog.d.ts",
+      "import": "./dist/catalog.js",
+      "require": "./dist/catalog.js",
+      "default": "./dist/catalog.js"
     }
   },
   "scripts": {
@@ -22,8 +28,8 @@
   },
   "keywords": [],
   "dependencies": {
-    "@tiny/bridge": "workspace:*",
-    "@tiny/manifest": "workspace:*"
+    "@tiny-devkit/bridge": "workspace:*",
+    "@tiny-devkit/manifest": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

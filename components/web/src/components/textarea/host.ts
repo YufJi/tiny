@@ -1,4 +1,4 @@
-import type * as glassEasel from '@tiny/runtime/glass-easel'
+import type * as glassEasel from '@tiny-devkit/runtime/glass-easel'
 import type { NativeViewSpec } from '../../host-native-view'
 import type { HostFrame } from '../../host-page'
 

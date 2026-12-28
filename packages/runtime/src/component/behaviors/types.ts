@@ -1,4 +1,4 @@
-import type { RuntimeCompatibilityConfig } from '@tiny/manifest'
+import type { RuntimeCompatibilityConfig } from '@tiny-devkit/manifest'
 import type { MiniProgramComponentOptions } from '../options'
 
 /**

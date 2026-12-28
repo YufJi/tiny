@@ -1,7 +1,0 @@
-{
-  "navigationBarTitleText": "布局能力",
-  "usingComponents": {
-    "weapp-layout-admin": "/layouts/admin/index",
-    "weapp-layout-default": "/layouts/default/index"
-  }
-}

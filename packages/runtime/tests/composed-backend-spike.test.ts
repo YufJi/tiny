@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import { TmplGroup } from '@tiny/template-compiler'
-import { WECHAT_RUNTIME_COMPATIBILITY, type Manifest, type PageArtifact } from '@tiny/manifest'
+import { TmplGroup } from '@tiny-devkit/template-compiler'
+import { WECHAT_RUNTIME_COMPATIBILITY, type Manifest, type PageArtifact } from '@tiny-devkit/manifest'
 import { GlassEaselRuntimeAdapter } from '../src/service/logic-tree/glass/adapter'
 import { LogicTreeAdapter } from '../src/service/logic-tree/adapter'
 import { SpyComposedBackend, type SpyComposedElement } from './helpers/composed-backend-spike'

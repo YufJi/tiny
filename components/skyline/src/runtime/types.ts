@@ -1,4 +1,4 @@
-import type * as glassEasel from '@tiny/runtime/glass-easel'
+import type * as glassEasel from '@tiny-devkit/runtime/glass-easel'
 
 export type RegisterFn = (tag: string, definition: glassEasel.GeneralComponentDefinition) => void
 

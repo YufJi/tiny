@@ -9,8 +9,8 @@ import { Template, templateDirectDependencies, templateScriptDependencies } from
 import { genLitStr } from './escape'
 import { TmplGroupRef, templateToProcGen } from './proc_gen/tag'
 import { stringifyTemplate } from './stringify/stringifier'
-import { TINY_ENGINE_NAMING } from '@tiny/manifest'
-import { convertRpx } from '@tiny/css-units'
+import { TINY_ENGINE_NAMING } from '@tiny-devkit/manifest'
+import { convertRpx } from '@tiny-devkit/css-units'
 import wxsAdapterSourceRaw from './runtime/wxs-adapter.js?raw'
 import { transformWxsSource } from './wxs/transform'
 

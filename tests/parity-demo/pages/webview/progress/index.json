@@ -1,7 +1,0 @@
-{
-  "renderer": "webview",
-  "navigationBarTitleText": "progress · WebView",
-  "usingComponents": {
-    "case-view": "/components/cases/progress/index"
-  }
-}

@@ -1,10 +1,10 @@
-import { BridgeConnection } from '@tiny/bridge'
+import { BridgeConnection } from '@tiny-devkit/bridge'
 import {
   DIAGNOSTIC_CODES,
   type RendererKind,
   type SkylineRendererOptions,
-} from '@tiny/manifest'
-import type { WxsModuleTable } from '@tiny/wxs-runtime'
+} from '@tiny-devkit/manifest'
+import type { WxsModuleTable } from '@tiny-devkit/wxs-runtime'
 import {
   CANVAS_CONTROL,
   COMPONENT_CONTROL,

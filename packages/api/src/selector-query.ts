@@ -1,4 +1,4 @@
-import { resolveAssetReference } from '@tiny/manifest'
+import { resolveAssetReference } from '@tiny-devkit/manifest'
 import type { QueryNodeSnapshot, ApiContext } from './context'
 
 type SelectorQuerySelection = {

@@ -1,4 +1,4 @@
-import type { BridgeConnection } from '@tiny/bridge'
+import type { BridgeConnection } from '@tiny-devkit/bridge'
 import { cloneJsonSafe } from '../../../src/shared/data'
 import type {
   HostApiHandler,
@@ -6,7 +6,7 @@ import type {
   HostApiParams,
   StorageValues,
   SystemInfo,
-} from '@tiny/api'
+} from '@tiny-devkit/api'
 import type { RuntimeHostOptions } from './types'
 export type HostApiRegistry = {
   systemInfo: SystemInfo

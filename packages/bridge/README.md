@@ -1,4 +1,4 @@
-# @tiny/bridge
+# @tiny-devkit/bridge
 
 Tiny Runtime Protocol v1：host、service、render、devtool 之间的版本化消息通道。
 
@@ -16,7 +16,7 @@ Tiny Runtime Protocol v1：host、service、render、devtool 之间的版本化�
 import {
   BridgeConnection,
   createInMemoryTransportPair,
-} from '@tiny/bridge'
+} from '@tiny-devkit/bridge'
 
 const [hostTransport, serviceTransport] = createInMemoryTransportPair()
 

@@ -1,7 +1,0 @@
-{
-  "renderer": "webview",
-  "navigationBarTitleText": "picker · WebView",
-  "usingComponents": {
-    "case-view": "/components/cases/picker/index"
-  }
-}

@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import postcss from 'postcss'
-import { StyleSheetTransformer } from '@tiny/stylesheet-compiler'
+import { StyleSheetTransformer } from '@tiny-devkit/stylesheet-compiler'
 import {
   INTERNAL_SCOPE_MARKER,
   INTERNAL_SCOPE_PREFIX,

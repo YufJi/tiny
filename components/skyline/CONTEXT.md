@@ -1,10 +1,10 @@
-# Skyline Components Context (`@tiny/components-skyline`)
+# Skyline Components Context (`@tiny-devkit/components-skyline`)
 
 Built-in Skyline component definitions and UA stylesheets registered into the client service thread via `bootServiceThread({ builtinComponents })`.
 
 ## Module Layout
 
-- `src/runtime/`: shared Skyline component helpers (`types.ts`, `template.ts`, `shared-behaviors.ts`, `worklet-events.ts`, `asset-transform.ts`, `view-events.ts`). Consumes canonical Worklet symbols/serializer from `@tiny/manifest` and `TINY_ENGINE_NAMING.skylineBuiltinPrefix`.
+- `src/runtime/`: shared Skyline component helpers (`types.ts`, `template.ts`, `shared-behaviors.ts`, `worklet-events.ts`, `asset-transform.ts`, `view-events.ts`). Consumes canonical Worklet symbols/serializer from `@tiny-devkit/manifest` and `TINY_ENGINE_NAMING.skylineBuiltinPrefix`.
 - `src/styles/`: domain-split pure UA CSS files (`base.css`, `button.css`, `form-controls.css`, `overlay-feedback.css`) compiled by `scripts/build-styles.mjs` into gitignored `src/generated/styles.ts` and re-exported from `src/styles/index.ts`.
 - `src/components/`:
   - `gesture/`: Skyline gesture-handler wrappers
@@ -18,4 +18,4 @@ Built-in Skyline component definitions and UA stylesheets registered into the cl
 
 - Built-in internal style segments use `glassEasel.StyleSegmentIndex.TEMP_EXTRA` (never magic numbers).
 - Components access host APIs through the injected `SkylineWxApiPort` rather than ad-hoc global casting.
-- Rendering happens in Rust `native/skyline-core` + Flutter `sdks/flutter/skyline_flutter`, never DOM.
+- Rendering happens in Rust `native/skyline-core` + Flutter `renderers/skyline-flutter`, never DOM.

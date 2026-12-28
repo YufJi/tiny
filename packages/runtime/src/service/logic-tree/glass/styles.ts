@@ -5,7 +5,7 @@ import {
   type Manifest,
   type PageArtifact,
   type StyleArtifact,
-} from '@tiny/manifest'
+} from '@tiny-devkit/manifest'
 import type { MiniProgramComponentSchema } from '../../../component/schema'
 import {
   mapCssAssetUrls,

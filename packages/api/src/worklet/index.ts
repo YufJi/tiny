@@ -2,7 +2,7 @@ import {
   setGlobalNativeWorkletHost,
   setGlobalWorkletTrackReads,
   type NativeWorkletHost,
-} from '@tiny/manifest'
+} from '@tiny-devkit/manifest'
 import type { ApiHost } from '../context'
 import { EASING } from './easing'
 import {

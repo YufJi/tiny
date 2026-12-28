@@ -1,8 +1,0 @@
-{
-  "appid": "touristappid",
-  "compileType": "miniprogram",
-  "componentFramework": "glass-easel",
-  "libVersion": "3.17.5",
-  "projectname": "tiny-web-embed-example",
-  "miniprogramRoot": "./"
-}

@@ -10,7 +10,7 @@ import {
 } from './shared.mjs'
 
 const require = createRequire(import.meta.url)
-const { TmplGroup } = require('@tiny/template-compiler')
+const { TmplGroup } = require('@tiny-devkit/template-compiler')
 
 const packageRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const componentsRoot = path.join(packageRoot, 'src/components')

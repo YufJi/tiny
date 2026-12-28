@@ -1,4 +1,4 @@
-import { DIAGNOSTIC_CODES, type Diagnostic as CompilerDiagnostic } from '@tiny/manifest'
+import { DIAGNOSTIC_CODES, type Diagnostic as CompilerDiagnostic } from '@tiny-devkit/manifest'
 
 export { DIAGNOSTIC_CODES }
 

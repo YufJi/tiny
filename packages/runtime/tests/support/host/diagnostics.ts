@@ -1,4 +1,4 @@
-import type { BridgeConnection } from '@tiny/bridge'
+import type { BridgeConnection } from '@tiny-devkit/bridge'
 import type { RuntimeDiagnostic } from '../../../src/shared/diagnostics'
 import { normalizeCompilerDiagnostics, normalizeTransportDiagnostic } from '../../../src/shared/diagnostics'
 import type { RuntimeHostOptions } from './types'

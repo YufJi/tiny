@@ -1,5 +1,5 @@
-import { resolveAssetReference } from '@tiny/manifest'
-import type { BuiltinComponentProvider } from '@tiny/runtime'
+import { resolveAssetReference } from '@tiny-devkit/manifest'
+import type { BuiltinComponentProvider } from '@tiny-devkit/runtime'
 
 type TransformAttributeFn = NonNullable<BuiltinComponentProvider['transformAttribute']>
 

@@ -8,7 +8,7 @@ Accepted. Refines [ADR-0011](./0011-host-authoritative-state.md) and
 ## Context
 
 ADR-0011 removed the runtime snapshots and made the host authoritative, but
-`WasmBrowserHost` (the generic `@tiny/host-web` adapter) still produced the
+`WasmBrowserHost` (the generic `@tiny-devkit/host-web` adapter) still produced the
 facts itself:
 
 - `WasmHostOptions.systemInfo` plus the live container size fed both the

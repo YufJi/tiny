@@ -166,7 +166,7 @@ DoD：`api:coverage` 进 CI；`canIUse` 与本宿主实际行为 0 差异；口�
 `previewImage`、`previewMedia`、`getImageInfo`、`getVideoInfo`、`saveImageToPhotosAlbum`、`saveVideoToPhotosAlbum`、
 `canvasToTempFilePath`（只支持 canvas node 形式，`canvasId` 诚实失败）、`canvasGetImageData` / `canvasPutImageData`
 （canvas node 是转移到 service realm 的 OffscreenCanvas，像素读写不用过桥）；
-`@tiny/host-web` 提供 `createTempFileRegistry`/`pickFiles`/`getVideoInfo`/`createMediaHandlers`，
+`@tiny-devkit/host-web` 提供 `createTempFileRegistry`/`pickFiles`/`getVideoInfo`/`createMediaHandlers`，
 acceptance host 与 devtool 挂同一套 handler。浏览器没有相册，保存落到“下载”，`previewImage` 无滑动/缩放，
 `chooseVideo` 不产缩略图——这三处按 partial 计。
 
@@ -327,7 +327,7 @@ iOS 侧同理：媒体、传感器、Worker 三族的 Swift handler 补上后，
 | 覆盖率基线 | `pnpm api:coverage --check` | 277 / 349 名字（79.4%），语义 72.5%，demo 缺口 39 |
 | 单元测试 | `pnpm test` | 837 个用例全部通过 |
 | 验收门禁 | `pnpm accept:glass-easel` | 49.6s，六段浏览器全绿（含 API probe） |
-| iOS 类型检查 | `pnpm --filter @tiny/host-ios typecheck` | 通过 |
+| iOS 类型检查 | `pnpm --filter @tiny-devkit/host-ios typecheck` | 通过 |
 | iOS 模拟器构建 | `xcodebuild -scheme TinyHost -sdk iphonesimulator ARCHS=arm64` | BUILD SUCCEEDED |
 
 ### 4.5 第二阶段增量（第 30–50 轮）
@@ -396,7 +396,7 @@ iOS 侧同理：媒体、传感器、Worker 三族的 Swift handler 补上后，
 
 ## 附录 A：剩余 72 个缺口的归因（2026-11-19）
 
-继续堆 API 层的收益已经很小：剩下的缺口大多不在 `@tiny/api`，而在组件、devtool UI 或浏览器能力边界。
+继续堆 API 层的收益已经很小：剩下的缺口大多不在 `@tiny-devkit/api`，而在组件、devtool UI 或浏览器能力边界。
 
 | 原因 | 数量 | 代表 API | 建议 |
 | --- | ---: | --- | --- |
@@ -437,7 +437,7 @@ iOS 侧同理：媒体、传感器、Worker 三族的 Swift handler 补上后，
 
 协议与方法白名单的提案见 [ADR-0023](adr/0023-component-command-channel.md)。三块已按 ADR 落地第一刀：
 `component.invoke` 控制域（含 Rust 侧 `ProtocolDomain::Component`）、`render/thread.ts` 的分发、
-`hosts/web` 的 `invokeComponent`（白名单 + `tiny:command` 事件）、`@tiny/api` 的 `createMapContext`
+`hosts/web` 的 `invokeComponent`（白名单 + `tiny:command` 事件）、`@tiny-devkit/api` 的 `createMapContext`
 （`getCenterLocation` / `moveToLocation` / `getScale`）。video/camera 需要扩展各标签的白名单后再打开。
 
 浏览器实测（2026-11-20，wechat-demo 地图页，组件 `id="map"`）：`getScale` 返回 18；

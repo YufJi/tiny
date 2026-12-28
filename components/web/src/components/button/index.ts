@@ -1,5 +1,5 @@
-import type * as glassEasel from '@tiny/runtime/glass-easel'
-import { DIAGNOSTIC_CODES } from '@tiny/manifest'
+import type * as glassEasel from '@tiny-devkit/runtime/glass-easel'
+import { DIAGNOSTIC_CODES } from '@tiny-devkit/manifest'
 import { bindHostListeners, unbindHostListeners } from '../../behaviors'
 import type { BuiltinContext, BuiltinDefinition } from '../../types'
 import { builtinDefinitionName } from '../../tags'

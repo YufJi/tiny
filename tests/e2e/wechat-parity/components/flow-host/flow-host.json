@@ -1,6 +1,0 @@
-{
-  "component": true,
-  "usingComponents": {
-    "flow-child": "/components/flow-child/flow-child"
-  }
-}

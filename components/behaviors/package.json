@@ -1,8 +1,7 @@
 {
-  "name": "@tiny/components-behaviors",
+  "name": "@tiny-devkit/components-behaviors",
   "version": "0.1.0",
   "description": "Platform-neutral glass-easel behaviors shared by Tiny's built-in components (WebView and Skyline)",
-  "private": true,
   "files": ["dist"],
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
@@ -20,9 +19,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@tiny/css-units": "workspace:*",
-    "@tiny/manifest": "workspace:*",
-    "@tiny/runtime": "workspace:*"
+    "@tiny-devkit/css-units": "workspace:*",
+    "@tiny-devkit/manifest": "workspace:*",
+    "@tiny-devkit/runtime": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

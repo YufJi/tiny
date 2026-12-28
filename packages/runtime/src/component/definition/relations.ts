@@ -1,4 +1,4 @@
-import { DIAGNOSTIC_CODES } from '@tiny/manifest'
+import { DIAGNOSTIC_CODES } from '@tiny-devkit/manifest'
 import { resolveComponentReference } from '../../shared/path'
 import { isBuiltinBehavior } from '../behaviors'
 import { isTraitBehavior } from '../traits'

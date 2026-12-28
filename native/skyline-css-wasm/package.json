@@ -1,0 +1,31 @@
+{
+  "name": "@tiny-devkit/skyline-css-wasm",
+  "version": "0.1.0",
+  "description": "WebAssembly bindings for Skyline binary stylesheet (.fpcssb) compilation",
+  "type": "module",
+  "files": [
+    "index.mjs",
+    "index.d.ts",
+    "pkg/tiny_skyline_css_wasm.js",
+    "pkg/tiny_skyline_css_wasm.d.ts",
+    "pkg/tiny_skyline_css_wasm_bg.wasm",
+    "pkg/tiny_skyline_css_wasm_bg.wasm.d.ts"
+  ],
+  "main": "./index.mjs",
+  "module": "./index.mjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs",
+      "default": "./index.mjs"
+    }
+  },
+  "scripts": {
+    "build": "wasm-pack build . --release --target web --out-dir pkg --no-opt && node -e \"require('node:fs').rmSync('pkg/.gitignore', { force: true })\"",
+    "dev": "wasm-pack build . --dev --target web --out-dir pkg --no-opt && node -e \"require('node:fs').rmSync('pkg/.gitignore', { force: true })\""
+  },
+  "devDependencies": {
+    "wasm-pack": "0.15.2"
+  }
+}

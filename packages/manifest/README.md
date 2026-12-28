@@ -1,4 +1,4 @@
-# @tiny/manifest
+# @tiny-devkit/manifest
 
 Versioned contract between the compiler and the runtime/debugger.
 
@@ -17,7 +17,7 @@ This package owns the shared manifest/codegen contract and the fixed Tiny engine
 `src/builtin-capabilities.ts` is a **generated** mirror of the WXML attributes
 defined by the built-in component package; `wx.canIUse` reads it to answer
 `component.attribute` probes. Regenerate with
-`UPDATE_BUILTIN_CAPABILITIES=1 pnpm --filter @tiny/components-web test`
+`UPDATE_BUILTIN_CAPABILITIES=1 pnpm --filter @tiny-devkit/components-web test`
 after changing a built-in definition (that package's guard test fails on drift),
 then rebuild this package.
 
@@ -40,7 +40,7 @@ extensions belong to the compiler contract.
 ## Usage
 
 ```ts
-import type { Manifest, PageArtifact } from '@tiny/manifest'
+import type { Manifest, PageArtifact } from '@tiny-devkit/manifest'
 
 const manifest: Manifest = await fetch('/generated/manifest.json').then((r) => r.json())
 ```
@@ -48,6 +48,6 @@ const manifest: Manifest = await fetch('/generated/manifest.json').then((r) => r
 ## Development
 
 ```bash
-pnpm --filter @tiny/manifest build
-pnpm --filter @tiny/manifest typecheck
+pnpm --filter @tiny-devkit/manifest build
+pnpm --filter @tiny-devkit/manifest typecheck
 ```

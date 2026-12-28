@@ -1,5 +1,5 @@
 import type { NodeOperation } from './node-ops'
-import type { RendererKind } from '@tiny/manifest'
+import type { RendererKind } from '@tiny-devkit/manifest'
 
 /** One service-owned root: the page itself or its independent custom tabBar. */
 export type ServicePageMount = {

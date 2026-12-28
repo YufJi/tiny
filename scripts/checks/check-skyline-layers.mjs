@@ -23,9 +23,9 @@ function stripComments(source) {
 const violations = []
 
 // ---------------------------------------------------------------------------
-// 1. Flutter `sdks/flutter/skyline_flutter/lib` — strict 6-layer DAG + dart:ffi quarantine
+// 1. Flutter `renderers/skyline-flutter/lib` — strict 6-layer DAG + dart:ffi quarantine
 // ---------------------------------------------------------------------------
-const flutterLibDir = path.join(rootDir, 'sdks/flutter/skyline_flutter/lib')
+const flutterLibDir = path.join(rootDir, 'renderers/skyline-flutter/lib')
 const dartFiles = collectFiles(flutterLibDir, '.dart')
 const dartLayerRank = {
   protocol: 1,
@@ -129,17 +129,6 @@ for (const file of rustFiles) {
     if (forbidden.has(ref)) {
       violations.push(`rust:skyline-core/src/${rel} (${mod}) references forbidden dependency \`${ref}\``)
     }
-  }
-}
-
-// ---------------------------------------------------------------------------
-// 3. iOS `TinyKit` boundary — ServiceEngine must stay free of Skyline C FFI
-// ---------------------------------------------------------------------------
-const serviceEngineFile = path.join(rootDir, 'ios/TinyKit/Sources/TinyKit/ServiceEngine.swift')
-if (fs.existsSync(serviceEngineFile)) {
-  const src = stripComments(fs.readFileSync(serviceEngineFile, 'utf8'))
-  if (/\bimport\s+tiny_host_core_ffiFFI\b/.test(src)) {
-    violations.push('ios:ServiceEngine.swift imports tiny_host_core_ffiFFI (Skyline FFI belongs in Skyline/Worklet/SkylineServiceBridge.swift)')
   }
 }
 

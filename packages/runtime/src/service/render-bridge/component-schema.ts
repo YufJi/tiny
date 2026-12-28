@@ -1,4 +1,4 @@
-import type { ComponentArtifact } from '@tiny/manifest'
+import type { ComponentArtifact } from '@tiny-devkit/manifest'
 import {
   normalizeComponentDefinition,
 } from '../../component/component-definition'

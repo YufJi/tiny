@@ -1,5 +1,5 @@
-import type * as glassEasel from '@tiny/runtime/glass-easel'
-import { DIAGNOSTIC_CODES, TINY_ENGINE_NAMING } from '@tiny/manifest'
+import type * as glassEasel from '@tiny-devkit/runtime/glass-easel'
+import { DIAGNOSTIC_CODES, TINY_ENGINE_NAMING } from '@tiny-devkit/manifest'
 import { touchListFromEvent } from '../../events'
 import type { BuiltinContext, BuiltinDefinition } from '../../types'
 import { builtinDefinitionName } from '../../tags'
@@ -39,7 +39,7 @@ type CanvasHost = {
 
 // Browsers fire compatibility mouse events after a touch sequence. Ignore
 // those so a tap is not turned into a second synthetic touchstart.
-// Shared with `@tiny/runtime`'s render adapter; the symbol registry keeps the
+// Shared with `@tiny-devkit/runtime`'s render adapter; the symbol registry keeps the
 // marker stable even when the two packages are bundled separately.
 const HANDLED_NATIVE_EVENT = Symbol.for(TINY_ENGINE_NAMING.handledNativeEventSymbol)
 

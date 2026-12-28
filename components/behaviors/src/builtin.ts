@@ -1,5 +1,5 @@
-import type * as glassEasel from '@tiny/runtime/glass-easel'
-import { DEFAULT_BEHAVIOR_SCHEME } from '@tiny/manifest'
+import type * as glassEasel from '@tiny-devkit/runtime/glass-easel'
+import { DEFAULT_BEHAVIOR_SCHEME } from '@tiny-devkit/manifest'
 import { BUILTIN_BEHAVIOR_IDS } from './ids'
 
 export const PUBLIC_BUILTIN_BEHAVIOR_NAMES = [
@@ -89,7 +89,7 @@ type BuiltinBehaviorSource = {
  * Render-side registry for `wx://` built-in behaviors.
  *
  * The id set mirrors the kernel's supported list
- * (`BUILTIN_BEHAVIOR_NAMES` in `@tiny/runtime`): the same six placeholders,
+ * (`BUILTIN_BEHAVIOR_NAMES` in `@tiny-devkit/runtime`): the same six placeholders,
  * with the semantics that must be observable in the render tree
  * (`form-field-button` re-emit, `label-target` activation) living on the
  * render-side behavior objects.

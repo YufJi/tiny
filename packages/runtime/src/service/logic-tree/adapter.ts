@@ -5,7 +5,7 @@ import {
   type Manifest,
   type PageArtifact,
   type SkylineRendererOptions,
-} from '@tiny/manifest'
+} from '@tiny-devkit/manifest'
 import type {
   RenderAnimationRequest,
   RenderClearAnimationRequest,
@@ -24,7 +24,7 @@ import type { MiniProgramComponentSchema } from '../../component/schema'
 import type { QueryNodeSnapshot } from './query'
 import type { TemplateRegistry } from '../../shared/template'
 import type { NormalizedComponentDefinition } from '../../component/definition/types'
-import { wxsPageScopeKey, type WxsRuntime } from '@tiny/wxs-runtime'
+import { wxsPageScopeKey, type WxsRuntime } from '@tiny-devkit/wxs-runtime'
 import {
   GlassEaselRuntimeAdapter,
   type BuiltinComponentProvider,

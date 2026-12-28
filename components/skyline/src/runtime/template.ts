@@ -1,5 +1,5 @@
-import { TINY_ENGINE_NAMING } from '@tiny/manifest'
-import type * as glassEasel from '@tiny/runtime/glass-easel'
+import { TINY_ENGINE_NAMING } from '@tiny-devkit/manifest'
+import type * as glassEasel from '@tiny-devkit/runtime/glass-easel'
 
 type ProcGenR = {
   c: (elem: glassEasel.Element, classes: string | string[]) => void

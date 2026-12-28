@@ -1,5 +1,5 @@
 import * as glassEasel from 'glass-easel'
-import { TINY_ENGINE_NAMING } from '@tiny/manifest'
+import { TINY_ENGINE_NAMING } from '@tiny-devkit/manifest'
 import type { NodeOperation, NodeOperationSink } from '../../tree-protocol/protocol'
 import type { AssetUrlResolver } from '../../shared/assets'
 import {

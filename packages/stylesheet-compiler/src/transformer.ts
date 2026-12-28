@@ -12,8 +12,8 @@ import postcss, {
   type Root,
   type Rule,
 } from 'postcss'
-import { convertRpx } from '@tiny/css-units'
-import { TINY_ENGINE_NAMING } from '@tiny/manifest'
+import { convertRpx } from '@tiny-devkit/css-units'
+import { TINY_ENGINE_NAMING } from '@tiny-devkit/manifest'
 import {
   DEFAULT_HOST_ATTRIBUTE,
   ParseErrorKind,

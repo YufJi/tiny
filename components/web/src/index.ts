@@ -1,6 +1,6 @@
-import type * as glassEasel from '@tiny/runtime/glass-easel'
+import type * as glassEasel from '@tiny-devkit/runtime/glass-easel'
 import { BUILTIN_COMPONENT_TAGS, BUILTIN_HOST_TAG_PREFIX, type BuiltinComponentTag } from './tags'
-import { TINY_ENGINE_NAMING } from '@tiny/manifest'
+import { TINY_ENGINE_NAMING } from '@tiny-devkit/manifest'
 import { builtinTemplate, internalTemplate } from './templates'
 import { createBuiltinBehaviors, getPublicBuiltinBehaviors } from './behaviors'
 import {
@@ -52,6 +52,8 @@ import { defineWebView } from './components/web-view'
 
 export { BUILTIN_COMPONENT_TAGS }
 export { getPublicBuiltinBehaviors }
+export { transformTextContent } from './components/text/content'
+export { default as PRECOMPILED_BUILTIN_TEMPLATES } from './generated/templates'
 export {
   EVENT_RETURN_TOKEN_FIELD,
   applyKeyboardListenerReturn,

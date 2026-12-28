@@ -565,8 +565,8 @@ getMenuButtonBoundingClientRect / getPerformance
 pnpm accept:glass-easel
 
 # 只跑单测
-pnpm --filter @tiny/runtime test
-pnpm --filter @tiny/cli test
+pnpm --filter @tiny-devkit/runtime test
+pnpm --filter @tiny-devkit/cli test
 
 # 编译微信官方 demo 子集
 pnpm compile:wechat-demo
@@ -575,7 +575,7 @@ pnpm compile:wechat-demo
 pnpm parity:probe
 
 # 启动测试宿主（默认 P0 demo；微信 demo 可用 ?path= 指定页面）
-pnpm --filter @tiny/cli exec vite --config ../../tests/host/vite.config.ts --port 5174
+pnpm --filter @tiny-devkit/cli exec vite --config ../../tests/host/vite.config.ts --port 5174
 ```
 
 ### 9.2 更新本文的步骤
@@ -684,7 +684,7 @@ pnpm --filter @tiny/cli exec vite --config ../../tests/host/vite.config.ts --por
 | 2026-11-18 | R2 收尾：元素身份彻底 render-local——service 删除每帧重建的 locator 表（`renderLocators`/`locatorNodes`/per-snapshot walk），`findByViewId` 只解析共享组件/页根 id；`tree.wxsBinding` RPC 与 render 侧 binding 表删除（WXS handler 由 pageframe 按编译模板执行，service 只保留 event-name gate 给 `tree.customEvent` 用）；新增 `Reorder` fixture 和浏览器验收步骤（keyed `wx:for` 旋转后再次点击同一元素，断言 `event.target.id/dataset` 与新的 `currentTarget.dataset.index`）。ADR-0020 记录决策 | **61.13%（口径未变）** |
 | 2026-11-18 | R1 Phase B：首屏 flow 不再发元素树——`messages` 只有 `define`+`ready`，组件身份改由 `componentFlow` + `componentOwners`（按 owner 的有序实例列表）承载；`treeProtocol.renderHints` 默认 `'never'`，`mount-only`/`always` 保留为回滚。移除快照后补上两处 render 侧身份来源：组件 `change:prop` 绑定进身份载荷（`wxsProps`），WXS `callMethod`/`triggerEvent` 用绑定元素的 DOM id 解析 owner（组件宿主优先于页根兜底）。2000 行/4001 节点首屏 payload 从 415,647 降到 58,478（-86%），单行更新 93；五阶段浏览器门禁与 125 页探针（121 启动/116 可见）通过 | **61.13%（口径未变）** |
 | 2026-11-18 | Phase B 前置：组件身份（`componentFlow` / `componentFlowDelta.add` / 嵌套 `componentInstances`）携带实例级 `wxsProps`（`change:prop` 原始绑定）；host 新增 `wxsPropsByComponent`，`applyComponentDataToNodes` 优先从身份载荷驱动 WXS 属性观察器，mount 快照只作旧路径兜底。为 mount 不再发元素树扫清最后一条活依赖 | **61.13%（口径未变）** |
-| 2026-11-18 | P0-1 回调桥：`@tiny/api` 的 `callHost`/`callHostSync` 在过桥前统一剥离 `success`/`fail`/`complete` 与顶层函数（此前带回调的宿主 API 会因 `assertJsonSafe` 拒绝函数而整体失败，`wx.request` 请求根本发不出）；回调仍在本 realm 由 `runApi` 执行。新增 `host-payload` 回归（payload 可过 `assertJsonSafe`、成功/失败/complete 顺序、request task 形状） | **61.13%（口径未变）** |
+| 2026-11-18 | P0-1 回调桥：`@tiny-devkit/api` 的 `callHost`/`callHostSync` 在过桥前统一剥离 `success`/`fail`/`complete` 与顶层函数（此前带回调的宿主 API 会因 `assertJsonSafe` 拒绝函数而整体失败，`wx.request` 请求根本发不出）；回调仍在本 realm 由 `runApi` 执行。新增 `host-payload` 回归（payload 可过 `assertJsonSafe`、成功/失败/complete 顺序、request task 形状） | **61.13%（口径未变）** |
 | 2026-11-18 | R1 数据-only 增量：`tree.patch` 不再携带元素树与全量组件身份，改为原始 `setData` patch + 组件 data + 按 owner 的 `componentFlowDelta`（`add`/`remove`/`order`/`define`）；页根 `setData` 的 patch 在 glass 包装层捕获（页面方法直调 glass，原先会退化成全量 pageData）。2000 行/4001 渲染节点基准：首屏 415,647 字符，单行更新 93（0.02%），`wx:if` 新建一个组件 247（0.06%），旧 `renderHints` 路径同场景 357,746（86%）。新增 `tree-payload-budget` 单测与 `componentFlowDelta` 单测；`treeProtocol.renderHints='always'` 保留回滚 | **61.13%（口径未变）** |
 | 2026-11-11 | 双树 pageframe 收口：页面/组件 WXML 由 render pageframe 执行；service 生成组件创建身份，宿主 shadow tree 内的模板子组件变化以 `component-instances` 结构补丁同步，禁止按 DOM 顺序猜身份；component `ready` 按 shadow descendants → host → light/slot descendants 触发，并覆盖动态重入。微信 3.17.5 CLI 对拍增加双组件 property 更新、嵌套 slot、宿主模板子组件、`wx:if` 创建/销毁、keyed reorder/`moved`、lifecycle，以及 relation linked/unlinked/linkFailed 顺序，十六检查点 1:1。browser/devtool/iOS 全部固定走 pageframe，iOS 9 fixture smoke 通过；530 单测；完整 P0 浏览器门禁通过 | **61.13%（第 45 次统一校准）** |
 | 2026-11-10 | 第三十九次同步：devtool 页面栈恢复——按 app 保存 pageStack 路径到 sessionStorage，带 `restore=1` 的刷新在 launch 时重建栈（最多到 maxPageStack），关闭应用清理；验收覆盖刷新后回到 add-todo 且栈长度 2。497 单测 / 72 步；页面形态 38→40，总分 57.50→57.74 | **57.74%** |

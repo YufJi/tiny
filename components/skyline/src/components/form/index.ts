@@ -1,4 +1,4 @@
-import type * as glassEasel from '@tiny/runtime/glass-easel'
+import type * as glassEasel from '@tiny-devkit/runtime/glass-easel'
 import type { RegisterFn, SkylineComponentPorts } from '../../runtime/types'
 import { registerSkylineButtonComponent } from './button'
 import { registerSkylineCheckableComponents } from './checkable'

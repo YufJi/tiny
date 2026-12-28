@@ -1,4 +1,4 @@
-export { TINY_ENGINE_NAMING } from '@tiny/manifest'
+export { TINY_ENGINE_NAMING } from '@tiny-devkit/manifest'
 
 export { DIAGNOSTIC_CODES, normalizeTransportDiagnostic } from './shared/diagnostics'
 export type {
@@ -43,7 +43,7 @@ export type { MiniProgramRouter } from './service/page/router'
 export {
   createDefaultWxsCompiler,
   createWxsRuntime,
-} from '@tiny/wxs-runtime'
+} from '@tiny-devkit/wxs-runtime'
 export type {
   WxsCompile,
   WxsErrorContext,
@@ -53,4 +53,4 @@ export type {
   WxsRuntime,
   WxsRuntimeHost,
   WxsValues,
-} from '@tiny/wxs-runtime'
+} from '@tiny-devkit/wxs-runtime'

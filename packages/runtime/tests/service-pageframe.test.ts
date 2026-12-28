@@ -1,12 +1,12 @@
 import { afterAll, describe, expect, test } from 'vitest'
-import { TmplGroup } from '@tiny/template-compiler'
+import { TmplGroup } from '@tiny-devkit/template-compiler'
 import {
   WECHAT_RUNTIME_COMPATIBILITY,
   type Manifest,
   type PageArtifact,
-} from '@tiny/manifest'
-import { createInMemoryTransportPair } from '@tiny/bridge'
-import type { TransportFrame } from '@tiny/bridge'
+} from '@tiny-devkit/manifest'
+import { createInMemoryTransportPair } from '@tiny-devkit/bridge'
+import type { TransportFrame } from '@tiny-devkit/bridge'
 import { TREE_PROTOCOL } from '../src/tree-protocol/protocol'
 import { createTestHost } from './support/host'
 import { createHarnessRenderConnector } from './helpers/render-connector'

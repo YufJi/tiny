@@ -1,5 +1,5 @@
 {
-  "name": "@tiny/bridge",
+  "name": "@tiny-devkit/bridge",
   "version": "1.0.0",
   "description": "A bridge package for the project",
   "files": ["dist"],

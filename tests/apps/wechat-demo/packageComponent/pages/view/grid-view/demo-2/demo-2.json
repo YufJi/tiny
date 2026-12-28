@@ -1,6 +1,0 @@
-{
-    "usingComponents": {
-      "grid-tile": "../../../../../components/grid-tile/index"
-    },
-    "componentFramework": "glass-easel"
-  }

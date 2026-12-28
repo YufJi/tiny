@@ -1,4 +1,4 @@
-import { WORKLET_SYMBOLS } from '@tiny/manifest'
+import { WORKLET_SYMBOLS } from '@tiny-devkit/manifest'
 
 const FRAME_MS = 16
 

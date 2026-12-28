@@ -1027,13 +1027,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tiny-desktop-skyline-embedder"
-version = "0.1.0"
-dependencies = [
- "tiny-skyline-ffi",
-]
-
-[[package]]
 name = "tiny-host-core"
 version = "0.1.0"
 dependencies = [
@@ -1073,6 +1066,14 @@ dependencies = [
  "float-pigment-layout",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "tiny-skyline-css-wasm"
+version = "0.1.0"
+dependencies = [
+ "tiny-skyline-core",
+ "wasm-bindgen",
 ]
 
 [[package]]

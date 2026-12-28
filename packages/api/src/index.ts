@@ -47,7 +47,7 @@ export type {
   SyncApiHandlers,
   SystemInfo,
 } from './host'
-export type { AssetUrlResolver } from '@tiny/manifest'
+export type { AssetUrlResolver } from '@tiny-devkit/manifest'
 export { animationToStyle } from './animation'
 export type { AnimationAction, AnimationExport, AnimationStyle } from './animation'
 export type {

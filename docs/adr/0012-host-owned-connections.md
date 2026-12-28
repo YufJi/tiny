@@ -10,11 +10,11 @@ and supersedes the injection model described in
 
 After system/storage state moved to the host (ADR-0011), the service thread
 still constructed its own `BridgeConnection` and built the `ServiceApiContext`
-handed to `@tiny/api`. That left the dependency direction muddy:
+handed to `@tiny-devkit/api`. That left the dependency direction muddy:
 
-- `@tiny/api` imported `ServiceApiContext`, `MiniProgramApiHost`,
+- `@tiny-devkit/api` imported `ServiceApiContext`, `MiniProgramApiHost`,
   `ServiceCanvasAdapter`, `ServiceTabBar`-shaped types and asset path helpers
-  from `@tiny/runtime`, so the API table depended on the kernel it is injected
+  from `@tiny-devkit/runtime`, so the API table depended on the kernel it is injected
   into.
 - `ServiceThreadOptions` carried host capabilities (`canvas`,
   `resolveAssetUrl`, `syncHost`) that the runtime only forwarded into the API
@@ -34,7 +34,7 @@ handed to `@tiny/api`. That left the dependency direction muddy:
   - `TreeThreadOptions.connection`
   The runtime no longer imports `BridgeConnection` for construction and no
   longer sets service/render capabilities itself; the entry does.
-- **`@tiny/api` owns the API context.** `WeixinApiContext` includes the
+- **`@tiny-devkit/api` owns the API context.** `WeixinApiContext` includes the
   connection, host facts (`syncHost`, `canvas`, `resolveAssetUrl`,
   `themeListeners`) and runtime state accessors (`getActivePage`,
   `getCurrentPagePath`, `pageId`, `tabBar`, `setNextPageEventChannel`). The host
@@ -42,10 +42,10 @@ handed to `@tiny/api`. That left the dependency direction muddy:
   not exist yet, then calls `createApiHost(context, extensions)`. The resolved
   table is passed to the kernel as `ServiceThreadOptions.apiHost`; the kernel
   installs it verbatim.
-- **No `@tiny/api` → `@tiny/runtime` dependency.** Canvas/query/tabBar/sync
+- **No `@tiny-devkit/api` → `@tiny-devkit/runtime` dependency.** Canvas/query/tabBar/sync
   types and host-facing contracts (`SystemInfo`, `StorageValues`,
-  `HostApiHandlers`) move to `@tiny/api`; `AssetUrlResolver` and the pure
-  asset-path helpers move to `@tiny/manifest` so both sides can use them
+  `HostApiHandlers`) move to `@tiny-devkit/api`; `AssetUrlResolver` and the pure
+  asset-path helpers move to `@tiny-devkit/manifest` so both sides can use them
   without importing each other. The test-only `RuntimeHostOptions` /
   `RenderThreadConnector` move into the in-memory test host.
   `pnpm check:runtime-layers` now fails if the API package imports the runtime
@@ -62,12 +62,12 @@ handed to `@tiny/api`. That left the dependency direction muddy:
 
 ## Consequences
 
-- The dependency graph is explicit: `hosts/* → @tiny/api + @tiny/runtime`;
-  `@tiny/api → @tiny/bridge + @tiny/manifest`;
-  `@tiny/runtime → @tiny/bridge + @tiny/manifest + glass-easel`. The host is
+- The dependency graph is explicit: `hosts/* → @tiny-devkit/api + @tiny-devkit/runtime`;
+  `@tiny-devkit/api → @tiny-devkit/bridge + @tiny-devkit/manifest`;
+  `@tiny-devkit/runtime → @tiny-devkit/bridge + @tiny-devkit/manifest + glass-easel`. The host is
   the only composition point.
 - The kernel no longer knows canvas, asset URLs, the synchronous channel or the
-  API context. Adding a `wx.*` API touches `@tiny/api` and the host entry that
+  API context. Adding a `wx.*` API touches `@tiny-devkit/api` and the host entry that
   supplies its host facts.
 - Host entries must create connections and expose the runtime accessors the API
   context needs. Late binding keeps the previous initialization order: the API

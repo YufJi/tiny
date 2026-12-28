@@ -1,5 +1,5 @@
-import { DIAGNOSTIC_CODES, TINY_ENGINE_NAMING, type Manifest } from '@tiny/manifest'
-import type { BridgeConnection } from '@tiny/bridge'
+import { DIAGNOSTIC_CODES, TINY_ENGINE_NAMING, type Manifest } from '@tiny-devkit/manifest'
+import type { BridgeConnection } from '@tiny-devkit/bridge'
 import { cloneJsonSafe } from '../../shared/data'
 import { MiniProgramPageInstance, type PageLifecycleName } from './instance'
 import type { MiniProgramPageRegistry } from './registry'

@@ -1,5 +1,5 @@
-import { BridgeConnection } from '@tiny/bridge'
-import type { Transport } from '@tiny/bridge'
+import { BridgeConnection } from '@tiny-devkit/bridge'
+import type { Transport } from '@tiny-devkit/bridge'
 
 /** Test-side render entry: the host owns the connection, like the browser/iOS entries. */
 export function createRenderConnection(transport: Transport): BridgeConnection {

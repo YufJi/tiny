@@ -6,7 +6,7 @@ export default defineConfig({
     // Use manifest sources so the library build does not bundle the CommonJS
     // manifest output (named re-exports are not statically analyzable there).
     alias: {
-      '@tiny/manifest': path.resolve(__dirname, '../../packages/manifest/src/index.ts'),
+      '@tiny-devkit/manifest': path.resolve(__dirname, '../../packages/manifest/src/index.ts'),
     },
   },
   build: {
@@ -16,7 +16,7 @@ export default defineConfig({
       fileName: (format) => (format === 'es' ? 'index.js' : 'index.cjs'),
     },
     rollupOptions: {
-      external: ['glass-easel', '@tiny/runtime'],
+      external: [/^@tiny-devkit\/runtime(\/|$)/],
     },
     minify: false,
     sourcemap: true,

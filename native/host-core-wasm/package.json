@@ -1,8 +1,13 @@
 {
-  "name": "@tiny/host-core-wasm",
+  "name": "@tiny-devkit/host-core-wasm",
   "version": "0.1.0",
-  "private": true,
   "description": "WebAssembly bindings for the shared Tiny HostCore",
+  "files": [
+    "pkg/tiny_host_core_wasm.js",
+    "pkg/tiny_host_core_wasm.d.ts",
+    "pkg/tiny_host_core_wasm_bg.wasm",
+    "pkg/tiny_host_core_wasm_bg.wasm.d.ts"
+  ],
   "main": "./pkg/tiny_host_core_wasm.js",
   "types": "./pkg/tiny_host_core_wasm.d.ts",
   "exports": {
@@ -13,8 +18,8 @@
     }
   },
   "scripts": {
-    "build": "wasm-pack build . --release --target web --out-dir pkg --no-opt",
-    "dev": "wasm-pack build . --dev --target web --out-dir pkg --no-opt"
+    "build": "wasm-pack build . --release --target web --out-dir pkg --no-opt && node -e \"require('node:fs').rmSync('pkg/.gitignore', { force: true })\"",
+    "dev": "wasm-pack build . --dev --target web --out-dir pkg --no-opt && node -e \"require('node:fs').rmSync('pkg/.gitignore', { force: true })\""
   },
   "devDependencies": {
     "wasm-pack": "0.15.2"

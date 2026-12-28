@@ -1,5 +1,5 @@
-import type { Manifest } from '@tiny/manifest'
-import type { WxsModuleTable } from '@tiny/wxs-runtime'
+import type { Manifest } from '@tiny-devkit/manifest'
+import type { WxsModuleTable } from '@tiny-devkit/wxs-runtime'
 import type { NormalizedComponentDefinition } from '../../component/definition/types'
 import type { MiniProgramComponentSchema } from '../../component/schema'
 import {

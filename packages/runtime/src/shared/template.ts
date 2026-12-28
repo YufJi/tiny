@@ -1,4 +1,4 @@
-import type { WxsModuleTable } from '@tiny/wxs-runtime'
+import type { WxsModuleTable } from '@tiny-devkit/wxs-runtime'
 
 export type TemplateGroupList = Record<string, unknown>
 

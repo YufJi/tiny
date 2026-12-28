@@ -1,7 +1,0 @@
-{
-  "component": true,
-  "styleIsolation": "isolated",
-  "usingComponents": {
-    "case-frame": "/components/case-frame/index"
-  }
-}

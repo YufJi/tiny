@@ -1,31 +1,33 @@
 # Context Map
 
-Each package is a bounded context. Read only the contexts relevant to the current task; package-level `CONTEXT.md` files are created lazily by `/domain-modeling`.
+`tiny-devkit/tiny` is the host-independent core engine repository. Host adapters, developer tools, conformance fixtures, and the documentation site live in sibling repositories under `tiny-devkit`:
+
+- `tiny-devkit/tiny-web`: Web host (`@tiny-devkit/host-web`), Web SDK (`@tiny-devkit/web-sdk`), web embed example
+- `tiny-devkit/tiny-ios`: `TinyKit` Swift Package, `TinyHost` app, `@tiny-devkit/host-ios`
+- `tiny-devkit/tiny-devtool`: CLI (`@tiny-devkit/cli`), Web DevTools, Electron Desktop DevTools, desktop Skyline embedder
+- `tiny-devkit/tiny-tests`: conformance fixtures, browser acceptance harness, WeChat 3.17.5 parity scripts
+- `tiny-devkit/tiny-website`: documentation site and online playground
+
+Each core package is a bounded context:
 
 | Context | Path | Scope |
 | --- | --- | --- |
 | Bridge | `packages/bridge` | Versioned runtime protocol, transport, batching, and diagnostics boundary |
-| CLI | `tools/cli` | Active glass-easel compiler and runtime manifest producer |
+| Compiler | `packages/compiler` | Host-independent glass-easel project compiler and runtime manifest producer |
+| CSS Units | `packages/css-units` | `rpx` and style unit helpers |
 | Manifest | `packages/manifest` | Artifact/manifest contract shared by compiler and runtime |
-| Devtool | `apps/devtool` | Runtime debugger UI and host orchestration |
 | Runtime | `packages/runtime` | Host-independent runtime core: service logic tree, render tree protocol, host orchestration |
 | WeChat API Table | `packages/api` | WeChat-compatible `wx.*` implementation over the runtime's `ServiceApiContext`; injected by hosts |
 | Stylesheet Compiler | `packages/stylesheet-compiler` | Stylesheet compilation and scoping |
 | Template Compiler | `packages/template-compiler` | Template compilation |
-| Test Host | `tests/host` | Standalone Vite host for test apps and acceptance |
-| Test Apps | `tests/apps` | Mini-program fixtures used by acceptance |
-| Web Host | `hosts/web` | iframe/MessageChannel/DOM canvas and DOM render tree host adapters |
+| WXS Runtime | `packages/wxs-runtime` | Host-independent WXS evaluation runtime |
 | Shared Behaviors | `components/behaviors` | Glass-easel behaviors shared by WebView and Skyline built-in components |
-| Web Components | `components/web` | Web/DOM implementations of mini-program built-in tags used by the render tree |
-| Skyline Components | `components/skyline` | Skyline built-in component definitions, UA styles, and Worklet event helpers for client hosts |
-| Web SDK | `sdks/web` | Public Web embedding facade: program lifecycle, default host API handlers, artifact loading, capabilities and embedded runtime threads |
-| Skyline Flutter SDK | `sdks/flutter/skyline_flutter` | 6-layer Flutter Skyline renderer consuming binary `RenderOp` v1 batches via `dart:ffi` |
-| Desktop Devtool | `apps/devtool-desktop` | Electron hybrid desktop DevTools hosting WebView and headless Skyline Flutter Embedder |
-| iOS SDK | `ios/TinyKit` | Embeddable Swift Package: `TinyProgram`/`TinyProgramView`, HostCore runtime, JSCore service, WKWebView and Skyline Flutter render surfaces |
-| iOS App | `ios/TinyHost` | Sample SwiftUI app, Xcode project, launcher/registry, build and simulator scripts |
-| iOS Host Package | `hosts/ios` | One Vite package: `src/service` engine + `src/web` native render entry |
-| Native HostCore | `native/host-core` | Shared Rust host semantics (ADR-0009): bridge, page stack, routing; Android deferred |
-| Native Skyline Core | `native/skyline-core` | Pure Rust Skyline engine: CSS resolution, `float-pigment-forest` layout, animations, Worklets, hit-testing, and binary `RenderOp` v1 |
-| Native Skyline FFI | `native/skyline-ffi` | Pure C ABI (`tiny_skyline_ffi.h`) bridging `tiny-skyline-core` to Dart, iOS Swift, and Desktop N-API |
-| Desktop Skyline Embedder | `native/desktop-skyline-embedder` | Headless `flutter_embedder.h` host, ping-pong TSFM shared frame buffer, and zero-dep Node-API addon |
-| Website | `website` | React + Vite site shell; page content lives in `docs/site` |
+| Web Components | `components/web` | Standard WebView/DOM implementations of mini-program built-in tags |
+| Skyline Components | `components/skyline` | Skyline built-in component definitions, UA styles, and Worklet event helpers |
+| Skyline Flutter Renderer | `renderers/skyline-flutter` | Platform-independent 6-layer Flutter Skyline renderer consuming binary `RenderOp` v1 batches via `dart:ffi` |
+| Native HostCore | `native/host-core` | Shared Rust host semantics (ADR-0009): bridge, page stack, routing |
+| Native HostCore WASM | `native/host-core-wasm` | Thin `wasm-bindgen` ABI for `tiny-host-core` |
+| Native HostCore FFI | `native/host-core-ffi` | Thin UniFFI bindings for `tiny-host-core` + `tiny-skyline-ffi` |
+| Native Skyline Core | `native/skyline-core` | Pure Rust Skyline engine: CSS resolution, `float-pigment-forest` layout, animations, Worklets, hit-testing, binary `RenderOp` v1 |
+| Native Skyline CSS WASM | `native/skyline-css-wasm` | Thin `wasm-bindgen` ABI for compile-time `.fpcssb` binary stylesheet compilation |
+| Native Skyline FFI | `native/skyline-ffi` | Pure C ABI (`tiny_skyline_ffi.h`) bridging `tiny-skyline-core` to Dart, iOS Swift, Android JNI, and desktop hosts |

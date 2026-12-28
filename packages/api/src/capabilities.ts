@@ -2,7 +2,7 @@ import {
   BUILTIN_COMPONENT_ATTRIBUTES,
   BUILTIN_COMPONENT_COMMON_ATTRIBUTES,
   BUILTIN_COMPONENT_TAGS,
-} from '@tiny/manifest'
+} from '@tiny-devkit/manifest'
 import type {
   CanIUseCapabilities,
   CanIUseCapabilityNode,
@@ -20,7 +20,7 @@ import type {
  *   shapes it composes;
  * - class/namespace members are the objects this runtime returns;
  * - component attributes are generated from the real built-in definitions in
- *   `@tiny/manifest` (`builtin-capabilities.ts`), never hand-copied. They mean
+ *   `@tiny-devkit/manifest` (`builtin-capabilities.ts`), never hand-copied. They mean
  *   "the built-in component defines this WXML attribute".
  *
  * Host-owned behavior is deliberately NOT declared. A host may accept an API

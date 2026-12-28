@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 /**
- * Pack the public @tiny package closure for local/offline distribution.
+ * Pack the publishable @tiny-devkit core package closure for local/offline or
+ * private registry distribution.
  *
- * This repository does not publish to the public npm registry. Packages are
- * listed in dependency order so an internal registry or archive can consume
- * them in a deterministic order. `@tiny/host-core-wasm` is intentionally
- * absent: the web SDK embeds its wasm.
+ * Packages are listed in topological dependency order so an internal registry
+ * or archive can install them deterministically.
  */
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -15,19 +14,21 @@ import { fileURLToPath } from 'node:url'
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const PNPM = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm'
 
-const PACKAGE_DIRS = [
+const CORE_PACKAGE_DIRS = [
   'packages/css-units',
   'packages/manifest',
   'packages/bridge',
   'packages/wxs-runtime',
   'packages/stylesheet-compiler',
   'packages/template-compiler',
+  'native/skyline-css-wasm',
+  'packages/compiler',
   'packages/api',
   'packages/runtime',
+  'components/behaviors',
   'components/web',
-  'hosts/web',
-  'sdks/web',
-  'tools/cli',
+  'components/skyline',
+  'native/host-core-wasm',
 ]
 
 const USAGE = `Usage:
@@ -61,15 +62,21 @@ function parseArgs(argv) {
 }
 
 function readPackage(packageDir) {
-  const manifestPath = path.join(rootDir, packageDir, 'package.json')
+  const fullDir = path.join(rootDir, packageDir)
+  const manifestPath = path.join(fullDir, 'package.json')
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
   if (manifest.private) {
     throw new Error(`${manifest.name} is still private; remove "private": true before packing`)
   }
-  if (!fs.existsSync(path.join(rootDir, packageDir, 'dist'))) {
+  const hasDist = fs.existsSync(path.join(fullDir, 'dist'))
+  const hasPkg = fs.existsSync(path.join(fullDir, 'pkg'))
+  if (!hasDist && !hasPkg) {
     throw new Error(
-      `${manifest.name} has no dist directory; run "pnpm build:glass-easel" first`,
+      `${manifest.name} has no built output (dist/ or pkg/); run "pnpm build" first`,
     )
+  }
+  if (hasPkg) {
+    fs.rmSync(path.join(fullDir, 'pkg/.gitignore'), { force: true })
   }
   return manifest
 }
@@ -90,7 +97,7 @@ function pack(options) {
   fs.rmSync(options.out, { recursive: true, force: true })
   fs.mkdirSync(options.out, { recursive: true })
   const packed = []
-  for (const packageDir of PACKAGE_DIRS) {
+  for (const packageDir of CORE_PACKAGE_DIRS) {
     const manifest = readPackage(packageDir)
     runPnpm(['pack', '--pack-destination', options.out], path.join(rootDir, packageDir))
     const tarball = path.join(options.out, tarballName(manifest))
@@ -99,7 +106,7 @@ function pack(options) {
     }
     packed.push(path.relative(rootDir, tarball))
   }
-  console.log(`\nPacked ${packed.length} packages into ${path.relative(rootDir, options.out)}:`)
+  console.log(`\nPacked ${packed.length} core packages into ${path.relative(rootDir, options.out)}:`)
   for (const file of packed) console.log(`  ${file}`)
 }
 

@@ -1,4 +1,4 @@
-import { DIAGNOSTIC_CODES, TINY_ENGINE_NAMING } from '@tiny/manifest'
+import { DIAGNOSTIC_CODES, TINY_ENGINE_NAMING } from '@tiny-devkit/manifest'
 import type { LogicBackendElement } from '../logic-tree/backend'
 import type { LogicTreeAdapter } from '../logic-tree/adapter'
 import { findLogicNodeByElement } from '../logic-tree/backend'
@@ -16,7 +16,7 @@ import { queryLogicNodes } from '../logic-tree/query'
  *
  * The descriptor is built service-side because that is where the logic tree,
  * the page/component data and the methods live. The compiler-side wrapper
- * (`Q.C` in `@tiny/template-compiler`) only knows the element the listener is
+ * (`Q.C` in `@tiny-devkit/template-compiler`) only knows the element the listener is
  * attached to, so it asks this host for the descriptor through a global hook.
  */
 

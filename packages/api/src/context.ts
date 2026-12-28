@@ -1,13 +1,13 @@
-import type { BridgeConnection } from '@tiny/bridge'
+import type { BridgeConnection } from '@tiny-devkit/bridge'
 import type { GlobalEventHub } from './global-events'
-import type { AssetUrlResolver, NativeWorkletHost } from '@tiny/manifest'
+import type { AssetUrlResolver, NativeWorkletHost } from '@tiny-devkit/manifest'
 
-export type { NativeWorkletHost } from '@tiny/manifest'
+export type { NativeWorkletHost } from '@tiny-devkit/manifest'
 
 /**
  * The `wx.*` API table and the capabilities it runs against.
  *
- * This package owns the contract: `@tiny/api` never imports `@tiny/runtime`.
+ * This package owns the contract: `@tiny-devkit/api` never imports `@tiny-devkit/runtime`.
  * The host entry (`hosts/web`, `hosts/ios`) creates the connection and composes
  * this context from host facts plus late-bound runtime accessors, then passes
  * the resulting table to the runtime for installation.

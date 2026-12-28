@@ -1,5 +1,5 @@
-import type * as glassEasel from '@tiny/runtime/glass-easel'
-import { createSharedBehaviors, type SharedBehaviors } from '@tiny/components-behaviors'
+import type * as glassEasel from '@tiny-devkit/runtime/glass-easel'
+import { createSharedBehaviors, type SharedBehaviors } from '@tiny-devkit/components-behaviors'
 
 const cache = new WeakMap<glassEasel.ComponentSpace, SharedBehaviors>()
 

@@ -1,4 +1,4 @@
-import type { Manifest } from '@tiny/manifest'
+import type { Manifest } from '@tiny-devkit/manifest'
 import type { RuntimeTabBarState } from '../../shared/diagnostics'
 import type { TabBarApi } from '../api/types'
 import { normalizeRoutePath } from '../page/route'

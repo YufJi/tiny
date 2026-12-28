@@ -1,5 +1,5 @@
 {
-  "name": "@tiny/template-compiler",
+  "name": "@tiny-devkit/template-compiler",
   "version": "1.0.0",
   "description": "Glass-easel template compiler Node.js implementation - WXML to JavaScript code generator",
   "files": ["dist"],
@@ -26,14 +26,14 @@
     "glass-easel"
   ],
   "devDependencies": {
-    "@tiny/wxs-runtime": "workspace:*",
+    "@tiny-devkit/wxs-runtime": "workspace:*",
     "typescript": "^6.0.3",
     "vite": "^5.4.21",
     "vitest": "^1.6.1"
   },
   "dependencies": {
-    "@tiny/css-units": "workspace:*",
-    "@tiny/manifest": "workspace:*",
+    "@tiny-devkit/css-units": "workspace:*",
+    "@tiny-devkit/manifest": "workspace:*",
     "acorn": "^8.19.0",
     "magic-string": "^1.4.5"
   }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { WECHAT_RUNTIME_COMPATIBILITY } from '@tiny/manifest'
+import { WECHAT_RUNTIME_COMPATIBILITY } from '@tiny-devkit/manifest'
 import {
   BUILTIN_BEHAVIOR_NAMES,
   builtinBehaviorId,

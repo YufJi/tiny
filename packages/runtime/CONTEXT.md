@@ -54,7 +54,7 @@ property installation.
   page roots): the adapter resolves lifetimes, observers and relation handlers
   to the component, while template events keep the caller proxy, so defining the
   properties on the component instance covers both `this` shapes.
-- `EventChannel` lives in `@tiny/api` (`event-channel.ts`); the host wires
+- `EventChannel` lives in `@tiny-devkit/api` (`event-channel.ts`); the host wires
   `ServiceThreadRuntime.setNextPageEventChannel` into the API context, and the
   kernel carries the page side through `ServicePageStack`. It is bound before
   the host call (the page runs `onLoad` while the call is in flight) and
@@ -62,7 +62,7 @@ property installation.
 
 ## Glossary
 
-- **Runtime**: the host-independent `@tiny/runtime` core. It owns the two tree
+- **Runtime**: the host-independent `@tiny-devkit/runtime` core. It owns the two tree
   entries and the protocol between them; browsers and native containers are
   supplied by hosts.
 - **Service logic tree**: glass-easel `ComponentSpace` plus the Tiny recording
@@ -72,7 +72,7 @@ property installation.
   WXS expression evaluation, and event dispatch, emitting initial and incremental
   `NodeOperation` streams to the host render mirror (with per-page `selectBackend`
   supporting Shadow mode for WebView and Composed mode for Skyline client hosts;
-  Worklet symbols and `NativeWorkletHost` live in `@tiny/manifest`).
+  Worklet symbols and `NativeWorkletHost` live in `@tiny-devkit/manifest`).
 - **Trait behavior**: a service-only `Behavior.trait()` identity implemented
   through `implement()` on a behavior/component. Glass-easel owns the
   `TraitBehavior`/`TraitGroup`; Tiny maps the token at definition registration
@@ -129,9 +129,9 @@ property installation.
   `tree.event` / `tree.wxsEffect` / `tree.ready` / `tree.pageReady` / `tree.ack` routing
   lives in `inbound.ts`; render-side query/animation RPCs live in `rpc.ts`. The
   page stack sees the bridge only as `ServiceRenderPort`.
-- **Core entry**: `@tiny/runtime`, whose explicit public barrel must remain free
+- **Core entry**: `@tiny-devkit/runtime`, whose explicit public barrel must remain free
   of browser globals.
-- **Web host**: `@tiny/host-web` (`hosts/web`), which owns iframes, message
+- **Web host**: `@tiny-devkit/host-web` (`hosts/web`), which owns iframes, message
   ports, DOM canvas, the DOM render tree / WebView render entry, page
   visibility, and the devtool overlay.
 - **Render thread connector**: `RenderThreadConnector` lets a host create one
@@ -162,21 +162,21 @@ property installation.
   It is not kernel code: the host entry creates the connection, composes the
   `ApiContext` and passes the assembled table through
   `ServiceThreadOptions.apiHost`; the standard WeChat-compatible table ships in
-  `@tiny/api`. The kernel owns only the global namespace and the
+  `@tiny-devkit/api`. The kernel owns only the global namespace and the
   unsupported-API fallback, so adding an API never changes runtime semantics.
-- **API context**: `ApiContext` in `@tiny/api` — bridge connection, page
+- **API context**: `ApiContext` in `@tiny-devkit/api` — bridge connection, page
   identity, tabBar, canvas, asset resolution and diagnostics. Synchronous calls
   use `connection.callSync`, backed by the host-injected global handle. The host entry builds it from host facts plus late-bound runtime
-  accessors (`activePage`, `tabBar`, `setNextPageEventChannel`). `@tiny/api`
-  must not import `@tiny/runtime`; host contracts (`SystemInfo`, `StorageValues`,
-  `HostApiHandlers`) live in `@tiny/api`, and shared pure helpers live in
-  `@tiny/manifest`. The runtime stores no system-info or storage snapshot: hosts
+  accessors (`activePage`, `tabBar`, `setNextPageEventChannel`). `@tiny-devkit/api`
+  must not import `@tiny-devkit/runtime`; host contracts (`SystemInfo`, `StorageValues`,
+  `HostApiHandlers`) live in `@tiny-devkit/api`, and shared pure helpers live in
+  `@tiny-devkit/manifest`. The runtime stores no system-info or storage snapshot: hosts
   own those facts.
 - **Built-in components**: host-owned render components for mini-program tags
   such as `view`, `text`, `image`, `button`, and `input`. The service logic tree
   emits only semantic tags; the web host supplies `tiny-*` implementations and
   CSS, and a native host supplies its own `TreeRenderer` views. The factory and
-  its host context live with the implementation in `@tiny/components-web`;
+  its host context live with the implementation in `@tiny-devkit/components-web`;
   the runtime does not re-export a built-in component contract.
 - **Runtime compatibility**: manifest-provided API namespace/aliases,
   registration globals, behavior scheme, and legacy opaque globals. These affect

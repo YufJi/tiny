@@ -1,11 +1,11 @@
 import { bootTreeThread, type TreeRenderer, type TreeThreadOptions } from '../../src/render/thread'
-import type { Manifest } from '@tiny/manifest'
+import type { Manifest } from '@tiny-devkit/manifest'
 import type { StyleLoader, TemplateRegistry } from '../../src/shared/template'
 import { lastLogicTree, provideHarnessConfig } from './split-service'
 import { createRenderConnection } from './render-connection'
 
 export type SplitTreeHarnessOptions = {
-  transport: import('@tiny/bridge').Transport
+  transport: import('@tiny-devkit/bridge').Transport
   manifest: Manifest
   artifacts: { templates: TemplateRegistry }
   initialPath?: string

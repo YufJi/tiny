@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'vitest'
-import { TmplGroup } from '@tiny/template-compiler'
+import { TmplGroup } from '@tiny-devkit/template-compiler'
 import {
   WECHAT_RUNTIME_COMPATIBILITY,
   type Manifest,
   type PageArtifact,
-} from '@tiny/manifest'
+} from '@tiny-devkit/manifest'
 import { LogicTreeAdapter } from '../src/service/logic-tree/adapter'
 import type { RenderElement, RenderNode } from '../src/tree-protocol/protocol'
 

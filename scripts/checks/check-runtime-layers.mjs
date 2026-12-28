@@ -188,7 +188,7 @@ const apiViolations = []
 for (const file of collectFiles(apiSrcDir)) {
   const relativeApi = path.relative(apiSrcDir, file).split(path.sep).join('/')
   for (const specifier of readImports(file)) {
-    if (specifier === '@tiny/runtime' || specifier.startsWith('@tiny/runtime/')) {
+    if (specifier === '@tiny-devkit/runtime' || specifier.startsWith('@tiny-devkit/runtime/')) {
       apiViolations.push(`${relativeApi} imports ${specifier}`)
     }
   }
@@ -197,12 +197,12 @@ const apiPackage = JSON.parse(
   fs.readFileSync(path.join(rootDir, 'packages/api/package.json'), 'utf8'),
 )
 for (const field of ['dependencies', 'devDependencies']) {
-  if (apiPackage[field]?.['@tiny/runtime']) {
-    apiViolations.push(`packages/api/package.json has @tiny/runtime in ${field}`)
+  if (apiPackage[field]?.['@tiny-devkit/runtime']) {
+    apiViolations.push(`packages/api/package.json has @tiny-devkit/runtime in ${field}`)
   }
 }
 if (apiViolations.length > 0) {
-  console.error('API boundary is broken (@tiny/api must not depend on @tiny/runtime):')
+  console.error('API boundary is broken (@tiny-devkit/api must not depend on @tiny-devkit/runtime):')
   for (const violation of apiViolations) console.error(`  ${violation}`)
   process.exit(1)
 }
@@ -220,4 +220,4 @@ const layers = [
 ]
 console.log('Runtime layer boundaries OK:')
 for (const line of layers) console.log(`  ${line}`)
-console.log('API boundary OK: @tiny/api depends on @tiny/bridge + @tiny/manifest only.')
+console.log('API boundary OK: @tiny-devkit/api depends on @tiny-devkit/bridge + @tiny-devkit/manifest only.')

@@ -1,5 +1,5 @@
-import type { BridgeConnection, ProtocolMessage } from '@tiny/bridge'
-import { DIAGNOSTIC_CODES } from '@tiny/manifest'
+import type { BridgeConnection, ProtocolMessage } from '@tiny-devkit/bridge'
+import { DIAGNOSTIC_CODES } from '@tiny-devkit/manifest'
 import type { LogicTreeAdapter } from '../logic-tree/adapter'
 import type {
   ViewEventPayload,

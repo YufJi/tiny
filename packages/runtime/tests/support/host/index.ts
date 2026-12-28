@@ -1,5 +1,5 @@
-import { BridgeConnection } from '@tiny/bridge'
-import { DIAGNOSTIC_CODES } from '@tiny/manifest'
+import { BridgeConnection } from '@tiny-devkit/bridge'
+import { DIAGNOSTIC_CODES } from '@tiny-devkit/manifest'
 import { CANVAS_CONTROL, PAGE_CONTROL, QUERY_CONTROL, RUNTIME_CONTROL, TREE_PROTOCOL } from '../../../src/tree-protocol/protocol'
 import type { RuntimeHostOptions } from './types'
 import { createHostApiRegistry, createHostSyncChannel, registerHostApiHandlers } from './api'
@@ -70,7 +70,7 @@ const RENDER_PAGE_EVENTS = ['scroll', 'reachBottom', 'pullDownRefresh'] as const
  * Test-only in-memory host adapter.
  *
  * Production hosts use Rust HostCore (`WasmBrowserHost` / iOS
- * `HostCoreRuntime`). This adapter is not exported by @tiny/runtime and must
+ * `HostCoreRuntime`). This adapter is not exported by @tiny-devkit/runtime and must
  * never be used by a shipped host.
  */
 export function createTestHost(options: RuntimeHostOptions): TestRuntimeHost {

@@ -1,5 +1,5 @@
 //! Pure C ABI shared between Rust `tiny-skyline-core`, Dart `dart:ffi`
-//! (`sdks/flutter/skyline_flutter`), iOS Swift (`TinyKit`), Android JNI, and Desktop N-API.
+//! (`renderers/skyline-flutter`), iOS Swift (`TinyKit`), Android JNI, and Desktop N-API.
 //!
 //! Organized by domain:
 //! - `abi`: C ABI constants, error codes, `#[repr(C)]` structs, callback typedefs

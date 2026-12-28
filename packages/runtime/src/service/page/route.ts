@@ -1,4 +1,4 @@
-import type { PageArtifact } from '@tiny/manifest'
+import type { PageArtifact } from '@tiny-devkit/manifest'
 import type { RuntimeManifest } from '../../shared/manifest'
 import type { MiniProgramPageInstance } from './instance'
 import { resolveComponentReference } from '../../shared/path'

@@ -8,7 +8,7 @@ export default defineConfig({
       fileName: (format) => (format === 'es' ? 'index.js' : 'index.cjs'),
     },
     rollupOptions: {
-      external: ['@tiny/css-units', '@tiny/manifest', '@tiny/runtime', '@tiny/runtime/glass-easel'],
+      external: ['@tiny-devkit/css-units', '@tiny-devkit/manifest', '@tiny-devkit/runtime', '@tiny-devkit/runtime/glass-easel'],
     },
     minify: false,
     sourcemap: true,

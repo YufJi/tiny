@@ -1,4 +1,4 @@
-import { WORKLET_SYMBOLS } from '@tiny/manifest'
+import { WORKLET_SYMBOLS } from '@tiny-devkit/manifest'
 import { EASING, describeEasingForNative } from './easing'
 import { isAnimationRunner, type AnimationRunner } from './js-driver'
 

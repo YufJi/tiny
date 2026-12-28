@@ -4,7 +4,7 @@ import {
   TINY_ENGINE_NAMING,
   type Manifest,
   type PageArtifact,
-} from '@tiny/manifest'
+} from '@tiny-devkit/manifest'
 import type { LogicBackendElement } from '../backend'
 import { queryLogicNodes } from '../query'
 import type { InspectNode } from '../inspect'

@@ -1,7 +1,0 @@
-function tap(event, ins) {
-  ins.callMethod('record', 'probe-tap:' + ins.getDataset().local)
-}
-
-module.exports = {
-  tap: tap,
-}

@@ -1,7 +1,7 @@
 import type { BuiltinContext, BuiltinDefinition } from '../../types'
 import { builtinDefinitionName } from '../../tags'
 import { bindHostListeners, unbindHostListeners } from '../../behaviors'
-import { DIAGNOSTIC_CODES } from '@tiny/manifest'
+import { DIAGNOSTIC_CODES } from '@tiny-devkit/manifest'
 
 /** `<navigator open-type>` → the render host action it asks for. */
 const OPEN_TYPE_ACTIONS = {

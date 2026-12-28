@@ -62,12 +62,12 @@ Rules:
 
 ## Consequences
 
-- The package's public entry remains `@tiny/runtime` plus
-  `@tiny/runtime/glass-easel`; internal file paths are free to move.
+- The package's public entry remains `@tiny-devkit/runtime` plus
+  `@tiny-devkit/runtime/glass-easel`; internal file paths are free to move.
 - Runtime tests import the new owners directly.
 - ADR-0006's original `tree/logic` and `tree/render` paths are historical.
 - The split-tree protocol remains in the runtime package; it is not moved to
-  the transport-only `@tiny/bridge`.
+  the transport-only `@tiny-devkit/bridge`.
 
 ## Non-goals
 

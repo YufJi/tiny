@@ -2,8 +2,8 @@ import {
   getGlobalNativeWorkletHost,
   serializeWorkletClosure,
   type CompiledWorkletFn,
-} from '@tiny/manifest'
-import type * as glassEasel from '@tiny/runtime/glass-easel'
+} from '@tiny-devkit/manifest'
+import type * as glassEasel from '@tiny-devkit/runtime/glass-easel'
 
 /**
  * Bind/unbind a compiled `worklet:*` event callback on the native UI-thread

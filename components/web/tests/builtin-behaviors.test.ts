@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from 'vitest'
-import * as glassEasel from '@tiny/runtime/glass-easel'
-import { DEFAULT_BEHAVIOR_SCHEME } from '@tiny/manifest'
-import { BUILTIN_BEHAVIOR_NAMES } from '@tiny/runtime'
+import * as glassEasel from '@tiny-devkit/runtime/glass-easel'
+import { DEFAULT_BEHAVIOR_SCHEME } from '@tiny-devkit/manifest'
+import { BUILTIN_BEHAVIOR_NAMES } from '@tiny-devkit/runtime'
 import {
   createBuiltinBehaviors,
   getPublicBuiltinBehaviors,

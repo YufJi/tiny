@@ -1,5 +1,5 @@
 {
-  "name": "@tiny/components-web",
+  "name": "@tiny-devkit/components-web",
   "version": "0.1.0",
   "description": "Web/DOM implementations of the Tiny mini-program built-in components (host package, not runtime core)",
   "files": ["dist"],
@@ -26,22 +26,18 @@
     "styles": "node scripts/build-styles.mjs"
   },
   "dependencies": {
-    "@tiny/components-behaviors": "workspace:*",
-    "@tiny/css-units": "workspace:*",
-    "@tiny/manifest": "workspace:*",
-    "@tiny/runtime": "workspace:*"
+    "@tiny-devkit/components-behaviors": "workspace:*",
+    "@tiny-devkit/css-units": "workspace:*",
+    "@tiny-devkit/manifest": "workspace:*",
+    "@tiny-devkit/runtime": "workspace:*"
   },
   "devDependencies": {
-    "@tiny/stylesheet-compiler": "workspace:*",
-    "@tiny/template-compiler": "workspace:*",
+    "@tiny-devkit/stylesheet-compiler": "workspace:*",
+    "@tiny-devkit/template-compiler": "workspace:*",
     "@types/node": "^22.0.0",
     "postcss": "^8.4.38",
     "typescript": "^6.0.3",
     "vite": "^5.4.21",
-    "vitest": "^1.6.1",
-    "glass-easel": "1.1.0"
-  },
-  "peerDependencies": {
-    "glass-easel": "1.1.0"
+    "vitest": "^1.6.1"
   }
 }
