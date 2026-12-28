@@ -3,6 +3,7 @@ packages:
   - 'components/*'
   - 'native/host-core-wasm'
   - 'native/skyline-css-wasm'
+verifyDepsBeforeRun: false
 allowBuilds:
   esbuild: true
   wasm-pack: true

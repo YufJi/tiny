@@ -5,7 +5,10 @@
  * Three sources, never mixed:
  *   - `packages/api/src/catalog.ts`  what Tiny installs (and how well it works)
  *   - `packages/api/data/wechat-3.17.5.tsv`  what WeChat expects, by doc category
- *   - `tests/apps/wechat-demo`  what the 125-page official demo actually calls
+ *   - `$TINY_TESTS_DIR/apps/wechat-demo` (optional)  what the official demo actually calls
+ *
+ * Host handler scanning across sibling repos is also opt-in via:
+ *   TINY_WEB_DIR, TINY_DEVTOOL_DIR, TINY_IOS_DIR
  *
  * The report is the input of `docs/api-roadmap.md`; the roadmap only quotes it.
  *
@@ -16,7 +19,7 @@
  * Reads `packages/api/dist`, so run `pnpm --filter @tiny-devkit/api build` first
  * (the root script does it for you).
  */
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -56,8 +59,7 @@ function readWechatList() {
     })
 }
 
-function scanFixture(relative) {
-  const root = path.join(rootDir, relative)
+function scanFixture(fixtureRoot) {
   const counts = new Map()
   const walk = (dir) => {
     for (const entry of readdirSync(dir)) {
@@ -74,13 +76,19 @@ function scanFixture(relative) {
       }
     }
   }
-  walk(root)
+  walk(fixtureRoot)
   return counts
 }
 
-function readHostHandlers(relative, pattern) {
-  const source = readFileSync(path.join(rootDir, relative), 'utf8')
+function readHostHandlers(filePath, pattern) {
+  if (!existsSync(filePath)) return new Set()
+  const source = readFileSync(filePath, 'utf8')
   return new Set([...source.matchAll(pattern)].map((match) => match[1]))
+}
+
+function envDir(name) {
+  const raw = process.env[name]?.trim()
+  return raw ? path.resolve(rootDir, raw) : ''
 }
 
 function pad(value, width) {
@@ -110,37 +118,62 @@ const semantic = countStatus('real') + countStatus('partial') + HOST_EXTENSION_A
   (name) => byName.has(name),
 ).length
 
-const demo = scanFixture('tests/apps/wechat-demo')
-const demoMissing = [...demo.keys()]
-  .filter((name) => byName.has(name) && !EXCLUDED_SCOPES.has(byName.get(name).scope) && !presentNames.has(name))
-  .sort((a, b) => demo.get(b) - demo.get(a))
-const demoExcluded = [...demo.keys()]
-  .filter((name) => byName.has(name) && EXCLUDED_SCOPES.has(byName.get(name).scope)
-    && !presentNames.has(name))
+const testsDir = envDir('TINY_TESTS_DIR')
+const wechatDemoDir = testsDir ? path.join(testsDir, 'apps/wechat-demo') : ''
+const hasDemo = Boolean(wechatDemoDir && existsSync(wechatDemoDir))
+const demo = hasDemo ? scanFixture(wechatDemoDir) : null
+const demoMissing = demo
+  ? [...demo.keys()]
+    .filter((name) => byName.has(name) && !EXCLUDED_SCOPES.has(byName.get(name).scope) && !presentNames.has(name))
+    .sort((a, b) => demo.get(b) - demo.get(a))
+  : []
+const demoExcluded = demo
+  ? [...demo.keys()]
+    .filter((name) => byName.has(name) && EXCLUDED_SCOPES.has(byName.get(name).scope)
+      && !presentNames.has(name))
+  : []
 
-// Host handlers live in the app entry plus the shared @tiny-devkit/host-web factories.
+// Core handlers live in native/host-core; browser and iOS handlers live in sibling host repos.
 const HANDLER_KEY = /'([a-z][a-zA-Z]*(?:\.[a-zA-Z]+)?)'\s*:/g
+const coreHandlers = readHostHandlers(
+  path.join(rootDir, 'native/host-core/src/host/core.rs'),
+  /"([a-z][a-zA-Z]*\.[a-zA-Z]+)"/g,
+)
+const webDir = envDir('TINY_WEB_DIR')
+const devtoolDir = envDir('TINY_DEVTOOL_DIR')
+const iosDir = envDir('TINY_IOS_DIR')
+const hasBrowserHosts = Boolean(webDir || devtoolDir)
+const hasIosHost = Boolean(iosDir)
+
+const WEB_HOST_FILES = [
+  'sdk/src/handlers.ts',
+  'host/src/media-files.ts',
+  'host/src/network-tasks.ts',
+  'host/src/file-system.ts',
+  'host/src/sensors.ts',
+  'host/src/device-extras.ts',
+  'host/src/audio.ts',
+  'host/src/recorder.ts',
+  'host/src/socket.ts',
+  'host/src/host-env.ts',
+  'host/src/page-introspection.ts',
+  'host/src/keyboard-events.ts',
+  'host/src/scan.ts',
+  'host/src/workers.ts',
+]
 const browserHandlers = new Set([
-  ...readHostHandlers('sdks/web/src/handlers.ts', HANDLER_KEY),
-  ...readHostHandlers('apps/devtool/src/host-api.ts', HANDLER_KEY),
-  ...readHostHandlers('hosts/web/src/media-files.ts', HANDLER_KEY),
-  ...readHostHandlers('hosts/web/src/network-tasks.ts', HANDLER_KEY),
-  ...readHostHandlers('hosts/web/src/file-system.ts', HANDLER_KEY),
-  ...readHostHandlers('hosts/web/src/sensors.ts', HANDLER_KEY),
-  ...readHostHandlers('hosts/web/src/device-extras.ts', HANDLER_KEY),
-  ...readHostHandlers('hosts/web/src/audio.ts', HANDLER_KEY),
-  ...readHostHandlers('hosts/web/src/recorder.ts', HANDLER_KEY),
-  ...readHostHandlers('hosts/web/src/socket.ts', HANDLER_KEY),
-  ...readHostHandlers('hosts/web/src/host-env.ts', HANDLER_KEY),
-  ...readHostHandlers('hosts/web/src/page-introspection.ts', HANDLER_KEY),
-  ...readHostHandlers('hosts/web/src/keyboard-events.ts', HANDLER_KEY),
-  ...readHostHandlers('hosts/web/src/scan.ts', HANDLER_KEY),
-  ...readHostHandlers('hosts/web/src/workers.ts', HANDLER_KEY),
-  ...readHostHandlers('native/host-core/src/host/core.rs', /"([a-z][a-zA-Z]*\.[a-zA-Z]+)"/g),
+  ...coreHandlers,
+  ...(webDir ? WEB_HOST_FILES.flatMap((rel) => [...readHostHandlers(path.join(webDir, rel), HANDLER_KEY)]) : []),
+  ...(devtoolDir ? readHostHandlers(path.join(devtoolDir, 'web/src/host-api.ts'), HANDLER_KEY) : []),
 ])
 const iosHandlers = new Set([
-  ...readHostHandlers('ios/TinyKit/Sources/TinyKit/HostCoreRuntime.swift', /case "([a-z][a-zA-Z]*\.[a-zA-Z]+)":/g),
-  ...readHostHandlers('native/host-core/src/host/core.rs', /"([a-z][a-zA-Z]*\.[a-zA-Z]+)"/g),
+  ...coreHandlers,
+  ...(iosDir
+    ? readHostHandlers(
+      path.join(iosDir, 'Sources/TinyKit/HostCoreRuntime.swift'),
+      /case "([a-z][a-zA-Z]*\.[a-zA-Z]+)":/g,
+    )
+    : []),
 ])
 const declaredHosts = apiHostKeys()
 const unhandled = declaredHosts.filter((key) => !browserHandlers.has(key) && !iosHandlers.has(key))
@@ -193,8 +226,12 @@ console.log(`semantic A ${countStatus('real')} / B ${countStatus('partial')} / C
 console.log('')
 printCategories()
 console.log('')
-console.log('official demo (tests/apps/wechat-demo)')
-printDemo()
+console.log('official demo (tiny-tests/apps/wechat-demo)')
+if (hasDemo) {
+  printDemo()
+} else {
+  console.log('  skipped (set TINY_TESTS_DIR=/path/to/tiny-tests to scan apps/wechat-demo)')
+}
 console.log('')
 console.log('honesty')
 console.log(`  canIUse true but inert (${inertButDeclared.length}): ${inertButDeclared.join(', ') || 'none'}`)
@@ -202,15 +239,23 @@ console.log(`  canIUse false but implemented (${implementedButStubbed.length}): 
   + `${implementedButStubbed.join(', ') || 'none'}`)
 console.log('')
 console.log('host handlers')
-console.log(`  declared ${declaredHosts.length} · browser ${browserHandlers.size} · ios ${iosHandlers.size}`)
-console.log(`  implemented by no host: ${unhandled.join(', ') || 'none'}`)
-console.log(`  missing on iOS (${iosGaps.length}): ${iosGaps.join(', ') || 'none'}`)
+console.log(`  declared ${declaredHosts.length} · host-core ${coreHandlers.size}`
+  + `${hasBrowserHosts ? ` · browser ${browserHandlers.size}` : ''}`
+  + `${hasIosHost ? ` · ios ${iosHandlers.size}` : ''}`)
+if (hasBrowserHosts || hasIosHost) {
+  console.log(`  implemented by no host: ${unhandled.join(', ') || 'none'}`)
+  if (hasBrowserHosts && hasIosHost) {
+    console.log(`  missing on iOS (${iosGaps.length}): ${iosGaps.join(', ') || 'none'}`)
+  }
+} else {
+  console.log('  set TINY_WEB_DIR / TINY_DEVTOOL_DIR / TINY_IOS_DIR to audit sibling host handlers')
+}
 
 if (process.argv.includes('--check')) {
   const failures = []
   if (presentInScope < BASELINE.present) failures.push(`present ${presentInScope} < ${BASELINE.present}`)
   if (semantic < BASELINE.semantic) failures.push(`semantic ${semantic} < ${BASELINE.semantic}`)
-  if (demoMissing.length > BASELINE.demoMissing) {
+  if (hasDemo && demoMissing.length > BASELINE.demoMissing) {
     failures.push(`demo missing ${demoMissing.length} > ${BASELINE.demoMissing}`)
   }
   if (inertButDeclared.length > BASELINE.inert) {
