@@ -4,7 +4,7 @@
 
 # Tiny - 小程序引擎内核
 
-[![CI](https://github.com/tiny-devkit/tiny/actions/workflows/ci.yml/badge.svg?branch=next)](https://github.com/tiny-devkit/tiny/actions/workflows/ci.yml)
+[![CI](https://github.com/tiny-devkit/tiny/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tiny-devkit/tiny/actions/workflows/ci.yml)
 
 基于 [glass-easel](https://github.com/wechat-miniprogram/glass-easel) 的宿主无关小程序引擎内核：service 单权威树 + 无模板宿主渲染镜像（ADR-0035）、版本化 bridge 协议、独立编译器、WebView/Skyline 内置组件，以及 Rust HostCore & Skyline 渲染引擎。
 
