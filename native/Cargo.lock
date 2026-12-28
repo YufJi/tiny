@@ -1027,13 +1027,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tiny-desktop-skyline-embedder"
-version = "0.1.0"
-dependencies = [
- "tiny-skyline-ffi",
-]
-
-[[package]]
 name = "tiny-host-core"
 version = "0.1.0"
 dependencies = [

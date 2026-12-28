@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 /**
- * Pack the publishable @tiny-devkit package closure for local/offline or
+ * Pack the publishable @tiny-devkit core package closure for local/offline or
  * private registry distribution.
  *
  * Packages are listed in topological dependency order so an internal registry
- * or archive can install them deterministically. Pass `--core-only` to pack
- * strictly the host-independent core engine closure.
+ * or archive can install them deterministically.
  */
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -32,31 +31,19 @@ const CORE_PACKAGE_DIRS = [
   'native/host-core-wasm',
 ]
 
-const HOST_PACKAGE_DIRS = [
-  'hosts/web',
-  'sdks/web',
-  'tools/cli',
-]
-
 const USAGE = `Usage:
-  node scripts/release/release-packages.mjs pack [--core-only] [--out <dir>]
+  node scripts/release/release-packages.mjs pack [--out <dir>]
 
 Packages are built first by the root script:
-  pnpm release:pack
-  pnpm release:pack:core`
+  pnpm release:pack`
 
 function parseArgs(argv) {
   const [command, ...rest] = argv
   const options = {
     out: path.join(rootDir, '.cache/release-packages'),
-    coreOnly: false,
   }
   for (let index = 0; index < rest.length; index += 1) {
     const arg = rest[index]
-    if (arg === '--core-only') {
-      options.coreOnly = true
-      continue
-    }
     if (arg === '--out') {
       const value = rest[index + 1]
       if (!value || value.startsWith('--')) {
@@ -85,11 +72,10 @@ function readPackage(packageDir) {
   const hasPkg = fs.existsSync(path.join(fullDir, 'pkg'))
   if (!hasDist && !hasPkg) {
     throw new Error(
-      `${manifest.name} has no built output (dist/ or pkg/); run "pnpm build:glass-easel" first`,
+      `${manifest.name} has no built output (dist/ or pkg/); run "pnpm build" first`,
     )
   }
   if (hasPkg) {
-    // wasm-pack emits pkg/.gitignore (`*`), which causes pnpm pack to skip wasm outputs.
     fs.rmSync(path.join(fullDir, 'pkg/.gitignore'), { force: true })
   }
   return manifest
@@ -108,13 +94,10 @@ function tarballName(manifest) {
 }
 
 function pack(options) {
-  const dirs = options.coreOnly
-    ? CORE_PACKAGE_DIRS
-    : [...CORE_PACKAGE_DIRS, ...HOST_PACKAGE_DIRS]
   fs.rmSync(options.out, { recursive: true, force: true })
   fs.mkdirSync(options.out, { recursive: true })
   const packed = []
-  for (const packageDir of dirs) {
+  for (const packageDir of CORE_PACKAGE_DIRS) {
     const manifest = readPackage(packageDir)
     runPnpm(['pack', '--pack-destination', options.out], path.join(rootDir, packageDir))
     const tarball = path.join(options.out, tarballName(manifest))
@@ -123,8 +106,7 @@ function pack(options) {
     }
     packed.push(path.relative(rootDir, tarball))
   }
-  const scopeLabel = options.coreOnly ? 'core packages' : 'packages'
-  console.log(`\nPacked ${packed.length} ${scopeLabel} into ${path.relative(rootDir, options.out)}:`)
+  console.log(`\nPacked ${packed.length} core packages into ${path.relative(rootDir, options.out)}:`)
   for (const file of packed) console.log(`  ${file}`)
 }
 

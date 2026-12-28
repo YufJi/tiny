@@ -52,6 +52,8 @@ import { defineWebView } from './components/web-view'
 
 export { BUILTIN_COMPONENT_TAGS }
 export { getPublicBuiltinBehaviors }
+export { transformTextContent } from './components/text/content'
+export { default as PRECOMPILED_BUILTIN_TEMPLATES } from './generated/templates'
 export {
   EVENT_RETURN_TOKEN_FIELD,
   applyKeyboardListenerReturn,

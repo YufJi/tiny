@@ -1,7 +1,0 @@
-{
-  "renderer": "webview",
-  "navigationBarTitleText": "rich-text · WebView",
-  "usingComponents": {
-    "case-view": "/components/cases/rich-text/index"
-  }
-}

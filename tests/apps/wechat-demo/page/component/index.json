@@ -1,9 +1,0 @@
-{
-  "navigationBarTitleText": "小程序官方组件展示",
-  "componentFramework": "glass-easel",
-  "disableScroll": true,
-  "navigationStyle": "custom",
-  "usingComponents": {
-    "app-bar-course": "../../components/app-bar-course"
-  }
-}

@@ -1,7 +1,0 @@
-{
-  "renderer": "webview",
-  "navigationBarTitleText": "page-meta · WebView",
-  "usingComponents": {
-    "case-view": "/components/cases/page-meta/index"
-  }
-}

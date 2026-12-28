@@ -1,4 +1,0 @@
-<view class="badge">
-  <slot />
-  <text>{{text}}</text>
-</view>

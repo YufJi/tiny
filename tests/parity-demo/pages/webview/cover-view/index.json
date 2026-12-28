@@ -1,7 +1,0 @@
-{
-  "renderer": "webview",
-  "navigationBarTitleText": "cover-view · WebView",
-  "usingComponents": {
-    "case-view": "/components/cases/cover-view/index"
-  }
-}

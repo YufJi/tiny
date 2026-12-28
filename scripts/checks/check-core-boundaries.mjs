@@ -225,6 +225,23 @@ if (fs.existsSync(path.join(rootDir, 'sdks/flutter'))) {
   violations.push('sdks/flutter still exists; Skyline Flutter renderer must live only at renderers/skyline-flutter')
 }
 
+// 4. Assert no host/tooling/site/test directories live in the pure core repository.
+for (const forbiddenDir of [
+  'hosts',
+  'sdks',
+  'apps',
+  'tools',
+  'ios',
+  'tests',
+  'website',
+  'examples',
+  'native/desktop-skyline-embedder',
+]) {
+  if (fs.existsSync(path.join(rootDir, forbiddenDir))) {
+    violations.push(`${forbiddenDir}/ must not exist in the pure core repository tiny-devkit/tiny`)
+  }
+}
+
 if (violations.length > 0) {
   console.error('Core boundary check failed:')
   for (const violation of violations) console.error(`  ${violation}`)

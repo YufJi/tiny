@@ -1,7 +1,0 @@
-{
-  "renderer": "webview",
-  "navigationBarTitleText": "root-portal · WebView",
-  "usingComponents": {
-    "case-view": "/components/cases/root-portal/index"
-  }
-}

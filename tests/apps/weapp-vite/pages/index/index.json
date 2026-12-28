@@ -1,7 +1,0 @@
-{
-  "navigationBarTitleText": "Wevu 模板",
-  "usingComponents": {
-    "weapp-layout-admin": "/layouts/admin",
-    "weapp-layout-default": "/layouts/default"
-  }
-}

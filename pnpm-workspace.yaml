@@ -1,14 +1,8 @@
 packages:
   - 'packages/*'
-  - 'apps/*'
-  - 'tools/*'
-  - 'hosts/*'
   - 'components/*'
-  - 'sdks/*'
-  - 'examples/*'
   - 'native/host-core-wasm'
   - 'native/skyline-css-wasm'
-  - 'native/desktop-skyline-embedder'
 allowBuilds:
   esbuild: true
   wasm-pack: true

@@ -132,17 +132,6 @@ for (const file of rustFiles) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// 3. iOS `TinyKit` boundary — ServiceEngine must stay free of Skyline C FFI
-// ---------------------------------------------------------------------------
-const serviceEngineFile = path.join(rootDir, 'ios/TinyKit/Sources/TinyKit/ServiceEngine.swift')
-if (fs.existsSync(serviceEngineFile)) {
-  const src = stripComments(fs.readFileSync(serviceEngineFile, 'utf8'))
-  if (/\bimport\s+tiny_host_core_ffiFFI\b/.test(src)) {
-    violations.push('ios:ServiceEngine.swift imports tiny_host_core_ffiFFI (Skyline FFI belongs in Skyline/Worklet/SkylineServiceBridge.swift)')
-  }
-}
-
 if (violations.length > 0) {
   console.error('Skyline architecture layer boundaries are broken:')
   for (const v of violations) console.error(`  ${v}`)
