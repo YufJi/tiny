@@ -1,7 +1,7 @@
 # skyline_flutter — Tiny Skyline 的跨端 Flutter 渲染层
 
-本目录是 **平台无关** 的 Dart/Flutter 持久化 `RenderObject` 渲染层（[ADR-0036](../../../docs/adr/0036-skyline-render-object-and-ffi.md)）。
-iOS (`ios/TinyKit`)、Android 与桌面端 Electron Headless Flutter Embedder 复用同一份 Dart AOT 模块与同一套纯 C ABI (`native/skyline-ffi`)。
+本目录是 **平台无关** 的 Dart/Flutter 持久化 `RenderObject` 渲染层（[ADR-0036](../../docs/adr/0036-skyline-render-object-and-ffi.md)）。
+iOS（`tiny-devkit/tiny-ios` 的 `TinyKit`）、Android 与桌面端 Electron Headless Flutter Embedder（`tiny-devkit/tiny-devtool` 的 `embedder/`）复用同一份 Dart AOT 模块与同一套纯 C ABI（`native/skyline-ffi`）。
 
 ## 模块结构
 

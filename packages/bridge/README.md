@@ -65,5 +65,5 @@ type ProtocolMessage = {
 `payload` 必须 JSON-safe（不能包含 `undefined`、函数、循环引用）。跨线程帧由
 `Transport` 发送，一个 frame 可以携带多条 message。
 
-架构决策见 [ADR-0003](../../docs/adr/0003-tiny-runtime-protocol.md) 与
+架构决策见 [ADR-0003](../../docs/adr/0003-devtool-runtime-protocol.md) 与
 [ADR-0004](../../docs/adr/0004-tiny-bridge-protocol.md)。

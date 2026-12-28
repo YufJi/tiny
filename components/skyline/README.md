@@ -2,9 +2,10 @@
 
 Skyline **内置组件定义层**（平台无关）：glass-easel 组件模板、属性/状态类、默认 UA 样式。它不负责绘制，也没有 Web 渲染实现；渲染由客户端链路完成：
 
-- Rust `native/skyline-core`：CSS/布局/DisplayList（含 scroll-view scene）
-- `renderers/skyline-flutter`：Flutter/Dart 绘制与手势
-- `hosts/ios`（`src/service/start.ts`）+ `ios/TinyKit`：iOS 客户端宿主
+- Rust `native/skyline-core` + `native/skyline-ffi`：CSS/布局/二进制 `RenderOp` v1 与纯 C ABI（ADR-0036）
+- `renderers/skyline-flutter`：Flutter/Dart 持久化 `RenderObject` 绘制与手势
+- `tiny-ios`：`@tiny-devkit/host-ios`（`host/src/service/start.ts`）+ `TinyKit`（iOS 客户端宿主）
+- `tiny-devtool`：`@tiny-devkit/desktop-skyline-embedder` + `@tiny-devkit/devtool-desktop`（桌面端 Skyline 嵌入器）
 
 iOS 的 service 启动时以 `createSkylineBuiltinComponentProvider()` 注入 `bootServiceThread`（`bootServiceThread({ builtinComponents })`），未来的其它 Skyline 客户端同样复用它。
 
@@ -31,9 +32,9 @@ iOS 的 service 启动时以 `createSkylineBuiltinComponentProvider()` 注入 `b
 | Skyline 内置组件定义（本包） | `components/skyline` | `WARenderContext.js` 的 `E("...")` 定义 |
 | 共享 behaviors（base/hover/disabled/label/...） | `components/behaviors`（WebView 与 Skyline 共用） | 两个上下文里同语义的 wx-* behavior |
 | Skyline UA 样式 | 本包 `src/styles.ts` → service 以 `defaultStyles` 交给 Rust skyline-core | `WASkylineStyle.css` |
-| Skyline 绘制 | `native/skyline-core` + `renderers/skyline-flutter` + `ios/TinyKit` | Flutter `package:skyline/*` |
+| Skyline 绘制 | `native/skyline-core` + `native/skyline-ffi` + `renderers/skyline-flutter` + `tiny-ios` / `tiny-devtool` | Flutter `package:skyline/*` |
 
-之前的 `hosts/web/src/skyline`（Canvas2D/手势/图片缓存/WeUI 字体 + 组件定义）和 `sdks/web` 的 Skyline 渲染线程已删除：浏览器只保留 WebView 渲染；Skyline 只在客户端渲染。`native/skyline-wasm` 随之删除。
+之前的 Web 侧 Skyline 渲染试验路径与 `native/skyline-wasm` 已删除：浏览器只保留 WebView 渲染；Skyline 只在原生/桌面端客户端渲染。
 
 ## button 对齐状态
 
@@ -47,5 +48,5 @@ iOS 的 service 启动时以 `createSkylineBuiltinComponentProvider()` 注入 `b
 
 ## 测试
 
-- `pnpm --filter @tiny-devkit/components-skyline test`：button/switch/checkbox/... 通过 service thread + glass-easel 的行为测试（原 `hosts/web/tests/components-skyline.test.ts`）。
-- iOS 客户端验证：`pnpm ios:assets` / `pnpm ios:sim`，并用 iOS 截图与微信 oracle 对拍（button 页）。
+- `pnpm --filter @tiny-devkit/components-skyline test`：button/switch/checkbox/... 通过 service thread + glass-easel 的行为测试。
+- iOS 客户端验证：在 `tiny-ios` 仓库执行 `TINY_CORE_DIR=../tiny TINY_TESTS_DIR=../tiny-tests pnpm ios:assets` / `pnpm ios:sim`，并用 iOS 截图与微信 oracle 对拍（button 页）。

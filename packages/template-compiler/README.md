@@ -144,7 +144,7 @@ pnpm --filter @tiny-devkit/template-compiler test
 
 ## Relation to the Rust implementation
 
-The implementation is maintained as the Tiny workspace package `@tiny-devkit/template-compiler`, following the upstream [`glass-easel-template-compiler`](https://github.com/wechat-miniprogram/glass-easel/tree/master/glass-easel-template-compiler) behavior. It is used by `@tiny-devkit/cli` and `@tiny-devkit/components-web`; no WASM is required.
+The implementation is maintained as the Tiny workspace package `@tiny-devkit/template-compiler`, following the upstream [`glass-easel-template-compiler`](https://github.com/wechat-miniprogram/glass-easel/tree/master/glass-easel-template-compiler) behavior. It is used by `@tiny-devkit/compiler` and `@tiny-devkit/components-web`; no WASM is required.
 
 The generated JavaScript output is designed to be functionally identical to the Rust/WASM version.
 

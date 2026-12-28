@@ -2,7 +2,7 @@
 
 Versioned contract between the compiler and the runtime/debugger.
 
-This package owns the shared manifest/codegen contract and the fixed Tiny engine naming constants. Keeping them here lets `tools/cli`, `packages/runtime`, and hosts agree without dependency inversion.
+This package owns the shared manifest/codegen contract and the fixed Tiny engine naming constants. Keeping them here lets `packages/compiler`, `packages/runtime`, `@tiny-devkit/cli`, and hosts agree without dependency inversion.
 
 ## Types
 

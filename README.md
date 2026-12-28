@@ -64,6 +64,7 @@
 
 | 仓库 | 范围 |
 | --- | --- |
+| [`tiny-devkit/workspace`](https://github.com/tiny-devkit/workspace) | 本地 pnpm meta-workspace，一键拉取并链接全量同组织仓库进行跨仓联调 |
 | [`tiny-devkit/tiny`](https://github.com/tiny-devkit/tiny) | 核心内核、编译器、内置组件、Rust HostCore & Skyline、Flutter Skyline 渲染层（本仓库） |
 | [`tiny-devkit/tiny-web`](https://github.com/tiny-devkit/tiny-web) | Web 宿主（`@tiny-devkit/host-web`）、Web 嵌入 SDK（`@tiny-devkit/web-sdk`）与示例 |
 | [`tiny-devkit/tiny-devtool`](https://github.com/tiny-devkit/tiny-devtool) | CLI（`@tiny-devkit/cli`）、Web 调试器、Electron 桌面调试器与 Skyline 桌面嵌入器 |

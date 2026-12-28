@@ -18,9 +18,7 @@ lives in `@tiny-devkit/host-web`:
 | --- | --- |
 | `WasmBrowserHost` | Rust HostCore adapter: service iframe and one render iframe per page |
 
-Both `tests/host` and `apps/devtool` use the browser host's fixed per-page render
-topology through `WasmBrowserHost`. The devtool's debugger client
-(`DevtoolRuntimeClient`) is app-level and lives in `apps/devtool/src/runtimeClient.ts`.
+Both `tiny-tests/host` (`tiny-devkit/tiny-tests`) and `tiny-devtool/web` (`tiny-devkit/tiny-devtool`) use the browser host's fixed per-page render topology through `WasmBrowserHost`. The devtool's debugger client (`DevtoolRuntimeClient`) is app-level and lives in `tiny-devtool/web/src/runtimeClient.ts`.
 
 ## Usage
 
@@ -90,7 +88,7 @@ pnpm --filter @tiny-devkit/runtime test
 pnpm --filter @tiny-devkit/runtime typecheck
 ```
 
-The full end-to-end gate is `pnpm accept:glass-easel`.
+The full browser end-to-end acceptance gate lives in `tiny-devkit/tiny-tests` (`pnpm accept:browser`).
 
 ## Core vs browser entry
 
@@ -99,7 +97,7 @@ runtime, the render tree thread and its host-neutral `TreeRenderer` contract,
 the tree protocol, host orchestration, and manifest/runtime types. It must not
 reference browser globals.
 
-`@tiny-devkit/host-web` (workspace: `hosts/web`) is the generic web host adapter:
+`@tiny-devkit/host-web` (`tiny-devkit/tiny-web`, `host/`) is the generic web host adapter:
 
 | Module | Host capability |
 | --- | --- |
