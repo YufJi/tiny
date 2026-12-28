@@ -16,7 +16,7 @@ export default defineConfig({
       fileName: (format) => (format === 'es' ? 'index.js' : 'index.cjs'),
     },
     rollupOptions: {
-      external: ['glass-easel', '@tiny-devkit/runtime'],
+      external: [/^@tiny-devkit\/runtime(\/|$)/],
     },
     minify: false,
     sourcemap: true,

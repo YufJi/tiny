@@ -54,12 +54,13 @@ subpath:
 import * as glassEasel from '@tiny-devkit/runtime/glass-easel'
 ```
 
-The subpath re-exports the same module instance the runtime uses. `hosts/web` and
-`components/web` declare glass-easel as a peer dependency and their Vite
-builds enable `dedupe: ['glass-easel']`, so one host thread does not bundle two
-copies. The service and render threads still have independent glass-easel module
-instances because they run in separate JS realms; never pass glass-easel objects
-between them.
+`@tiny-devkit/runtime` is the sole package in the ecosystem that depends on
+`glass-easel` directly; this subpath re-exports the exact module instance the
+runtime uses. Downstream component, host, SDK, and app packages should not
+declare `glass-easel` in their own `dependencies` or `peerDependencies` (when
+bundlers need deduplication, dedupe `@tiny-devkit/runtime`). The service and
+render threads still have independent glass-easel module instances because they
+run in separate JS realms; never pass glass-easel objects between them.
 
 ## Public API
 

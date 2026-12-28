@@ -18,9 +18,9 @@ owns the protocol-level `RenderHostAction` and `TreeRenderer` contracts.
 
 A native host can ignore this package entirely and provide its own views.
 
-Glass-easel primitives are imported through `@tiny-devkit/runtime/glass-easel`; this
-package declares `glass-easel` as a peer dependency rather than owning a second
-version.
+Glass-easel primitives are imported exclusively through
+`@tiny-devkit/runtime/glass-easel`; `@tiny-devkit/runtime` owns the `glass-easel`
+dependency directly so this package does not declare `glass-easel` itself.
 
 ## Layout
 

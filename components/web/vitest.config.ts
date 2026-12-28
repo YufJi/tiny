@@ -6,7 +6,6 @@ export default defineConfig({
     alias: {
       '@tiny-devkit/runtime/glass-easel': path.resolve(__dirname, '../../packages/runtime/src/glass-easel.ts'),
     },
-    dedupe: ['glass-easel'],
   },
   test: {
     environment: 'node',

@@ -241,12 +241,14 @@ Reuse a running host with
   `@tiny-devkit/components-web` and are mounted by the web render tree
   (`createGlassRenderEntry` / `createGlassRenderTree`). Run
   `pnpm check:runtime-purity` after touching the core entry.
-- Host packages must import glass-easel through `@tiny-devkit/runtime/glass-easel`, not
-  directly. Keep `glass-easel` as a peer dependency in host packages and
-  `resolve.dedupe: ['glass-easel']` in their Vite/test configs so one JS realm
-  has one glass-easel module instance. Service and render still have separate
-  realms and separate `ComponentSpace`s; never pass glass-easel objects across
-  the tree protocol.
+- `@tiny-devkit/runtime` is the sole owner and single re-export of `glass-easel`
+  (`@tiny-devkit/runtime/glass-easel`). Downstream component, host, SDK, and app
+  packages must import glass-easel through `@tiny-devkit/runtime/glass-easel`
+  and must not declare `glass-easel` in `dependencies` or `peerDependencies`.
+  When a bundler needs single-instance protection across packages, dedupe
+  `@tiny-devkit/runtime` rather than `glass-easel`. Service and render still
+  have separate realms and separate `ComponentSpace`s; never pass glass-easel
+  objects across the tree protocol.
 - The mini-program API set does not live in `packages/runtime`. `@tiny-devkit/api`
   owns the `ApiContext`; the host entry creates the `BridgeConnection`,
   composes the context (host facts plus late-bound runtime accessors), builds

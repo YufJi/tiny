@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
-import * as glassEasel from 'glass-easel'
+import * as glassEasel from '@tiny-devkit/runtime/glass-easel'
 import { TINY_ENGINE_NAMING } from '@tiny-devkit/manifest'
 import { createBuiltinComponents } from '../src'
 import {
