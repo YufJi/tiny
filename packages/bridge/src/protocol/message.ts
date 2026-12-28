@@ -8,7 +8,16 @@ export const PROTOCOL_VERSION = 1;
 export type ProtocolRole = 'host' | 'service' | 'render' | 'devtool';
 export type ProtocolKind = 'call' | 'reply' | 'event' | 'control' | 'callSync';
 export type ProtocolDomain =
-  'runtime' | 'page' | 'data' | 'event' | 'api' | 'diagnostic' | 'canvas' | 'query' | 'tree' | 'component';
+  | 'runtime'
+  | 'page'
+  | 'data'
+  | 'event'
+  | 'api'
+  | 'diagnostic'
+  | 'canvas'
+  | 'query'
+  | 'tree'
+  | 'component';
 
 export type ProtocolReplyPayload<T> = { ok: true; result: T } | { ok: false; error: ProtocolErrorPayload };
 
