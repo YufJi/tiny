@@ -5,7 +5,6 @@ dist/
 .sisyphus/
 components/web/src/generated/
 components/skyline/src/generated/
-skills-lock.json
 .scratch/
 .pnpm-store/
 .DS_Store
