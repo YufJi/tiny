@@ -97,7 +97,7 @@ class _SkylineEngineAppState extends State<SkylineEngineApp> {
   void _attachNativeHost() {
     TinySkylineFfi? ffi;
     try {
-      ffi = widget.ffiHost ?? TinySkylineFfi.process();
+      ffi = widget.ffiHost ?? TinySkylineFfi.hostDefault();
     } catch (_) {
       return;
     }

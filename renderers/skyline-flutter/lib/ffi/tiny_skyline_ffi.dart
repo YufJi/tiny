@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:ffi' as ffi;
+import 'dart:io' show Platform;
 import 'dart:typed_data';
 
 import '../protocol/engine_types.dart';
@@ -227,6 +228,9 @@ class TinySkylineFfi {
 
   factory TinySkylineFfi.openPath(String path) => TinySkylineFfi(ffi.DynamicLibrary.open(path));
   factory TinySkylineFfi.process() => TinySkylineFfi(ffi.DynamicLibrary.process());
+  factory TinySkylineFfi.hostDefault() => Platform.isAndroid
+      ? TinySkylineFfi.openPath('libtiny_host_core_ffi.so')
+      : TinySkylineFfi.process();
 
   final int Function() _abiVersion;
   final int Function() _latestWindowId;
