@@ -14,7 +14,7 @@ pnpm accept:glass-easel
 Before building, the gate runs `pnpm check:fixture-platform`. Every fixture under
 `tests/apps` and `tests/e2e` must declare the WebView renderer and glass-easel component framework
 at app level, must not override them with Skyline in page/component configs, and
-must use base library 3.17.5 in `project.config.json`. This keeps WeChat DevTools
+must use the pinned base library in `project.config.json`. This keeps WeChat DevTools
 and Tiny on the same rendering baseline for reference comparisons.
 
 The gate builds the active glass-easel packages, runs bridge/compiler/template/
@@ -63,7 +63,7 @@ The browser stage verifies:
     traversal, and external-class entry points such as `placeholder-class` are
     browser-verified. Component-as-page explicit isolation is resolved from the
     component definition, while ordinary Page roots remain shared.
-17. `button` renders the WeChat 3.17.5 WebView default/primary/warn/plain/disabled/mini/
+17. `button` renders the WeChat WebView default/primary/warn/plain/disabled/mini/
     loading/hover variants; computed block width, `14px` horizontal padding, `18px/400`
     typography, `46px` line-height, `5px` radius, the `::after` hairline border and the
     loading spinner are asserted. `wechat-parity` adds a 44-case DevTools style matrix.

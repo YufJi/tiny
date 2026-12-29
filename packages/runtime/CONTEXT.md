@@ -117,7 +117,7 @@ property installation.
   `SET_DATA_CALLBACK_ERROR` diagnostics.
 - **Glass-easel adapter**: the internal service-side bridge that registers
   pages/components, resolves events and lifetimes, and drives template updates.
-  Component `ready` follows WeChat 3.17.5 glass-easel's creation walk (host, shadow descendants,
+  Component `ready` follows WeChat glass-easel's creation walk (host, shadow descendants,
   light/slot descendants) and is emitted once per new instance after the
   corresponding update is acknowledged. It is not a public dependency for other
   packages.

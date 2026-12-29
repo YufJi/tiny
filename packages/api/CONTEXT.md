@@ -1,6 +1,6 @@
 # WeChat API Context (`@tiny-devkit/api`)
 
-Host-independent implementation of the WeChat 3.17.5 `wx.*` surface and `wx.worklet` reactive animation runtime.
+Host-independent implementation of the WeChat `wx.*` surface and `wx.worklet` reactive animation runtime.
 
 ## Key Contracts
 

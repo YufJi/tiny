@@ -12,8 +12,8 @@
 | `packaging.md` | 核心包的本地 tarball 打包与分发范围（`pnpm release:pack`） | 需要归档或离线分发核心包时 |
 | `wechat-webview-parity.md` | 微信 WebView 能力对齐分与缺口 | 评估兼容性、排优先级 |
 | `api-roadmap.md` | `wx.*` API 补齐的波次、DoD 与优先级（计划，不是完成度） | 决定“下一步补哪个 API” |
-| `archive/builtin-inventory-2.33.0.md` | 历史内置组件/behaviors 缺口清单与占位目录；后续实现统一以微信 3.17.5 WebView + glass-easel 为准 | 考古时 |
-| `archive/component-reference-diff-2.33.0.md` | 历史组件参考差异（2.7.0/2.33.0 审计）；后续实现统一以微信 3.17.5 WebView + glass-easel 为准 | 考古时 |
+| `archive/builtin-inventory-2.33.0.md` | 历史内置组件/behaviors 缺口清单与占位目录；后续实现统一以微信 WebView + glass-easel 为准 | 考古时 |
+| `archive/component-reference-diff-2.33.0.md` | 历史组件参考差异（2.7.0/2.33.0 审计）；后续实现统一以微信 WebView + glass-easel 为准 | 考古时 |
 | `known-issues/` | 已知问题与临时处理 | 遇到相关症状时 |
 | `agents/` | 给 agent 的操作手册（上下文布局、issue 流程、标签） | 开始任务前 |
 | `archive/` | 历史审计与探索产物，只读，不再维护 | 考古时 |

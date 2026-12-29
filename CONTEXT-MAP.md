@@ -5,7 +5,7 @@
 - `tiny-devkit/tiny-web`: Web host (`@tiny-devkit/host-web`), Web SDK (`@tiny-devkit/web-sdk`), web embed example
 - `tiny-devkit/tiny-ios`: `TinyKit` Swift Package, `TinyHost` app, `@tiny-devkit/host-ios`
 - `tiny-devkit/tiny-devtool`: CLI (`@tiny-devkit/cli`), Web DevTools, Electron Desktop DevTools, desktop Skyline embedder
-- `tiny-devkit/tiny-tests`: conformance fixtures, browser acceptance harness, WeChat 3.17.5 parity scripts
+- `tiny-devkit/tiny-tests`: conformance fixtures, browser acceptance harness, WeChat parity scripts
 - `tiny-devkit/tiny-website`: documentation site and online playground
 
 Each core package is a bounded context:

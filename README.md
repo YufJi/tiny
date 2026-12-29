@@ -69,7 +69,7 @@
 | [`tiny-devkit/tiny-web`](https://github.com/tiny-devkit/tiny-web) | Web 宿主（`@tiny-devkit/host-web`）、Web 嵌入 SDK（`@tiny-devkit/web-sdk`）与示例 |
 | [`tiny-devkit/tiny-devtool`](https://github.com/tiny-devkit/tiny-devtool) | CLI（`@tiny-devkit/cli`）、Web 调试器、Electron 桌面调试器与 Skyline 桌面嵌入器 |
 | [`tiny-devkit/tiny-ios`](https://github.com/tiny-devkit/tiny-ios) | `TinyKit` Swift Package、`TinyHost` 示例 App 与 `@tiny-devkit/host-ios` |
-| [`tiny-devkit/tiny-tests`](https://github.com/tiny-devkit/tiny-tests) | 验收小程序 fixtures、浏览器测试宿主与微信 3.17.5 对拍脚本 |
+| [`tiny-devkit/tiny-tests`](https://github.com/tiny-devkit/tiny-tests) | 验收小程序 fixtures、浏览器测试宿主与微信对拍脚本 |
 | [`tiny-devkit/tiny-website`](https://github.com/tiny-devkit/tiny-website) | 预渲染架构文档站点与在线 Playground |
 
 ## 工作区结构
@@ -192,7 +192,7 @@ pnpm check:core-boundaries   # 校验无非核心包依赖与跨仓路径泄漏
 pnpm check:runtime-purity    # 校验 runtime/api/wxs-runtime 无宿主全局依赖
 pnpm check:runtime-layers    # 校验 runtime 内部与 @tiny-devkit/api 的单向分层边界
 pnpm check:skyline-layers    # 校验 skyline-flutter 与 skyline-core 的模块分层边界
-pnpm api:coverage            # 统计微信 3.17.5 API 覆盖率（可配 TINY_TESTS_DIR 等环境变量扩展跨仓扫描）
+pnpm api:coverage            # 统计微信 API 覆盖率（可配 TINY_TESTS_DIR 等环境变量扩展跨仓扫描）
 pnpm host-core:test          # 运行 Rust workspace 测试
 pnpm host-core:wasm:build    # 单独构建 @tiny-devkit/host-core-wasm
 pnpm skyline-css:wasm:build  # 单独构建 @tiny-devkit/skyline-css-wasm

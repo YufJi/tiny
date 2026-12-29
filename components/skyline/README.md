@@ -9,7 +9,7 @@ Skyline **内置组件定义层**（平台无关）：glass-easel 组件模板�
 
 iOS 的 service 启动时以 `createSkylineBuiltinComponentProvider()` 注入 `bootServiceThread`（`bootServiceThread({ builtinComponents })`），未来的其它 Skyline 客户端同样复用它。
 
-## WeChat 内置组件分层（3.17.5 逆向结论）
+## WeChat 内置组件分层（逆向结论）
 
 产物：`WARenderContext.js`（Skyline 渲染上下文）、`WAWebview.js`（WebView 渲染上下文）、`WASkylineStyle.css`（Skyline UA 样式）。两者都基于 glass-easel，但**内置组件定义各自实现**：
 
@@ -44,7 +44,7 @@ iOS 的 service 启动时以 `createSkylineBuiltinComponentProvider()` 注入 `b
 - 属性 observer + `toggleNodeClass(..., TEMP_EXTRA)`；hover 挂在 button 宿主（`hover-class=button-hover`，start 20/stay 70）
 - 逐条抄 `WASkylineStyle.css` 的 `button.wx-button-*` / `.button-hover.*` 规则
 - 缺失的 Skyline 属性默认值（openType/appParameter/sessionFrom/...）补齐
-- 已切回微信 3.17.5 纯 `<slot/>` 模板，删掉临时 `.sky-btn-inner` / `.sky-btn-spinner` wrapper：loading 图标由 `native/skyline-core` + `skyline_flutter` 通过 `button.wx-button-loading::before`、`background-image: url(data:image/svg+xml,...)` 和 `@keyframes ... steps(12, end)` 原生渲染。
+- 已切回微信纯 `<slot/>` 模板，删掉临时 `.sky-btn-inner` / `.sky-btn-spinner` wrapper：loading 图标由 `native/skyline-core` + `skyline_flutter` 通过 `button.wx-button-loading::before`、`background-image: url(data:image/svg+xml,...)` 和 `@keyframes ... steps(12, end)` 原生渲染。
 
 ## 测试
 

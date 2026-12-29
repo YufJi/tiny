@@ -9,7 +9,7 @@ Host-independent mini-program core engine built on glass-easel.
 - **Language**: TypeScript (core JS/TS packages), Rust (`native/*`), Dart (`renderers/skyline-flutter`)
 - **Runtime**: WeChat-style single authoritative service logic tree + template-free host render mirror (ADR-0035) over the versioned Tiny bridge protocol
 - **Compiler**: `@tiny-devkit/compiler` (`packages/compiler`) produces the runtime manifest and artifacts
-- **Compatibility baseline**: all new runtime, component, compiler, WXS and API alignment work targets **WeChat 3.17.5** with the **WebView renderer** and **glass-easel component framework**. Skyline, XR-FRAME and exparser-only behavior are out of scope unless explicitly requested. Older 2.33.0/2.7.0 documents are historical references, not implementation targets.
+- **Compatibility baseline**: all new runtime, component, compiler, WXS and API alignment work targets **WeChat 3.17.5** with the **WebView renderer** and **glass-easel component framework**. Skyline, XR-FRAME and exparser-only behavior are out of scope unless explicitly requested. Older 2.33.0/2.7.0 documents are historical references, not implementation targets. In non-ADR documentation (READMEs, website docs, `CONTEXT.md`, guides), refer to "WeChat" / "微信" generically instead of repeating the specific version number (`3.17.5`).
 - **Host capability alignment**: WeChat-native events and capabilities that require the host (status-bar taps, native bounce/inertia, keyboard, camera, native view insertion) must enter through explicit host adapters (`HostNode`/host events/API handlers). Web hosts may omit a capability and report it; iOS/DevTools may implement or simulate it in their adapter. Never fake a native event with an unrelated in-page gesture or put the simulation into the shared runtime/component contract.
 
 This repository contains **only host-independent core engine packages**. Keep dependencies strictly inside core: core packages must never depend on hosts, SDKs, CLI/DevTools, iOS native code, fixtures, or the website.
@@ -23,7 +23,7 @@ Host adapters, tooling, conformance tests, and the documentation site live in se
 | `tiny-devkit/tiny-web` | Web host (`host/`, `@tiny-devkit/host-web`), Web embedding SDK (`sdk/`, `@tiny-devkit/web-sdk`), and web embed example (`examples/web-embed/`) |
 | `tiny-devkit/tiny-devtool` | CLI (`cli/`, `@tiny-devkit/cli`), Web DevTools (`web/`), Electron Desktop DevTools (`desktop/`), simulator (`simulator/`), desktop Skyline embedder (`embedder/`) |
 | `tiny-devkit/tiny-ios` | `TinyKit` Swift Package, `TinyHost` sample app, `@tiny-devkit/host-ios` (`host/`) |
-| `tiny-devkit/tiny-tests` | Conformance mini-program fixtures (`apps/`, `e2e/`), browser acceptance host (`host/`), WeChat 3.17.5 parity scripts (`scripts/`) |
+| `tiny-devkit/tiny-tests` | Conformance mini-program fixtures (`apps/`, `e2e/`), browser acceptance host (`host/`), WeChat parity scripts (`scripts/`) |
 | `tiny-devkit/tiny-website` | Prerendered architecture documentation site (`docs/`) and embedded online playground |
 
 ## Workspace layout
@@ -83,7 +83,7 @@ pnpm check:runtime-purity    # assert runtime/api/wxs-runtime have no host globa
 pnpm check:runtime-layers    # assert service/render/tree/api layer boundaries
 pnpm check:skyline-layers    # assert 6-layer Dart DAG and Rust module boundaries
 pnpm check:all               # run all four static architecture & purity guards
-pnpm api:coverage            # WeChat 3.17.5 API coverage report (supports TINY_TESTS_DIR/TINY_WEB_DIR/TINY_DEVTOOL_DIR/TINY_IOS_DIR)
+pnpm api:coverage            # WeChat API coverage report (supports TINY_TESTS_DIR/TINY_WEB_DIR/TINY_DEVTOOL_DIR/TINY_IOS_DIR)
 pnpm host-core:test          # Rust workspace tests (native/Cargo.toml)
 pnpm host-core:wasm:build    # build @tiny-devkit/host-core-wasm
 pnpm skyline-css:wasm:build  # build @tiny-devkit/skyline-css-wasm

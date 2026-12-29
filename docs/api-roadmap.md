@@ -1,9 +1,9 @@
-# API 补齐路线（WeChat 3.17.5 / WebView）
+# API 补齐路线（WeChat / WebView）
 
 > 本文是**计划**，不是完成度事实。完成度以 `pnpm api:coverage`（W0 落地）的输出和
 > [wechat-webview-parity.md](./wechat-webview-parity.md) §3 为准，本文只回答“先补什么、为什么这个顺序”。
 >
-> 基线：微信 3.17.5 + WebView renderer + glass-easel。
+> 基线：微信 WebView renderer + glass-easel。
 > 目标宿主：浏览器（`hosts/web` + `tests/host`）与 iOS（`hosts/ios`）。
 
 ## 0. 范围（2026-11-19 定）
@@ -70,7 +70,7 @@
 
 | 指标 | 数值 | 口径 |
 | --- | ---: | --- |
-| 微信 3.17.5 `wx.*` 名字 | 499 | 基础库内嵌 canIUse 矩阵的方法表 |
+| 微信 `wx.*` 名字 | 499 | 基础库内嵌 canIUse 矩阵的方法表 |
 | 在范围 / 排除 | 349 / 150 | 按 §0 的分类 |
 | tiny 表内名字（在范围） | 277 | 273 core + 5 扩展，扣掉 6 个排除分类 |
 | 端到端可用 A / 半可用 B / 纯桩 C | 135 / 113 / 24 + 5 扩展 | 逐条分级由 W0 的 `api:coverage` 产出 |
@@ -78,7 +78,7 @@
 | 依赖宿主 handler 的 API | 113 | 其余 95 个是 service 侧逻辑 |
 | iOS 已实现的宿主 handler key | 113 / 142 | 身份/设置/剪贴板/批量存储/account/update/网络/电量/震动/屏幕/传感器/定位/文件 + Rust 路由指令 |
 | 官方 demo 调用到的唯一 API | 154 | `tests/apps/wechat-demo/**` 静态扫描 |
-| 其中在范围且缺失的 | 39 | 另 12 个落在排除分类，5 个不是 3.17.5 名字 |
+| 其中在范围且缺失的 | 39 | 另 12 个落在排除分类，5 个不在基准方法表中 |
 | 受影响的 demo 源文件 | 22 | 至少调用 1 个缺失名字 |
 | `canIUse` 说 true 但无效果（在范围） | 0 | `api:coverage` 的 honesty 段；由 `catalog.test.ts` 强制 |
 
@@ -188,7 +188,7 @@ acceptance host 与 devtool 挂同一套 handler。浏览器没有相册，保�
 
 **已落地（2026-11-19）**：WebSocket 十个 API——`connectSocket` 返回 SocketTask，`sendSocketMessage`/`closeSocket`
 与 4 对 `on/offSocket*`；帧经 `socketOpen/Close/Error/Message` 全局事件分发，二进制走 base64 + `isBuffer`。
-浏览器 WebSocket 不能设握手 header，所以 `connectSocket` 计 partial；`offSocket*` 不在 3.17.5 canIUse 矩阵里，
+浏览器 WebSocket 不能设握手 header，所以 `connectSocket` 计 partial；`offSocket*` 不在微信 canIUse 矩阵里，
 记入 `EXTRA_WECHAT_APIS`（不进分母）。
 
 `uploadFile`/`downloadFile` + 任务进度——服务端按 50ms 轮询宿主的
@@ -208,7 +208,7 @@ DoD：一个 fixture 页面完成「选图 → 上传 → 下载 → 预览」�
 
 #### W4 数据缓存与文件（M–L，2–3 PR）
 
-**已落地（2026-11-19）**：`batchGetStorage`/`batchSetStorage`（含 Sync）按微信 3.17.5 的真实形状实现
+**已落地（2026-11-19）**：`batchGetStorage`/`batchSetStorage`（含 Sync）按微信的真实形状实现
 （`batchGetStorage` 回 `{dataList}`，`batchGetStorageSync` 直接回数组，`batchSetStorage` 收 `kvList`）；
 acceptance host 的 storage 落 `localStorage`（按 appId 分区），刷新不再丢。
 
