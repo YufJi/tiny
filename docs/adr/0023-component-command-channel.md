@@ -2,9 +2,9 @@
 
 ## Status
 
-Accepted for the first slice. `createMapContext` now uses the channel
-(`getCenterLocation` / `moveToLocation` / `getScale`); video, camera and
-live-player contexts extend the whitelist in later changes.
+Accepted and implemented. `createMapContext` (`getCenterLocation` / `moveToLocation` / `getScale`) and `createVideoContext` (`components/web/src/components/video/index.ts`, `packages/api/src/video-context.ts`) use `COMPONENT_CONTROL` (`component.invoke`); camera and live-player contexts remain future whitelist extensions.
+
+> **Note:** Node identity references to ADR-0020 in the Context section below are historical (superseded by [ADR-0035](./0035-service-owned-wxml-tree.md)); the command channel contract (`component.invoke`, status results, per-tag method whitelist) is unchanged.
 
 ## Context
 

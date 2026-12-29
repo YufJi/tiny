@@ -2,13 +2,11 @@
 
 ## Status
 
-Proposed. Partially implemented.
+Accepted — Amended by [ADR-0035](./0035-service-owned-wxml-tree.md) and [ADR-0037](./0037-perf-dx-pipeline-and-binary-protocol.md).
 
-> Superseded in part by ADR-0018: page/component WXML evaluation moved to the
-> render pageframe, `input` / `textarea` WXS `bindinput` is now render-local
-> (verified against WeChat 3.17.5), and the cross-tree `tree.wxsHandler` replay
-> was removed. The compatibility-matrix rows below that describe service-side
-> `bindinput` or replay are historical, not current behavior.
+> **Current reality:** The core decision holds: `@tiny-devkit/wxs-runtime` is a host-independent kernel package instantiated separately in the service thread (WXML expressions, thread-shared per WeChat glass-easel) and the render thread (local WXS event handlers & `ComponentDescriptor`).
+>
+> Wire and placement details below are historical: the intermediate ADR-0018 pageframe phase was itself superseded by ADR-0035 (WXML evaluation is service-owned again). WXS module tables now travel in `tree.flow` (`wxsModules`) rather than a separate `wxs-modules.js`, WXS binding metadata travels as `AddWxsBinding`/`RemoveWxsBinding` `NodeOperation`s in binary `TSNO` v1 (ADR-0035, ADR-0037) rather than `WxsBindingMessage`/`Q.B` replay, and `input`/`textarea` WXS `bindinput` runs locally in render.
 
 Landed so far:
 

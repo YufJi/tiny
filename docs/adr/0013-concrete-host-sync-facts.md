@@ -2,8 +2,9 @@
 
 ## Status
 
-Accepted. Refines [ADR-0011](./0011-host-authoritative-state.md) and
-[ADR-0012](./0012-host-owned-connections.md).
+Accepted — Amended by [ADR-0016](./0016-pure-js-bridge-host-handle.md). Refines [ADR-0011](./0011-host-authoritative-state.md) and [ADR-0012](./0012-host-owned-connections.md).
+
+> **Current reality:** Concrete hosts still own system/storage facts and synchronous handler maps. Synchronous transport now rides the global `__TINY_HOST_BRIDGE__` handle (`callSync`, ADR-0016), and browser host/app code now lives in sibling repositories (`tiny-web`, `tiny-devtool`, `tiny-tests`).
 
 ## Context
 

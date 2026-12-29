@@ -2,11 +2,14 @@
 
 ## Status
 
-Implemented (Phases 0–4 & P0/P1 complete on `feature/skyline`, commits `b2e01c2e`,
-`d96ee70e`, `f07014c4`, `f10e2c2e`) — superseded DisplayList JSON, `MethodChannel`,
-CoreText text measurement, and transparent UIKit touch overlay paths have been deleted
-without fallbacks. P2 items (desktop GPU/Metal offscreen backend, Android host,
-cross-platform screenshot parity CI) remain open for follow-up.
+Accepted and implemented (Phases 0–4 & P0/P1 complete) — Amended by [ADR-0037](./0037-perf-dx-pipeline-and-binary-protocol.md) and the multi-repository split (`#68`).
+
+> **Post-split & ADR-0037 updates:**
+> - **Repository paths:** `sdks/flutter/skyline_flutter` → `renderers/skyline-flutter`; `native/desktop-skyline-embedder` → `tiny-devkit/tiny-devtool/embedder`; `apps/devtool-desktop` → `tiny-devkit/tiny-devtool/desktop`; `ios/TinyKit` → `tiny-devkit/tiny-ios`. `native/Cargo.toml` now holds the 6 core crates (`host-core`, `host-core-ffi`, `host-core-wasm`, `skyline-core`, `skyline-css-wasm`, `skyline-ffi`).
+> - **`.fpcssb` compilation:** moved from `@tiny-devkit/desktop-skyline-embedder` to pure-WASM `@tiny-devkit/skyline-css-wasm` (`native/skyline-css-wasm`), invoked directly by `@tiny-devkit/compiler` (`packages/compiler/src/compiler/styles.ts`).
+> - **`SkylineNativeBackend`:** upgraded by ADR-0037 Phase 2B from JS `NodeOperation[]` / `apply_ops_json` to zero-copy binary `TSNO` v1 (`applyOperationsBinary` → `tiny_skyline_page_apply_ops_binary`); `apply_ops_json` has been deleted.
+
+Superseded DisplayList JSON, `MethodChannel`, CoreText text measurement, and transparent UIKit touch overlay paths have been deleted without fallbacks. P2 items (desktop GPU/Metal offscreen backend, Android host, cross-platform screenshot parity CI) remain open for follow-up.
 
 ## Context
 

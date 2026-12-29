@@ -2,9 +2,7 @@
 
 ## Status
 
-Accepted and implemented (issue #65, PR #66). Supersedes ADR-0018 (render
-pageframe ownership) and ADR-0020 (render-local element identity), and replaces
-the final-tree-ownership clause of ADR-0010.
+Accepted and implemented (issue #65, PR #66) — Extended by [ADR-0037](./0037-perf-dx-pipeline-and-binary-protocol.md) (binary `TSNO` v1 wire format, compact `u32` IDs, and service-authoritative component HMR). Supersedes [ADR-0018](./0018-pageframe-render-ownership.md) (render pageframe ownership) and [ADR-0020](./0020-render-local-element-identity.md) (render-local element identity), and replaces [ADR-0010](./0010-render-path-parity.md) (two-evaluation render path). The temporary migration switch mentioned in Decision #9 has been removed.
 
 ## Context
 

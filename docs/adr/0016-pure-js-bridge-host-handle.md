@@ -2,10 +2,7 @@
 
 ## Status
 
-Accepted. Consolidates and supersedes the former ADR-0014 (sync calls on the
-connection) and ADR-0015 (frame-level sync transport); refines the host-owned
-state/connection decisions of ADR-0011, ADR-0012 and ADR-0013. Those sync-
-channel ADRs were merged into this one and removed.
+Accepted — Extended by [ADR-0037](./0037-perf-dx-pipeline-and-binary-protocol.md) (`TransportFrame.attachments` binary zero-copy payloads and `ProtocolMessage.trace`). Consolidates and supersedes the former ADR-0014 (sync calls on the connection) and ADR-0015 (frame-level sync transport); refines the host-owned state/connection decisions of ADR-0011, ADR-0012 and ADR-0013. Those sync-channel ADRs were merged into this one and removed. (Note: `hosts/ios` now lives in `tiny-devkit/tiny-ios`.)
 
 ## Context
 

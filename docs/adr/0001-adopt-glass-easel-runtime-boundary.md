@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted
+Accepted — Amended by [ADR-0006](./0006-wechat-split-tree.md), [ADR-0009](./0009-rust-host-core.md), [ADR-0012](./0012-host-owned-connections.md), [ADR-0035](./0035-service-owned-wxml-tree.md), and [ADR-0036](./0036-skyline-render-object-and-ffi.md).
+
+> **Current reality:** `packages/runtime` remains the host-independent runtime core and sole re-exporter of `glass-easel` (`@tiny-devkit/runtime/glass-easel`), and `packages/bridge` remains transport-only. However, `createTinyRuntime` was removed (host orchestration moved to Rust `HostCore`, ADR-0009), `wx.*` APIs moved to `@tiny-devkit/api` (ADR-0012), built-in components moved to `components/{behaviors,web,skyline}`, and user WXML ownership settled on the service authoritative tree + template-free render mirror (ADR-0035). See [CONTEXT-MAP.md](../../CONTEXT-MAP.md).
 
 ## Context
 
@@ -32,8 +34,4 @@ The migration starts with a clean runtime boundary and a pluggable render backen
 
 ---
 
-_Update: the built-in component package was renamed to `@tiny-devkit/components` (`packages/components`). The boundary decision above is unchanged._
-
-_Update (2026-10-26): the built-in component decision above is superseded. The web/DOM built-in implementations now live in `components/web` (`@tiny-devkit/components-web`) and are mounted by the web render tree (`createGlassRenderEntry` / `createGlassRenderTree`). `packages/runtime` must not depend on them; a non-DOM host supplies its own `TreeRenderer` and views. The rest of the boundary decision is unchanged._
-
-_Update (2026-10-28): ADR-0006 changes the two-tree topology. The service thread now owns the glass-easel logic tree (data, properties, observers, relations, template evaluation); the render thread owns the host render tree through `TreeRenderer`. The runtime boundary and host-independence decision above still hold._
+_Historical updates superseded by the Status note above (`packages/builtin-components` → `packages/components` → `components/{behaviors,web,skyline}`; runtime/host boundaries refined by ADR-0006, ADR-0009, ADR-0012, ADR-0035, and ADR-0036)._

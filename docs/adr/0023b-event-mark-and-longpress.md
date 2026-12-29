@@ -1,9 +1,10 @@
-# ADR-0023: Event `mark` and longpress tap suppression
+# ADR-0023b: Event `mark` and longpress tap suppression
 
 ## Status
 
-Accepted. Fixes P0-7 (`mark:` never reached `event.mark`) and P0-8 (a slow tap
-was always dropped).
+Accepted — Amended by [ADR-0035](./0035-service-owned-wxml-tree.md). Fixes P0-7 (`mark:` never reached `event.mark`) and P0-8 (a slow tap was always dropped).
+
+> **Note:** Originally numbered `0023` alongside [ADR-0023 (Component command channel)](./0023-component-command-channel.md); renamed `0023b` to resolve the duplicate number without disrupting code references to `ADR-0023`. Under ADR-0035, the pageframe `RenderTemplateEvent` path was retired and `event.mark` / `wx-tiny-longpress` now flow through the unified service-owned tree and `tree.event`.
 
 ## Context
 

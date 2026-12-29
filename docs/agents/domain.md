@@ -11,17 +11,7 @@ If any of these files don't exist, **proceed silently**. Don't flag their absenc
 
 ## Context layout
 
-The initial map treats each package as its own context:
-
-- `packages/bridge` — versioned runtime protocol, transport, batching, and diagnostics boundary
-- `packages/manifest` — artifact/manifest contract shared by compiler and runtime
-- `tools/cli` — active glass-easel compiler and runtime manifest producer
-- `apps/devtool` — web-based debugger
-- `packages/runtime` — host-independent runtime core
-- `hosts/web` — generic web host adapters (iframes, message ports, DOM canvas, DOM render tree, WebView entries)
-- `components/web` — web/DOM implementations and default styles for the built-in tags
-- `packages/stylesheet-compiler` — stylesheet compilation
-- `packages/template-compiler` — template compilation
+The bounded contexts in `tiny-devkit/tiny` are indexed in root [`CONTEXT-MAP.md`](../../CONTEXT-MAP.md) (`packages/*`, `components/*`, `native/*`, `renderers/skyline-flutter`). Host adapters, CLI/DevTools, iOS native code, conformance fixtures, and the documentation site live in sibling repositories under `tiny-devkit/`.
 
 When work spans packages, read every relevant context and identify the boundary that owns the concept.
 

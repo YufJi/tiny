@@ -2,19 +2,13 @@
 
 ## Status
 
-Accepted and implemented for the kernel and the web hosts. The service and the
-render thread now share one registration contract: the definition crosses the
-bridge, both threads evaluate user templates, behaviors resolve on both sides,
-and `setData` crosses as a per-component data patch plus structural operations.
-ADR-0018 later moved final page/component WXML ownership to the render
-pageframe; the service still instantiates the same template for its logic tree,
-selectors, relations and identity/index snapshots.
+Superseded by [ADR-0035](./0035-service-owned-wxml-tree.md) (and [ADR-0037](./0037-perf-dx-pipeline-and-binary-protocol.md)).
 
-> Superseded in part by ADR-0035: on the WeChat 3.17.5 glass-easel path, the
-> service glass-easel tree is the final user Page/Component tree. The render
-> side no longer evaluates user structural templates. The service still
-> instantiates the template for logic and now also drives the render tree with
-> node operations; the two-evaluation model below is historical for this path.
+> **Historical record:** This ADR captured the WeChat 2.33.0 Exparser two-evaluation path (evaluating user templates in both service and render, positional `componentInstances` binding, `tree.templateEvent`, and element locator demotion). Under ADR-0035 (WeChat glass-easel), the service tree is the sole owner of user WXML and drives a template-free render mirror via `NodeOperation` / binary `TSNO` v1 streams. Only the JSON-safe component shell metadata concept (`ComponentDefinitionPayload` with string `wx://` behavior IDs) carried forward into ADR-0035.
+
+Original implementation notes below are retained for historical reference:
+
+The service and the render thread formerly shared one registration contract: the definition crossed the bridge, both threads evaluated user templates, behaviors resolved on both sides, and `setData` crossed as a per-component data patch plus structural operations. ADR-0018 later moved final page/component WXML ownership to the render pageframe before ADR-0035 unified ownership back in the service tree.
 
 `hosts/ios` joins in: `ios/scripts/build.mjs` publishes `templates.js` next to
 the app assets and `hosts/ios/src/web/render.ts` evaluates it. There is no

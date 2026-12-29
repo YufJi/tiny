@@ -2,10 +2,13 @@
 
 ## Status
 
-Accepted — extended by ADR-0006. Current protocol domains also include `tree`
-and `query`; template updates travel as `tree.flow` / `tree.patch`, not
-`data.setData`. Rendering semantics are split between the service logic tree and
-the host `TreeRenderer`.
+Accepted — Amended by [ADR-0006](./0006-wechat-split-tree.md), [ADR-0011](./0011-host-authoritative-state.md), [ADR-0012](./0012-host-owned-connections.md), [ADR-0016](./0016-pure-js-bridge-host-handle.md), [ADR-0035](./0035-service-owned-wxml-tree.md), and [ADR-0037](./0037-perf-dx-pipeline-and-binary-protocol.md).
+
+> **Current reality:** The host-relayed `protocolVersion: 1` envelope and transport-only scope of `packages/bridge` still hold, with the following amendments:
+> - **Domains & kinds:** now include `canvas`, `query`, `tree`, and `component`, plus `kind: 'callSync'` (ADR-0016). `data.setData` is retired; tree updates travel as `tree.flow` / `tree.patch` with binary `TSNO` v1 `attachments` (ADR-0035, ADR-0037).
+> - **Synchronous APIs:** the bootstrap snapshot strategy below was superseded by host-authoritative state (ADR-0011) and frame-level `callSync` via `globalThis.__TINY_HOST_BRIDGE__` (ADR-0016).
+> - **Tracing & binary transfer:** `ProtocolMessage.trace` and `TransportFrame.attachments` (`Uint8Array[]`) were added by ADR-0037.
+> - **API ownership:** `packages/apis` was replaced by `@tiny-devkit/api` (`packages/api`), composed by hosts (ADR-0012).
 
 ## Context
 
@@ -107,6 +110,3 @@ The host sends `runtime.hello` with protocol version, role, and capabilities. Se
 
 Runtime, compiler, devtool, and future native hosts can share one inspectable protocol. The first browser implementation must add transport adapters and handshake support to `packages/bridge`; exact runtime handler implementations belong to later runtime implementation work.
 
----
-
-_Update: the `packages/apis` stub referenced above has been removed. API semantics are now implemented by the runtime service API host (`packages/runtime/src/service/api/globals.ts`, assembled by `packages/runtime/src/service/boot.ts`)._

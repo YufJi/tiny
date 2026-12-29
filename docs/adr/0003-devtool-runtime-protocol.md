@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted
+Accepted — Amended by [ADR-0004](./0004-tiny-bridge-protocol.md), [ADR-0009](./0009-rust-host-core.md), [ADR-0016](./0016-pure-js-bridge-host-handle.md), and [ADR-0037](./0037-perf-dx-pipeline-and-binary-protocol.md).
+
+> **Current reality:** DevTools remains a host adapter over the versioned Tiny bridge (`protocolVersion: 1`, now driven by Rust `HostCore` in `tiny-devkit/tiny-devtool`). The envelope has expanded to 10 domains (`+ canvas, query, tree, component`), `callSync` kind (ADR-0016), optional `trace` headers, binary frame `attachments`, incremental WS HMR, and a thin CDP adapter (ADR-0037).
 
 ## Context
 

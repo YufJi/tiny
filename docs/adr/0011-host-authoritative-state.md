@@ -2,8 +2,9 @@
 
 ## Status
 
-Accepted. Supersedes the "Synchronous API strategy" section of
-[ADR-0004](./0004-tiny-bridge-protocol.md). The rest of ADR-0004 still applies.
+Accepted — Amended by [ADR-0013](./0013-concrete-host-sync-facts.md) and [ADR-0016](./0016-pure-js-bridge-host-handle.md). Supersedes the "Synchronous API strategy" section of [ADR-0004](./0004-tiny-bridge-protocol.md).
+
+> **Current reality:** The runtime still keeps no system-info or storage snapshots and hosts remain authoritative. However, the dedicated `SyncHostChannel` (`ServiceApiContext.syncHost` / `ServiceThreadOptions.syncHost`) below was replaced by frame-level `BridgeConnection.callSync` over `globalThis.__TINY_HOST_BRIDGE__` (ADR-0016).
 
 ## Context
 

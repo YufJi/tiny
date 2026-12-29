@@ -2,9 +2,11 @@
 
 ## Status
 
-Accepted and implemented. Merged into `next` as #27 (`1ac6d3a`), originally on
-`feat/wechat-split-tree` based on `next` (`feb5f61`). The earlier
-`feat/service-logic-tree` branch is a reference only.
+Accepted — Amended by [ADR-0019](./0019-runtime-thread-first-layout.md), [ADR-0035](./0035-service-owned-wxml-tree.md), and [ADR-0037](./0037-perf-dx-pipeline-and-binary-protocol.md).
+
+> **Current reality:** The core split-tree architecture (service owns the authoritative `glass-easel` logic tree; host renderers own real built-in components and DOM/native views with no DOM types on the wire) still holds. However, the directory layout was replaced by ADR-0019, and the wire/snapshot/pageframe details below (`RenderPatch`, `define`/`tree`/`ready` snapshots, `renderConnector`, pageframe `tabFrame`, Exparser 2.7.0 protocol mapping) are historical: service-to-render mutations now stream as `NodeOperation` batches (ADR-0035) encoded in binary `TSNO` v1 with compact `u32` IDs (ADR-0037).
+
+Originally merged into `next` as #27 (`1ac6d3a`), based on `feat/wechat-split-tree` (`feb5f61`). The earlier `feat/service-logic-tree` branch is reference only.
 
 ### Implementation status
 

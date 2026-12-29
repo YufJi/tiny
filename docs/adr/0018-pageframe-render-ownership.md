@@ -2,21 +2,9 @@
 
 ## Status
 
-Accepted. Phases A, B, C, E and F are implemented. The browser test host, debugger and iOS
-render WKWebView all mount through the pageframe, and the runtime's cross-thread
-integration harness also defaults to pageframe. `TreeRenderer` requires
-`mountPage`; the legacy `tree.snapshot` event, service-side pageframe switch and
-native snapshot renderer are gone. `RenderNode` survives only as the
-service-owned identity/index snapshot, not as a rendering path. The independent
-custom tabBar mounts from component templates through `tabFrame`, not `tabRoot`
-/ `tabPatches`. A few `@tiny-devkit/host-web` low-level DOM tests still build
-`RenderNode` fixtures directly; they are test fixtures, not a supported
-`TreeRenderer` host path.
+Superseded by [ADR-0035](./0035-service-owned-wxml-tree.md).
 
-> Superseded by ADR-0035: the service glass-easel tree, not the render
-> pageframe, is the final user WXML tree owner for the WeChat 3.17.5
-> glass-easel target. This ADR remains the record of the previous
-> render-owned phase.
+> **Historical record:** The service `glass-easel` tree—not a render pageframe—is the authoritative user WXML owner for the WebView + glass-easel target. Render-side user template evaluation, `treeProtocol.renderHints`, and data-only structural diffing described below have been retired and removed. This ADR is preserved only as the record of the previous render-owned phase (Phases A–F).
 
 ## Context
 

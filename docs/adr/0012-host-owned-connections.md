@@ -2,9 +2,9 @@
 
 ## Status
 
-Accepted. Refines the layering of [ADR-0011](./0011-host-authoritative-state.md)
-and supersedes the injection model described in
-[ADR-0009](./0009-rust-host-core.md)'s host adapter notes where they overlap.
+Accepted — Amended by [ADR-0016](./0016-pure-js-bridge-host-handle.md). Refines the layering of [ADR-0011](./0011-host-authoritative-state.md) and supersedes the injection model described in [ADR-0009](./0009-rust-host-core.md)'s host adapter notes where they overlap.
+
+> **Current reality:** Host-owned connections and strict `@tiny-devkit/api` ↛ `@tiny-devkit/runtime` isolation remain enforced (`pnpm check:runtime-layers`). Subsequent refinements: `WeixinApiContext` was renamed `ApiContext`, `syncHost` moved onto `BridgeConnection.callSync` / `__TINY_HOST_BRIDGE__` (ADR-0016), `themeListeners` was generalized into `GlobalEventHub` (`ApiContext.events` / `ServiceThreadOptions.events`), and host entries moved to sibling repositories (`tiny-web`, `tiny-ios`).
 
 ## Context
 

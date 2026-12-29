@@ -2,7 +2,12 @@
 
 ## Status
 
-Accepted and implemented for the web devtool and iOS. Android remains deferred.
+Accepted and implemented (Web DevTools & iOS; Android deferred) — Amended by [ADR-0012](./0012-host-owned-connections.md), [ADR-0016](./0016-pure-js-bridge-host-handle.md), [ADR-0036](./0036-skyline-render-object-and-ffi.md), and [ADR-0037](./0037-perf-dx-pipeline-and-binary-protocol.md).
+
+> **Current reality:** Rust `HostCore` (`native/host-core`) remains the single-threaded event/action state machine shared across Web (WASM) and iOS (UniFFI). Subsequent updates:
+> - Host adapters now live in sibling repositories (`tiny-devkit/tiny-web`, `tiny-devkit/tiny-ios`, `tiny-devkit/tiny-devtool`);
+> - iOS also hosts Skyline pages on a shared Flutter engine via `native/skyline-ffi` (ADR-0036);
+> - `HostCore` now routes opaque binary `TSNO` frame `attachments` without JSON re-serialization and includes a Perfetto `TraceCollector` ring buffer (ADR-0037).
 
 - The web devtool is wasm-only and uses `WasmBrowserHost` over
   `@tiny-devkit/host-core-wasm`.

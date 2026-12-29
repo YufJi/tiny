@@ -2,8 +2,9 @@
 
 ## Status
 
-Accepted. Fixes P0-12 (`animation` was rewritten to CSS) and P0-11
-(`virtualHost` components were invisible to render-side component binding).
+Accepted — Amended by [ADR-0035](./0035-service-owned-wxml-tree.md). Fixes P0-12 (`animation` was rewritten to CSS) and P0-11 (`virtualHost` components were invisible to render-side component binding).
+
+> **Current reality:** `createAnimation()` / `wx-tiny-animation` and logical `virtualHost` hosts in the service tree still hold. Item 4 below (render-side `ownerShadowRoot` positional detection) belonged to the retired ADR-0018 pageframe path: under ADR-0035 / ADR-0037, `CreateComponent` node operations (`TSNO` v1) carry the `virtualHost: true` flag directly to the render mirror.
 
 ## Context
 

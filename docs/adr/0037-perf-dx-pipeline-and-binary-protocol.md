@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — phased rollout on meta-workspace branch `feat/perf-dx-pipeline`.
+Accepted and implemented — Phases 1–4 merged to `main` across the `tiny-devkit` meta-workspace (`tiny` #69, `tiny-web` #1, `tiny-ios` #1, `tiny-devtool` #1), with real-device iPhone 14 Pro Max cold-start baseline recorded below.
 
 Builds directly on ADR-0009 (Rust `HostCore`), ADR-0035 (service-owned WXML tree),
 and ADR-0036 (Skyline persistent `RenderObject`, `"TSRO"` binary `RenderOp`,
