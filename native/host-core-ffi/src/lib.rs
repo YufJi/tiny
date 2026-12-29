@@ -12,8 +12,13 @@ use tiny_host_core::{
     HostAction, HostCommand, HostConfig, HostCore, HostEvent, TraceLane, TraceSpan,
 };
 
-// Ensure `tiny_skyline_*` `#[no_mangle] extern "C"` symbols are linked into the staticlib.
+// Ensure `tiny_skyline_*` `#[no_mangle] extern "C"` symbols are linked and retained
+// in both staticlib (iOS) and cdylib (Android `libtiny_host_core_ffi.so`).
 pub extern crate tiny_skyline_ffi;
+
+#[used]
+static TINY_SKYLINE_FFI_LINK_ANCHOR: extern "C" fn() -> u32 =
+    tiny_skyline_ffi::tiny_skyline_ffi_ensure_linked;
 
 uniffi::setup_scaffolding!();
 
