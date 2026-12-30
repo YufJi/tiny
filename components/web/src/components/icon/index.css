@@ -6,7 +6,7 @@ tiny-icon[hidden] {
   display: none;
 }
 i {
-  font: normal normal normal 14px/1 weuiv2;
+  font: normal normal normal 14px/1 weui;
 }
 i::before {
   margin: 0;
