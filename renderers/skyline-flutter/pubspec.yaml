@@ -47,6 +47,11 @@ flutter:
     - assets/display-list.json
     - assets/skyline/
 
+  fonts:
+    - family: weui
+      fonts:
+        - asset: assets/fonts/weui.ttf
+
   # To add Flutter specific assets to your application, add an assets section,
   # like this:
   # assets:
