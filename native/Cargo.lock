@@ -1028,7 +1028,7 @@ dependencies = [
 
 [[package]]
 name = "tiny-host-core"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1037,7 +1037,7 @@ dependencies = [
 
 [[package]]
 name = "tiny-host-core-ffi"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1049,7 +1049,7 @@ dependencies = [
 
 [[package]]
 name = "tiny-host-core-wasm"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1059,7 +1059,7 @@ dependencies = [
 
 [[package]]
 name = "tiny-skyline-core"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "float-pigment-css",
  "float-pigment-forest",
@@ -1070,7 +1070,7 @@ dependencies = [
 
 [[package]]
 name = "tiny-skyline-css-wasm"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "tiny-skyline-core",
  "wasm-bindgen",
@@ -1078,7 +1078,7 @@ dependencies = [
 
 [[package]]
 name = "tiny-skyline-ffi"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "serde",
  "serde_json",

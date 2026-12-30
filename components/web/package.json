@@ -1,6 +1,6 @@
 {
   "name": "@tiny-devkit/components-web",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "description": "Web/DOM implementations of the Tiny mini-program built-in components (host package, not runtime core)",
   "files": ["dist"],
   "main": "./dist/index.cjs",

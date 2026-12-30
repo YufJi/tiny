@@ -1,6 +1,6 @@
 {
   "name": "@tiny-devkit/bridge",
-  "version": "1.0.0",
+  "version": "0.0.1",
   "description": "A bridge package for the project",
   "files": ["dist"],
   "main": "dist/index.cjs",

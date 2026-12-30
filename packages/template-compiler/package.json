@@ -1,6 +1,6 @@
 {
   "name": "@tiny-devkit/template-compiler",
-  "version": "1.0.0",
+  "version": "0.0.1",
   "description": "Glass-easel template compiler Node.js implementation - WXML to JavaScript code generator",
   "files": ["dist"],
   "main": "dist/index.cjs",

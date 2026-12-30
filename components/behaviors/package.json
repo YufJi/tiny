@@ -1,6 +1,6 @@
 {
   "name": "@tiny-devkit/components-behaviors",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "description": "Platform-neutral glass-easel behaviors shared by Tiny's built-in components (WebView and Skyline)",
   "files": ["dist"],
   "main": "./dist/index.cjs",

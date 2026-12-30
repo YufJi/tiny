@@ -1,6 +1,6 @@
 [package]
 name = "tiny-host-core-ffi"
-version = "0.1.0"
+version = "0.0.1"
 edition = "2021"
 license = "MIT"
 description = "UniFFI bindings for the Tiny Rust HostCore (links tiny-skyline-ffi C ABI into the shared native binary)"

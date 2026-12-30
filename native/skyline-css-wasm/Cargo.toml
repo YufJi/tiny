@@ -1,6 +1,6 @@
 [package]
 name = "tiny-skyline-css-wasm"
-version = "0.1.0"
+version = "0.0.1"
 edition = "2021"
 license = "MIT"
 description = "WebAssembly bindings for Skyline binary stylesheet (.fpcssb) compilation"

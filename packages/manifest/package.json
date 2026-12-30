@@ -1,6 +1,6 @@
 {
   "name": "@tiny-devkit/manifest",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "description": "Versioned mini-program artifact and manifest contract",
   "files": ["dist"],
   "type": "module",

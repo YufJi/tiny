@@ -1,6 +1,6 @@
 {
   "name": "@tiny-devkit/skyline-css-wasm",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "description": "WebAssembly bindings for Skyline binary stylesheet (.fpcssb) compilation",
   "type": "module",
   "files": [

@@ -1,6 +1,6 @@
 {
   "name": "@tiny-devkit/wxs-runtime",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "description": "Host-independent WXS language runtime kernel",
   "files": ["dist"],
   "main": "./dist/index.cjs",
