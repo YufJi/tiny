@@ -255,7 +255,8 @@ class SkylineScrollInteractionController {
       return applyAxisScrollDelta(sv, axis, overflow, allowOverscroll: allowOverscroll);
     }
 
-    final double nextPos = (sp.bounces && allowOverscroll)
+    final bool canBounce = sp.bounces && allowOverscroll && skylinePlatformAllowsBounce();
+    final double nextPos = canBounce
         ? applyBouncingOverscrollDelta(
             current: current,
             delta: delta,
@@ -284,16 +285,19 @@ class SkylineScrollInteractionController {
 
   void applyPageRootDelta(double deltaY) {
     final rootBox = pageController.rootRenderBox;
+    final bool canBounce = skylinePlatformAllowsBounce();
     final double vpH = rootBox.hasSize ? rootBox.size.height : 667.0;
-    final double nextTop = applyBouncingOverscrollDelta(
-      current: rootBox.pageScrollTop,
-      delta: deltaY,
-      minExtent: 0.0,
-      maxExtent: rootBox.maxPageScrollTop,
-      viewportExtent: vpH,
-    );
+    final double nextTop = canBounce
+        ? applyBouncingOverscrollDelta(
+            current: rootBox.pageScrollTop,
+            delta: deltaY,
+            minExtent: 0.0,
+            maxExtent: rootBox.maxPageScrollTop,
+            viewportExtent: vpH,
+          )
+        : (rootBox.pageScrollTop + deltaY).clamp(0.0, rootBox.maxPageScrollTop);
     if ((nextTop - rootBox.pageScrollTop).abs() > 0.01) {
-      rootBox.setPageScrollTop(nextTop, clamp: false);
+      rootBox.setPageScrollTop(nextTop, clamp: !canBounce);
       syncPageScrollToEngine(nextTop.clamp(0.0, rootBox.maxPageScrollTop));
     }
   }
@@ -366,7 +370,7 @@ class SkylineScrollInteractionController {
         velocity: wasDragged ? vel : 0.0,
         minExtent: 0.0,
         maxExtent: maxExtent,
-        bounces: sp.bounces,
+        bounces: sp.bounces && skylinePlatformAllowsBounce(),
         fastDeceleration: sp.fastDeceleration,
       );
     }
@@ -374,6 +378,7 @@ class SkylineScrollInteractionController {
 
   void handlePageRootRelease(Offset velocity) {
     final rootBox = pageController.rootRenderBox;
+    final bool canBounce = skylinePlatformAllowsBounce();
     final bool overscrolled =
         rootBox.pageScrollTop < 0.0 || rootBox.pageScrollTop > rootBox.maxPageScrollTop;
     if (overscrolled || velocity.dy.abs() > 40.0) {
@@ -385,7 +390,7 @@ class SkylineScrollInteractionController {
         velocity: -velocity.dy,
         minExtent: 0.0,
         maxExtent: rootBox.maxPageScrollTop,
-        bounces: true,
+        bounces: canBounce,
       );
     }
   }
@@ -418,9 +423,18 @@ class SkylineScrollInteractionController {
         _flingController.stop();
         return;
       }
-      if ((pos - rootBox.pageScrollTop).abs() > 0.05) {
-        rootBox.setPageScrollTop(pos, clamp: false);
-        syncPageScrollToEngine(pos.clamp(0.0, rootBox.maxPageScrollTop));
+      final bool canBounce = skylinePlatformAllowsBounce();
+      final double maxScroll = rootBox.maxPageScrollTop;
+      final double vpH = rootBox.hasSize ? rootBox.size.height : 667.0;
+      final double maxPull = canBounce ? skylineMaxOverscrollExtent(vpH) : 0.0;
+      final double boundedPos = pos.clamp(-maxPull, maxScroll + maxPull);
+      if ((boundedPos - rootBox.pageScrollTop).abs() > 0.05) {
+        rootBox.setPageScrollTop(boundedPos, clamp: !canBounce);
+        syncPageScrollToEngine(boundedPos.clamp(0.0, maxScroll));
+      }
+      if (!canBounce && (pos <= 0.0 || pos >= maxScroll)) {
+        _flingController.stop();
+        _onFlingDone();
       }
       return;
     }
@@ -431,10 +445,12 @@ class SkylineScrollInteractionController {
     }
     final sp = sv.scrollProps;
     if (sp == null) return;
+    final bool canBounce = sp.bounces && skylinePlatformAllowsBounce();
     final contentSize = sv.computeScrollContentSize();
     if (_flingAxis == Axis.horizontal) {
       final double maxX = math.max(0.0, contentSize.width - sv.size.width);
-      final double nextLeft = sp.bounces ? pos : pos.clamp(0.0, maxX);
+      final double maxPullX = canBounce ? skylineMaxOverscrollExtent(sv.size.width) : 0.0;
+      final double nextLeft = pos.clamp(-maxPullX, maxX + maxPullX);
       if ((nextLeft - sv.scrollLeft).abs() > 0.05) {
         sv.setScrollOffset(nextLeft, sv.scrollTop);
         _markScrollActivity(sv, nextLeft, sv.scrollTop);
@@ -444,9 +460,14 @@ class SkylineScrollInteractionController {
           sv.scrollTop.clamp(0.0, math.max(0.0, contentSize.height - sv.size.height)),
         );
       }
+      if (!canBounce && (pos <= 0.0 || pos >= maxX)) {
+        _flingController.stop();
+        _onFlingDone();
+      }
     } else {
       final double maxY = math.max(0.0, contentSize.height - sv.size.height);
-      final double nextTop = sp.bounces ? pos : pos.clamp(0.0, maxY);
+      final double maxPullY = canBounce ? skylineMaxOverscrollExtent(sv.size.height) : 0.0;
+      final double nextTop = pos.clamp(-maxPullY, maxY + maxPullY);
       if ((nextTop - sv.scrollTop).abs() > 0.05) {
         sv.setScrollOffset(sv.scrollLeft, nextTop);
         _updateListBuildersForScrollView(sv, nextTop.clamp(0.0, maxY), sp.cacheExtent);
@@ -456,6 +477,10 @@ class SkylineScrollInteractionController {
           sv.scrollLeft.clamp(0.0, math.max(0.0, contentSize.width - sv.size.width)),
           nextTop.clamp(0.0, maxY),
         );
+      }
+      if (!canBounce && (pos <= 0.0 || pos >= maxY)) {
+        _flingController.stop();
+        _onFlingDone();
       }
     }
   }

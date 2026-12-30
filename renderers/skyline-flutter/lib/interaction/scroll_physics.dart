@@ -1,11 +1,27 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
+/// Maximum fling velocity (logical px/s), matching Flutter's `kMaxFlingVelocity`.
+const double kSkylineMaxFlingVelocity = 8000.0;
+
+/// Platform default for rubber-band overscroll bounce: iOS/macOS bounce, while
+/// Android clamps at scroll boundaries like native Android `ScrollView`.
+bool skylinePlatformAllowsBounce([TargetPlatform? platform]) {
+  final TargetPlatform target = platform ?? defaultTargetPlatform;
+  return target == TargetPlatform.iOS || target == TargetPlatform.macOS;
+}
+
+/// Maximum rubber-band overscroll distance for a viewport of `viewportExtent`
+/// logical pixels (capped at 160 dp so tall displays never pull half a screen).
+double skylineMaxOverscrollExtent(double viewportExtent) =>
+    math.min(math.max(viewportExtent, 1.0) * 0.25, 160.0);
+
 /// Rubber-band overscroll damping matching Flutter's `BouncingScrollPhysics`
-/// (`0.52 * (1 - overscrollFraction)^2`). Works identically on X and Y axes.
+/// with a tighter ceiling (`min(viewport * 0.25, 160 dp)`). Works on X and Y axes.
 double applyBouncingOverscrollDelta({
   required double current,
   required double delta,
@@ -18,7 +34,7 @@ double applyBouncingOverscrollDelta({
   if (raw >= minExtent && raw <= maxExtent) {
     return raw;
   }
-  final double vp = math.max(viewportExtent, 1.0);
+  final double maxPull = skylineMaxOverscrollExtent(viewportExtent);
   double base = current;
   double remaining = delta;
   if (current >= minExtent && current <= maxExtent) {
@@ -40,10 +56,9 @@ double applyBouncingOverscrollDelta({
   final double overscroll = base < minExtent
       ? (minExtent - base)
       : (base > maxExtent ? (base - maxExtent) : 0.0);
-  final double fraction = (overscroll / vp).clamp(0.0, 1.0);
-  final double friction = 0.52 * math.pow(1.0 - fraction, 2);
+  final double fraction = (overscroll / maxPull).clamp(0.0, 1.0);
+  final double friction = 0.48 * math.pow(1.0 - fraction, 2);
   final double damped = base + remaining * friction;
-  final double maxPull = vp * 0.55;
   return damped.clamp(minExtent - maxPull, maxExtent + maxPull);
 }
 
@@ -79,11 +94,14 @@ class SkylineScrollFlingController {
     bool fastDeceleration = false,
   }) {
     stop();
+    final double clampedVelocity = velocity.isFinite
+        ? velocity.clamp(-kSkylineMaxFlingVelocity, kSkylineMaxFlingVelocity)
+        : 0.0;
     final bool isOutOfBounds = position < minExtent || position > maxExtent;
-    if (!isOutOfBounds && velocity.abs() < 40.0) {
+    if (!isOutOfBounds && clampedVelocity.abs() < 40.0) {
       return;
     }
-    final double effectiveVelocity = fastDeceleration ? velocity * 0.55 : velocity;
+    final double effectiveVelocity = fastDeceleration ? clampedVelocity * 0.55 : clampedVelocity;
     if (bounces) {
       _simulation = BouncingScrollSimulation(
         position: position,
@@ -121,11 +139,14 @@ class SkylineScrollFlingController {
       onDone?.call();
       return;
     }
+    final double clampedVelocity = velocity.isFinite
+        ? velocity.clamp(-kSkylineMaxFlingVelocity, kSkylineMaxFlingVelocity)
+        : 0.0;
     _simulation = SpringSimulation(
       SpringDescription.withDampingRatio(mass: 0.5, stiffness: 160.0, ratio: 1.0),
       from,
       target,
-      velocity,
+      clampedVelocity,
     );
     _ticker.start();
   }

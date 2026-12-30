@@ -24,6 +24,7 @@ class SkylineGestureArbitrator {
   static const int _maxVelocitySamples = 20;
   static const int _velocityHorizonUs = 100000; // 100ms
   static const int _assumeStoppedUs = 40000; // 40ms gap resets fit window
+  static const double _maxFlingVelocity = 8000.0;
 
   int? activePointerId;
   final Map<int, Offset> activePointers = <int, Offset>{};
@@ -81,6 +82,9 @@ class SkylineGestureArbitrator {
       currentScale = 1.0;
       focalPoint = _computeFocal();
       movedBeyondSlop = true;
+      // Multi-touch pinch should never inherit single-finger fling velocity.
+      velocityPxPerSec = Offset.zero;
+      _velocitySamples.clear();
     }
   }
 
@@ -132,12 +136,20 @@ class SkylineGestureArbitrator {
     final int n = _velocitySamples.length;
     if (n < 2) return Offset.zero;
     final newest = _velocitySamples.last;
-    if (n == 2) {
-      final prev = _velocitySamples.first;
-      final double dtSec = (newest.timeUs - prev.timeUs) / 1000000.0;
-      if (dtSec <= 1e-6) return Offset.zero;
-      final diff = newest.pos - prev.pos;
-      return Offset(diff.dx / dtSec, diff.dy / dtSec);
+    final first = _velocitySamples.first;
+    final double totalDtSec = (newest.timeUs - first.timeUs) / 1000000.0;
+    if (totalDtSec <= 1e-4) return Offset.zero;
+    final Offset totalDiff = newest.pos - first.pos;
+    final Offset avgVel = Offset(totalDiff.dx / totalDtSec, totalDiff.dy / totalDtSec);
+
+    Offset clampVel(double vx, double vy) {
+      final double cx = vx.isFinite ? vx.clamp(-_maxFlingVelocity, _maxFlingVelocity) : 0.0;
+      final double cy = vy.isFinite ? vy.clamp(-_maxFlingVelocity, _maxFlingVelocity) : 0.0;
+      return Offset(cx, cy);
+    }
+
+    if (n == 2 || totalDtSec < 0.008) {
+      return clampVel(avgVel.dx, avgVel.dy);
     }
 
     final xs = List<double>.filled(n, 0.0);
@@ -160,14 +172,16 @@ class SkylineGestureArbitrator {
       final double vx = fitX.coefficients[1];
       final double vy = fitY.coefficients[1];
       if (vx.isFinite && vy.isFinite) {
-        return Offset(vx, vy);
+        // Guard against clustered emulator mouse timestamps exploding the degree-2 derivative.
+        final double maxReasonableX = math.max(avgVel.dx.abs() * 2.5, 400.0);
+        final double maxReasonableY = math.max(avgVel.dy.abs() * 2.5, 400.0);
+        return clampVel(
+          vx.clamp(-maxReasonableX, maxReasonableX),
+          vy.clamp(-maxReasonableY, maxReasonableY),
+        );
       }
     }
-    final first = _velocitySamples.first;
-    final double dtSec = (newest.timeUs - first.timeUs) / 1000000.0;
-    if (dtSec <= 1e-6) return Offset.zero;
-    final total = newest.pos - first.pos;
-    return Offset(total.dx / dtSec, total.dy / dtSec);
+    return clampVel(avgVel.dx, avgVel.dy);
   }
 
   /// Finalize a pointer release and evaluate double-tap when no drag occurred.
@@ -192,6 +206,9 @@ class SkylineGestureArbitrator {
       final nextEntry = activePointers.entries.first;
       activePointerId = nextEntry.key;
       lastPosition = nextEntry.value;
+      // Clear samples from the lifted pointer so pointer handoff cannot spike velocity.
+      velocityPxPerSec = Offset.zero;
+      _velocitySamples.clear();
     }
     return doubleTapped;
   }

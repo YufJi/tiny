@@ -3,9 +3,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:skyline_flutter/skyline_flutter.dart';
 
 void main() {
-  testWidgets('Horizontal scroll-view supports rubber-band bounce on both edges and inertial fling', (
-    WidgetTester tester,
-  ) async {
+  testWidgets(
+    'Horizontal scroll-view supports rubber-band bounce on both edges and inertial fling',
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    (WidgetTester tester) async {
     final lifecycleEvents = <int>[];
     final controller = SkylinePageController(
       calculateLayout: (int rootId, double availW, double availH) => <SkylineLayoutRect>[

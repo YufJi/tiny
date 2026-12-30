@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:skyline_flutter/skyline_flutter.dart';
@@ -214,5 +215,88 @@ void main() {
     expect(pointerKinds.contains(tinySkylineEvtTap), isFalse);
 
     controller.dispose();
+  });
+
+  testWidgets('Android clamps scroll-view at edges (no white overscroll) while keeping refresher', (
+    WidgetTester tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    try {
+      final controller = SkylinePageController(
+        calculateLayout: (int rootId, double availW, double availH) => <SkylineLayoutRect>[
+          SkylineLayoutRect(nodeId: 1, left: 0, top: 0, width: availW, height: availH),
+          const SkylineLayoutRect(nodeId: 2, left: 0, top: 0, width: 300, height: 600),
+          const SkylineLayoutRect(nodeId: 3, left: 0, top: 0, width: 300, height: 1400),
+        ],
+      );
+
+      controller.applyOps(const <RenderOp>[
+        CreateNodeOp(nodeId: 1, kind: RenderNodeKind.view),
+        CreateNodeOp(nodeId: 2, kind: RenderNodeKind.scrollView),
+        CreateNodeOp(nodeId: 3, kind: RenderNodeKind.view),
+        AppendChildOp(parent: 1, child: 2),
+        AppendChildOp(parent: 2, child: 3),
+        SetRootOp(nodeId: 1),
+        SetScrollPropsOp(
+          nodeId: 2,
+          scrollX: false,
+          scrollY: true,
+          bounces: true,
+          showScrollbar: true,
+          refresherEnabled: false,
+          scrollLeft: 0,
+          scrollTop: 0,
+          cacheExtent: 100,
+        ),
+      ]);
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SizedBox(width: 300, height: 600, child: SkylinePageSurface(controller: controller)),
+        ),
+      );
+      await tester.pump();
+
+      final sv = controller.registry[2]!;
+      final gesture = await tester.startGesture(const Offset(150, 120));
+      await gesture.moveBy(const Offset(0, 300));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(sv.scrollTop, 0.0);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(sv.scrollTop, 0.0);
+
+      controller.dispose();
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  test('SkylineGestureArbitrator caps velocity and clears samples on multi-touch handoff', () {
+    final arena = SkylineGestureArbitrator();
+    arena.begin(1, const Offset(100, 100), 0, canEdgeSwipeBack: false);
+    arena.update(1, const Offset(100, 180), 8);
+    arena.begin(2, const Offset(100, 700), 16, canEdgeSwipeBack: false);
+    expect(arena.velocityPxPerSec, Offset.zero);
+
+    // Lifting pointer 1 hands off to pointer 2 without producing a giant jump velocity.
+    arena.endPointer(1, const Offset(100, 180), 24);
+    expect(arena.velocityPxPerSec, Offset.zero);
+    arena.update(2, const Offset(100, 704), 40);
+    expect(arena.velocityPxPerSec.dy.abs(), lessThan(500.0));
+
+    // Bounding rubber-band overscroll on tall iOS viewports stays <= 160 dp.
+    double pos = 0.0;
+    for (var i = 0; i < 40; i++) {
+      pos = applyBouncingOverscrollDelta(
+        current: pos,
+        delta: -40.0,
+        minExtent: 0.0,
+        maxExtent: 1000.0,
+        viewportExtent: 824.0,
+      );
+    }
+    expect(pos.abs(), lessThanOrEqualTo(160.0));
   });
 }

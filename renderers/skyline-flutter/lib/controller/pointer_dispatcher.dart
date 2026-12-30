@@ -89,12 +89,8 @@ class SkylinePointerDispatcher implements SkylinePageSurfaceDelegate {
   }
 
   void handlePointerDown(PointerDownEvent e) {
-    scrollController.stopFling();
+    final bool isAdditionalPointer = _arena.pointerCount > 0;
     final rootBox = pageController.rootRenderBox;
-    scrollController.syncPageScrollToEngine(
-      rootBox.pageScrollTop.clamp(0.0, rootBox.maxPageScrollTop),
-      force: true,
-    );
     final rootChild = rootBox.rootChild;
     final Offset contentPos = e.localPosition + Offset(0, rootBox.pageScrollTop);
     final hit = rootChild?.hitTestSkylineNode(contentPos);
@@ -104,6 +100,25 @@ class SkylinePointerDispatcher implements SkylinePageSurfaceDelegate {
       e.timeStamp.inMilliseconds,
       canEdgeSwipeBack: canEdgeSwipeBack,
       timestamp: e.timeStamp,
+    );
+    if (isAdditionalPointer) {
+      if (!_nativeGestureCancelledPointer) {
+        pageController.onPointerEvent?.call(
+          tinySkylineEvtPointerDown,
+          hit?.nodeId ?? invalidNodeId,
+          e.localPosition,
+          e.pointer,
+          scale: _arena.currentScale,
+          pointerCount: _arena.pointerCount,
+        );
+      }
+      return;
+    }
+
+    scrollController.stopFling();
+    scrollController.syncPageScrollToEngine(
+      rootBox.pageScrollTop.clamp(0.0, rootBox.maxPageScrollTop),
+      force: true,
     );
     _activeGestureAxes = pageController.queryGestureAxesAt?.call(e.localPosition) ?? 0;
     _activeScrollBox = rootChild?.findScrollViewAt(contentPos);
@@ -156,7 +171,10 @@ class SkylinePointerDispatcher implements SkylinePageSurfaceDelegate {
 
     bool consumedByNativeScroll = false;
 
-    if (swiperMatchesAxis) {
+    // Multi-touch pinch gestures must not drive single-finger scroll/swiper/sheet motion.
+    if (_arena.pointerCount >= 2) {
+      consumedByNativeScroll = false;
+    } else if (swiperMatchesAxis) {
       swiperController.handleDragUpdate(sw, step);
       consumedByNativeScroll = true;
     } else if (sh != null &&
@@ -267,34 +285,37 @@ class SkylinePointerDispatcher implements SkylinePageSurfaceDelegate {
       e.localPosition,
       e.timeStamp.inMilliseconds,
     );
-    if (_arena.pointerCount == 0) {
+    final bool allPointersUp = _arena.pointerCount == 0;
+    if (allPointersUp) {
       _resetGestureTargets();
     }
 
-    final bool wasSwiperDragged =
-        sw != null && sw.swiperState != null && sw.swiperState!.dragOffset.abs() > 0.5;
+    if (allPointersUp) {
+      final bool wasSwiperDragged =
+          sw != null && sw.swiperState != null && sw.swiperState!.dragOffset.abs() > 0.5;
 
-    if (!wasSwiperDragged && sv != null && sv.scrollProps != null) {
-      scrollController.handleScrollViewRelease(
-        sv: sv,
-        axis: axis,
-        velocity: velocity,
-        wasDragged: wasDragged,
-        dragWasEmitted: dragWasEmitted,
-      );
-    } else if (!wasSwiperDragged && wasPageScroll && wasDragged) {
-      scrollController.handlePageRootRelease(velocity);
-    }
+      if (!wasSwiperDragged && sv != null && sv.scrollProps != null) {
+        scrollController.handleScrollViewRelease(
+          sv: sv,
+          axis: axis,
+          velocity: velocity,
+          wasDragged: wasDragged,
+          dragWasEmitted: dragWasEmitted,
+        );
+      } else if (!wasSwiperDragged && wasPageScroll && wasDragged) {
+        scrollController.handlePageRootRelease(velocity);
+      }
 
-    if (wasSwiperDragged) {
-      swiperController.handleRelease(sw, velocity);
-    } else if (!wasDragged && sw != null && sw.swiperState != null) {
-      swiperController.handleIndicatorTap(sw, e.localPosition);
-    }
-    if (sh != null && sh.sheetState != null && wasDragged) {
-      final snapped = sh.sheetState!.snapIfEnabled();
-      pageController.onSheetSizeChanged?.call(sh.nodeId, snapped);
-      sh.markNeedsPaint();
+      if (wasSwiperDragged) {
+        swiperController.handleRelease(sw, velocity);
+      } else if (!wasDragged && sw != null && sw.swiperState != null) {
+        swiperController.handleIndicatorTap(sw, e.localPosition);
+      }
+      if (sh != null && sh.sheetState != null && wasDragged) {
+        final snapped = sh.sheetState!.snapIfEnabled();
+        pageController.onSheetSizeChanged?.call(sh.nodeId, snapped);
+        sh.markNeedsPaint();
+      }
     }
 
     final rootBox = pageController.rootRenderBox;
