@@ -449,6 +449,9 @@ impl SkylinePage {
         }
         node.scroll_left = new_x;
         node.scroll_top = new_y;
+        node.pending_scroll_left = None;
+        node.pending_scroll_top = None;
+        node.pending_scroll_into_view = None;
         let upper_threshold = attr_f32(&node.attributes, &["upper-threshold", "upperThreshold"]).unwrap_or(50.0);
         let lower_threshold = attr_f32(&node.attributes, &["lower-threshold", "lowerThreshold"]).unwrap_or(50.0);
         let near_upper_y = node.allows_scroll_y() && new_y <= upper_threshold;

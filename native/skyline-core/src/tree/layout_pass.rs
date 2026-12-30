@@ -804,25 +804,39 @@ impl SkylinePage {
             }
             let content_w = (max_right - x).max(width);
             let content_h = (max_bottom - y).max(height);
-            let into_view = self
-                .nodes
-                .get_mut(node_id)
-                .and_then(|n| n.pending_scroll_into_view.take());
+            let max_x = (content_w - width).max(0.0);
+            let max_y = (content_h - height).max(0.0);
+            let into_view = self.nodes.get_mut(node_id).and_then(|n| {
+                let can_scroll = (n.allows_scroll_x() && max_x > 0.0)
+                    || (n.allows_scroll_y() && max_y > 0.0);
+                if can_scroll {
+                    n.pending_scroll_into_view.take()
+                } else {
+                    None
+                }
+            });
             let target_rect = into_view
                 .and_then(|dom_id| self.find_descendant_by_dom_id(node_id, &dom_id));
             if let Some(node) = self.nodes.get_mut(node_id) {
                 node.content_width = content_w;
                 node.content_height = content_h;
-                let max_x = (content_w - width).max(0.0);
-                let max_y = (content_h - height).max(0.0);
                 let mut programmatic_changed = false;
-                if let Some(sx) = node.pending_scroll_left.take() {
-                    node.scroll_left = sx;
-                    programmatic_changed = true;
+                if let Some(sx) = node.pending_scroll_left {
+                    // Defer non-zero programmatic scroll while the container still has zero
+                    // scrollable extent (e.g. initial TSNO ops committed before stylesheets
+                    // or dynamic list items finish laying out).
+                    if sx <= 0.0 || max_x > 0.0 {
+                        node.pending_scroll_left = None;
+                        node.scroll_left = sx;
+                        programmatic_changed = true;
+                    }
                 }
-                if let Some(sy) = node.pending_scroll_top.take() {
-                    node.scroll_top = sy;
-                    programmatic_changed = true;
+                if let Some(sy) = node.pending_scroll_top {
+                    if sy <= 0.0 || max_y > 0.0 {
+                        node.pending_scroll_top = None;
+                        node.scroll_top = sy;
+                        programmatic_changed = true;
+                    }
                 }
                 if let Some((tx, ty, tw, th)) = target_rect {
                     let alignment = attr_string(

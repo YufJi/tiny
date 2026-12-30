@@ -1593,3 +1593,80 @@ fn pure_set_text_remeasures_only_dirty_text_node_and_scroll_anim_is_source_scope
     assert!(ev2.is_some());
     assert!(anim2, "scrolling animation source sv2 must trigger scroll-animation frame");
 }
+
+#[test]
+fn picker_view_initial_scroll_top_survives_unstyled_first_commit() {
+    let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+    // 1. Simulate Android/iOS nativeSkyline applying initial TSNO ops (including scroll-top=88.001)
+    //    and Flutter committing Frame 1 BEFORE tree.flow delivers skylineStyles.
+    page.apply_ops(&[
+        SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+        SkylineOp::SetRoot { id: "root".into() },
+        SkylineOp::CreateElement { id: "pv".into(), tag: "picker-view".into(), styling_name: Some("picker-view".into()) },
+        SkylineOp::AddClass { id: "pv".into(), value: "pv".into(), scope: None },
+        SkylineOp::CreateElement { id: "pvroot".into(), tag: "view".into(), styling_name: Some("view".into()) },
+        SkylineOp::SetStyle { id: "pvroot".into(), value: "position: relative; display: flex; flex-direction: row; width: 100%; height: 100%; overflow: hidden;".into() },
+        SkylineOp::CreateElement { id: "col0".into(), tag: "picker-view-column".into(), styling_name: Some("picker-view-column".into()) },
+        SkylineOp::CreateElement { id: "sv".into(), tag: "scroll-view".into(), styling_name: Some("scroll-view".into()) },
+        SkylineOp::SetStyle { id: "sv".into(), value: "width: 100%; height: 100%;".into() },
+        SkylineOp::SetAttribute { id: "sv".into(), name: "scroll-y".into(), value: json!(true) },
+        SkylineOp::SetAttribute { id: "sv".into(), name: "scroll-top".into(), value: json!(88.001) },
+        SkylineOp::CreateElement { id: "pad1".into(), tag: "view".into(), styling_name: Some("view".into()) },
+        SkylineOp::SetStyle { id: "pad1".into(), value: "width: 100%; height: 88px; flex-shrink: 0;".into() },
+        SkylineOp::CreateElement { id: "i0".into(), tag: "view".into(), styling_name: Some("view".into()) },
+        SkylineOp::AddClass { id: "i0".into(), value: "pv-item".into(), scope: None },
+        SkylineOp::CreateElement { id: "i1".into(), tag: "view".into(), styling_name: Some("view".into()) },
+        SkylineOp::AddClass { id: "i1".into(), value: "pv-item".into(), scope: None },
+        SkylineOp::CreateElement { id: "i2".into(), tag: "view".into(), styling_name: Some("view".into()) },
+        SkylineOp::AddClass { id: "i2".into(), value: "pv-item".into(), scope: None },
+        SkylineOp::CreateElement { id: "i3".into(), tag: "view".into(), styling_name: Some("view".into()) },
+        SkylineOp::AddClass { id: "i3".into(), value: "pv-item".into(), scope: None },
+        SkylineOp::CreateElement { id: "i4".into(), tag: "view".into(), styling_name: Some("view".into()) },
+        SkylineOp::AddClass { id: "i4".into(), value: "pv-item".into(), scope: None },
+        SkylineOp::CreateElement { id: "pad2".into(), tag: "view".into(), styling_name: Some("view".into()) },
+        SkylineOp::SetStyle { id: "pad2".into(), value: "width: 100%; height: 88px; flex-shrink: 0;".into() },
+        SkylineOp::AppendChild { parent: "sv".into(), child: "pad1".into() },
+        SkylineOp::AppendChild { parent: "sv".into(), child: "i0".into() },
+        SkylineOp::AppendChild { parent: "sv".into(), child: "i1".into() },
+        SkylineOp::AppendChild { parent: "sv".into(), child: "i2".into() },
+        SkylineOp::AppendChild { parent: "sv".into(), child: "i3".into() },
+        SkylineOp::AppendChild { parent: "sv".into(), child: "i4".into() },
+        SkylineOp::AppendChild { parent: "sv".into(), child: "pad2".into() },
+        SkylineOp::AppendChild { parent: "col0".into(), child: "sv".into() },
+        SkylineOp::AppendChild { parent: "pvroot".into(), child: "col0".into() },
+        SkylineOp::AppendChild { parent: "pv".into(), child: "pvroot".into() },
+        SkylineOp::AppendChild { parent: "root".into(), child: "pv".into() },
+    ]);
+    let _frame1 = page.commit_render_ops();
+
+    // 2. Stylesheets arrive on tree.flow -> scroll-view now has height=220, content_h=396 (max_y=176).
+    //    The deferred pending_scroll_top (88.001) must now commit cleanly!
+    page.append_style_sheet(StyleSheetInput {
+        path: "base.css".into(),
+        content: "picker-view { position: relative; width: 100%; height: 220px; overflow: hidden; } picker-view-column { flex: 1; min-width: 0; height: 100%; overflow: hidden; }".into(),
+        scope_id: None,
+    });
+    page.append_style_sheet(StyleSheetInput {
+        path: "case.wxss".into(),
+        content: ".pv { width: 100%; height: 220px; } .pv-item { height: 44px; display: flex; flex-direction: row; align-items: center; justify-content: center; }".into(),
+        scope_id: None,
+    });
+    let frame2 = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("decode frame2 ops");
+    let sv_id = page.numeric_id("sv").unwrap();
+    let committed_scroll = frame2.iter().find_map(|op| match op {
+        RenderOp::SetScrollProps {
+            node_id,
+            scroll_top,
+            programmatic_scroll_seq,
+            ..
+        } if *node_id == sv_id => Some((*scroll_top, *programmatic_scroll_seq)),
+        _ => None,
+    });
+    assert!(
+        committed_scroll
+            .map(|(t, seq)| (t - 88.0).abs() < 1.0 && seq >= 1)
+            .unwrap_or(false),
+        "expected deferred picker-view scroll_top ~88 with seq>=1 after styles load, got {:?}",
+        committed_scroll
+    );
+}
