@@ -82,6 +82,8 @@ pub(super) struct ShadowNode {
     pub(super) swiper_current_seq: u32,
     /// Optional native `FlutterTexture` handle bound to `<canvas>` / `<video>` / `<camera>`.
     pub(super) texture_id: Option<i64>,
+    /// Whether this text/`<text>` node needs a fresh Dart `measure_text` pass.
+    pub(super) text_measure_dirty: bool,
 }
 
 
@@ -149,6 +151,7 @@ impl ShadowNode {
             swiper_current: 0,
             swiper_current_seq: 0,
             texture_id: None,
+            text_measure_dirty: true,
         }
     }
 

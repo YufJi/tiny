@@ -22,6 +22,26 @@ class SkylineEngineEventBridge {
   final int Function() windowIdProvider;
   final String? appRootPath;
   final String? appId;
+  final Map<int, int> _lastScrollEventDispatchMs = <int, int>{};
+  final Map<int, String> _pendingScrollEventPayload = <int, String>{};
+
+  static const int _scrollEventThrottleMs = 32;
+
+  void _flushPendingScrollEvent(int pageId, int nodeId) {
+    final pending = _pendingScrollEventPayload.remove(nodeId);
+    if (pending == null) return;
+    final ffi = ffiProvider();
+    final windowId = windowIdProvider();
+    if (ffi == null || windowId <= 0) return;
+    _lastScrollEventDispatchMs[nodeId] = DateTime.now().millisecondsSinceEpoch;
+    ffi.dispatchEvent(
+      windowId: windowId,
+      pageId: pageId,
+      nodeId: nodeId,
+      eventKind: tinySkylineEvtScroll,
+      payload: Uint8List.fromList(utf8.encode(pending)),
+    );
+  }
 
   void _dispatchJson(int pageId, int nodeId, int eventKind, Object body) {
     final ffi = ffiProvider();
@@ -114,13 +134,23 @@ class SkylineEngineEventBridge {
           scrollTop: top,
         );
         if (raw != null && raw != 'null') {
-          ffi.dispatchEvent(
-            windowId: windowId,
-            pageId: pageId,
-            nodeId: nodeId,
-            eventKind: tinySkylineEvtScroll,
-            payload: Uint8List.fromList(utf8.encode(raw)),
-          );
+          final int nowMs = DateTime.now().millisecondsSinceEpoch;
+          final bool boundary =
+              raw.contains('"hitUpper":true') || raw.contains('"hitLower":true');
+          final int lastMs = _lastScrollEventDispatchMs[nodeId] ?? -1000;
+          if (boundary || (nowMs - lastMs) >= _scrollEventThrottleMs) {
+            _pendingScrollEventPayload.remove(nodeId);
+            _lastScrollEventDispatchMs[nodeId] = nowMs;
+            ffi.dispatchEvent(
+              windowId: windowId,
+              pageId: pageId,
+              nodeId: nodeId,
+              eventKind: tinySkylineEvtScroll,
+              payload: Uint8List.fromList(utf8.encode(raw)),
+            );
+          } else {
+            _pendingScrollEventPayload[nodeId] = raw;
+          }
         }
       },
       onInputChanged: (int nodeId, String value) {
@@ -183,6 +213,9 @@ class SkylineEngineEventBridge {
         double deltaX = 0.0,
         double deltaY = 0.0,
       }) {
+        if (eventKind == tinySkylineEvtDragEnd || eventKind == tinySkylineEvtScrollEnd) {
+          _flushPendingScrollEvent(pageId, nodeId);
+        }
         _dispatchJson(pageId, nodeId, eventKind, <String, double>{
           'scrollLeft': scrollLeft,
           'scrollTop': scrollTop,

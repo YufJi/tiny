@@ -1496,3 +1496,100 @@ fn button_loading_pseudo_animation_recovers_from_clock_domain_reset_in_scoped_co
         "expected 90deg rotation around (9,9) center for 18x18 loading spinner: {ops:?}"
     );
 }
+
+#[test]
+fn pure_set_text_remeasures_only_dirty_text_node_and_scroll_anim_is_source_scoped() {
+    let mut page = SkylinePage::new(viewport_375(), SkylineFeatureFlags::default());
+    page.append_style_sheet(StyleSheetInput {
+        path: "test.wxss".into(),
+        content: ".sv { width: 300px; height: 120px; } .item { width: 300px; height: 400px; }".into(),
+        scope_id: None,
+    });
+    page.apply_ops(&[
+        SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+        SkylineOp::SetRoot { id: "root".into() },
+        SkylineOp::CreateElement { id: "t1".into(), tag: "text".into(), styling_name: Some("text".into()) },
+        SkylineOp::CreateText { id: "t1-leaf".into(), text: "status 0".into() },
+        SkylineOp::AppendChild { parent: "t1".into(), child: "t1-leaf".into() },
+        SkylineOp::AppendChild { parent: "root".into(), child: "t1".into() },
+        SkylineOp::CreateElement { id: "t2".into(), tag: "text".into(), styling_name: Some("text".into()) },
+        SkylineOp::CreateText { id: "t2-leaf".into(), text: "static label".into() },
+        SkylineOp::AppendChild { parent: "t2".into(), child: "t2-leaf".into() },
+        SkylineOp::AppendChild { parent: "root".into(), child: "t2".into() },
+        SkylineOp::CreateElement { id: "sv1".into(), tag: "scroll-view".into(), styling_name: Some("scroll-view".into()) },
+        SkylineOp::AddClass { id: "sv1".into(), value: "sv".into(), scope: None },
+        SkylineOp::SetAttribute { id: "sv1".into(), name: "scroll-y".into(), value: json!(true) },
+        SkylineOp::CreateElement { id: "sv1-item".into(), tag: "view".into(), styling_name: Some("view".into()) },
+        SkylineOp::AddClass { id: "sv1-item".into(), value: "item".into(), scope: None },
+        SkylineOp::AppendChild { parent: "sv1".into(), child: "sv1-item".into() },
+        SkylineOp::AppendChild { parent: "root".into(), child: "sv1".into() },
+        SkylineOp::CreateElement { id: "sv2".into(), tag: "scroll-view".into(), styling_name: Some("scroll-view".into()) },
+        SkylineOp::SetId { id: "sv2".into(), value: "sv-anim".into() },
+        SkylineOp::AddClass { id: "sv2".into(), value: "sv".into(), scope: None },
+        SkylineOp::SetAttribute { id: "sv2".into(), name: "scroll-y".into(), value: json!(true) },
+        SkylineOp::CreateElement { id: "sv2-item".into(), tag: "view".into(), styling_name: Some("view".into()) },
+        SkylineOp::SetId { id: "sv2-item".into(), value: "sv-anim-1".into() },
+        SkylineOp::AddClass { id: "sv2-item".into(), value: "item".into(), scope: None },
+        SkylineOp::AppendChild { parent: "sv2".into(), child: "sv2-item".into() },
+        SkylineOp::AppendChild { parent: "root".into(), child: "sv2".into() },
+    ]);
+
+    let _ = page.commit_render_ops();
+    let t1_id = page.numeric_id("t1").unwrap();
+    let t2_id = page.numeric_id("t2").unwrap();
+
+    // Initial layout measures both t1 and t2.
+    let initial_measured = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let initial_ref = std::rc::Rc::clone(&initial_measured);
+    let _ = page.calculate_layout_for_dart(375.0, 667.0, move |nid, _, _| {
+        initial_ref.borrow_mut().push(nid);
+        (100.0, 20.0)
+    });
+    assert!(initial_measured.borrow().contains(&t1_id));
+    assert!(initial_measured.borrow().contains(&t2_id));
+
+    // Pure SetText on t1-leaf must ONLY re-measure t1 (not untouched sibling t2).
+    page.apply_ops(&[SkylineOp::SetText {
+        id: "t1-leaf".into(),
+        text: "status 42".into(),
+    }]);
+    let _ = page.commit_render_ops();
+    let inc_measured = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let inc_ref = std::rc::Rc::clone(&inc_measured);
+    let _ = page.calculate_layout_for_dart(375.0, 667.0, move |nid, _, _| {
+        inc_ref.borrow_mut().push(nid);
+        (120.0, 20.0)
+    });
+    assert!(inc_measured.borrow().contains(&t1_id));
+    assert!(
+        !inc_measured.borrow().contains(&t2_id),
+        "untouched sibling text node t2 should not be re-measured on pure SetText: {:?}",
+        inc_measured.borrow()
+    );
+
+    // Attach scroll animation to #sv-anim (sv2), then scroll unrelated sv1 -> anim_mutated must be false.
+    let req: tiny_skyline_core::ViewAnimationRequest = serde_json::from_value(json!({
+        "viewIds": ["sv2-item"],
+        "selector": "#sv-anim-1",
+        "keyframes": [
+            { "opacity": 1.0, "offset": 0.0 },
+            { "opacity": 0.2, "offset": 1.0 }
+        ],
+        "duration": 1000,
+        "scroll": {
+            "sourceViewId": "sv2",
+            "sourceSelector": "#sv-anim",
+            "timeRange": 1000,
+            "startOffset": 0,
+            "endOffset": 200
+        }
+    }))
+    .unwrap();
+    assert!(page.play_view_animation(req));
+    let (ev1, anim1) = page.scroll_node_to_ex("sv1", None, Some(80.0));
+    assert!(ev1.is_some());
+    assert!(!anim1, "scrolling unrelated sv1 must not trigger scroll-animation frame");
+    let (ev2, anim2) = page.scroll_node_to_ex("sv2", None, Some(80.0));
+    assert!(ev2.is_some());
+    assert!(anim2, "scrolling animation source sv2 must trigger scroll-animation frame");
+}

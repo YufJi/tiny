@@ -16,11 +16,26 @@ use super::SkylinePage;
 
 impl SkylinePage {
     pub fn apply_ops(&mut self, ops: &[SkylineOp]) {
+        let mut needs_style_recalc = false;
         for op in ops {
+            if !matches!(
+                op,
+                SkylineOp::SetText { .. }
+                    | SkylineOp::SetDataset { .. }
+                    | SkylineOp::SetListenerStats { .. }
+            ) {
+                needs_style_recalc = true;
+            }
             self.apply_op(op);
         }
         if !ops.is_empty() {
-            self.mark_dirty();
+            if needs_style_recalc {
+                self.mark_dirty();
+            } else {
+                self.dirty = true;
+                self.paint_dirty = true;
+                self.layout_epoch = self.layout_epoch.wrapping_add(1);
+            }
             if !self.pending_view_animations.is_empty() {
                 self.flush_pending_view_animations();
             }
@@ -278,13 +293,40 @@ impl SkylinePage {
                 }
             }
             SkylineOp::SetText { id, text } => {
+                let mut parent_cursor = None;
                 if let Some(node) = self.nodes.get_mut(id) {
-                    node.text = text.clone();
-                    if let Some(forest) = &node.forest {
-                        unsafe {
-                            forest.as_ref().mark_dirty_propagate();
+                    if node.text != *text {
+                        node.text = text.clone();
+                        node.text_measure_dirty = true;
+                        if let Some(forest) = &node.forest {
+                            unsafe {
+                                forest.as_ref().mark_dirty_propagate();
+                            }
                         }
+                        parent_cursor = node.parent.clone();
                     }
+                }
+                // Propagate text measurement dirtiness to any enclosing `<text>` rich-text root
+                // (whose child text nodes have `display: none` and are measured via the `<text>` root).
+                while let Some(pid) = parent_cursor {
+                    let next_parent = if let Some(pnode) = self.nodes.get_mut(&pid) {
+                        if pnode.kind == ShadowNodeKind::Fragment
+                            || (pnode.kind == ShadowNodeKind::Element && pnode.tag == "text")
+                        {
+                            pnode.text_measure_dirty = true;
+                            if let Some(forest) = &pnode.forest {
+                                unsafe {
+                                    forest.as_ref().mark_dirty_propagate();
+                                }
+                            }
+                            pnode.parent.clone()
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
+                    parent_cursor = next_parent;
                 }
             }
             SkylineOp::SetDataset { id, name, value } => {
@@ -341,7 +383,7 @@ impl SkylinePage {
         node.natural_height = natural_height.max(0.0);
         if let Some(forest) = &node.forest {
             unsafe {
-                forest.as_ref().mark_self_dirty();
+                forest.as_ref().mark_dirty_propagate();
             }
         }
         self.dirty = true;
@@ -375,10 +417,23 @@ impl SkylinePage {
         scroll_left: Option<f32>,
         scroll_top: Option<f32>,
     ) -> Option<ScrollChangeEvent> {
+        self.scroll_node_to_ex(id, scroll_left, scroll_top).0
+    }
+
+    /// Scroll a `<scroll-view>` node and also report whether any scroll-driven animation
+    /// bound to this specific `id` actually updated.
+    pub fn scroll_node_to_ex(
+        &mut self,
+        id: &str,
+        scroll_left: Option<f32>,
+        scroll_top: Option<f32>,
+    ) -> (Option<ScrollChangeEvent>, bool) {
         self.ensure_layout();
-        let node = self.nodes.get_mut(id)?;
+        let Some(node) = self.nodes.get_mut(id) else {
+            return (None, false);
+        };
         if node.tag != "scroll-view" {
-            return None;
+            return (None, false);
         }
         let max_x = (node.content_width - node.width).max(0.0);
         let max_y = (node.content_height - node.height).max(0.0);
@@ -390,7 +445,7 @@ impl SkylinePage {
         let delta_x = old_x - new_x;
         let delta_y = old_y - new_y;
         if delta_x.abs() < 0.01 && delta_y.abs() < 0.01 {
-            return None;
+            return (None, false);
         }
         node.scroll_left = new_x;
         node.scroll_top = new_y;
@@ -428,22 +483,27 @@ impl SkylinePage {
         // Scrolling does not change styles or layout: only the paint snapshot needs
         // to re-collect scroll offsets/sticky positions before the next frame.
         self.paint_dirty = true;
-        if !self.scroll_animations.is_empty() {
-            self.evaluate_scroll_animations_for_source(id);
-        }
-        Some(ScrollChangeEvent {
-            id: id.to_string(),
-            scroll_left: new_x,
-            scroll_top: new_y,
-            scroll_width,
-            scroll_height,
-            delta_x,
-            delta_y,
-            hit_upper,
-            hit_lower,
-            upper_direction,
-            lower_direction,
-        })
+        let anim_mutated = if !self.scroll_animations.is_empty() {
+            self.evaluate_scroll_animations_for_source(id)
+        } else {
+            false
+        };
+        (
+            Some(ScrollChangeEvent {
+                id: id.to_string(),
+                scroll_left: new_x,
+                scroll_top: new_y,
+                scroll_width,
+                scroll_height,
+                delta_x,
+                delta_y,
+                hit_upper,
+                hit_lower,
+                upper_direction,
+                lower_direction,
+            }),
+            anim_mutated,
+        )
     }
 
     /// Find the innermost `<scroll-view>` at viewport `(x, y)` that accepts scrolling along the given axes.

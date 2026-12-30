@@ -66,6 +66,11 @@ pub struct SkylinePage {
     /// Layout/style is fresh but the hit-test snapshot (scroll offsets, sticky headers)
     /// needs a cheap re-collect without re-running CSS/layout.
     paint_dirty: bool,
+    /// Forces a full Dart text-measure + forest descendant relayout on the next
+    /// `calculate_layout_for_dart` pass (cleared once complete; pure `SetText` keeps it false).
+    full_dart_layout_needed: bool,
+    /// Viewport dimensions used by the last `calculate_layout_for_dart` pass.
+    last_dart_layout_viewport: Option<(f32, f32)>,
 }
 
 
@@ -94,6 +99,8 @@ impl SkylinePage {
             dirty: true,
             styles_dirty: true,
             paint_dirty: true,
+            full_dart_layout_needed: true,
+            last_dart_layout_viewport: None,
         }
     }
 
@@ -124,6 +131,7 @@ impl SkylinePage {
         self.dirty = true;
         self.styles_dirty = true;
         self.paint_dirty = true;
+        self.full_dart_layout_needed = true;
         self.layout_epoch = self.layout_epoch.wrapping_add(1);
     }
 

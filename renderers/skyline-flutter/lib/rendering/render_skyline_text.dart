@@ -15,6 +15,7 @@ class SkylineParagraphHolder {
 
   ui.Paragraph? _cachedParagraph;
   double? _cachedMaxWidth;
+  double _cachedNaturalWidth = 0;
   double _cachedWidth = 0;
   double _cachedHeight = 0;
   double _cachedBaseline = 0;
@@ -72,6 +73,7 @@ class SkylineParagraphHolder {
 
     _cachedParagraph = paragraph;
     _cachedMaxWidth = constraintWidth;
+    _cachedNaturalWidth = naturalW;
     _cachedWidth = width;
     _cachedHeight = height;
     _cachedBaseline = baseline;
@@ -92,10 +94,21 @@ class SkylineParagraphHolder {
     final bool nowrap = _plain?.nowrap ?? _rich?.nowrap ?? false;
     final double targetWidth = nowrap ? double.infinity : layoutWidth;
 
-    // Ensure paragraph is laid out for the final box width (reuses measure cache in the common case).
-    if (_cachedParagraph == null ||
-        (_cachedMaxWidth != targetWidth &&
-            !(_cachedMaxWidth == double.infinity && targetWidth == double.infinity))) {
+    // Reuse the paragraph already laid out by measure() whenever the paint width
+    // cannot change wrapping or horizontal alignment (avoids +0.5px cache thrashing).
+    final align = _plain?.textAlign ?? _rich?.textAlign ?? TextAlignKind.left;
+    final bool canReuseCached = _cachedParagraph != null &&
+        (_cachedMaxWidth == targetWidth ||
+            (_cachedMaxWidth == double.infinity && targetWidth == double.infinity) ||
+            (_cachedMaxWidth != null &&
+                _cachedMaxWidth!.isFinite &&
+                targetWidth.isFinite &&
+                (((targetWidth - _cachedMaxWidth!).abs() <= 1.0 &&
+                        _cachedNaturalWidth <= targetWidth) ||
+                    (align == TextAlignKind.left &&
+                        _cachedNaturalWidth <= _cachedMaxWidth! &&
+                        _cachedNaturalWidth <= targetWidth))));
+    if (!canReuseCached) {
       measure(targetWidth.isFinite ? targetWidth : null);
     }
     final paragraph = _cachedParagraph;

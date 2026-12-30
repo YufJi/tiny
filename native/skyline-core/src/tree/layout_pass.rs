@@ -29,6 +29,19 @@ impl SkylinePage {
             return Vec::new();
         }
 
+        let vw = if avail_width.is_finite() && avail_width > 0.0 {
+            avail_width
+        } else {
+            self.viewport.width.max(1.0)
+        };
+        let vh = if avail_height.is_finite() && avail_height > 0.0 {
+            avail_height
+        } else {
+            self.viewport.height.max(1.0)
+        };
+        let full_remeasure =
+            self.full_dart_layout_needed || self.last_dart_layout_viewport != Some((vw, vh));
+
         let shared_measurer = std::rc::Rc::new(measure_node);
         let mut dart_measured_nodes: Vec<(String, std::rc::Rc<std::cell::Cell<(f32, f32)>>)> =
             Vec::new();
@@ -36,6 +49,9 @@ impl SkylinePage {
             let is_text_leaf = node.kind == ShadowNodeKind::Text;
             let is_rich_root = node.kind == ShadowNodeKind::Element && node.tag == "text";
             if !(is_text_leaf || is_rich_root) {
+                continue;
+            }
+            if !full_remeasure && !node.text_measure_dirty {
                 continue;
             }
             let Some(forest) = &node.forest else {
@@ -105,20 +121,14 @@ impl SkylinePage {
                 },
             )));
             unsafe {
-                forest.as_ref().mark_self_dirty();
+                if full_remeasure {
+                    forest.as_ref().mark_self_dirty();
+                } else {
+                    forest.as_ref().mark_dirty_propagate();
+                }
             }
         }
 
-        let vw = if avail_width.is_finite() && avail_width > 0.0 {
-            avail_width
-        } else {
-            self.viewport.width.max(1.0)
-        };
-        let vh = if avail_height.is_finite() && avail_height > 0.0 {
-            avail_height
-        } else {
-            self.viewport.height.max(1.0)
-        };
         let avail_w_opt = if avail_width.is_finite() && avail_width >= 0.0 {
             OptionNum::some(Len::from_f32(avail_width))
         } else {
@@ -137,7 +147,9 @@ impl SkylinePage {
         {
             unsafe {
                 let root = &*root_ptr;
-                root.mark_dirty_propagate_to_descendants();
+                if full_remeasure {
+                    root.mark_dirty_propagate_to_descendants();
+                }
                 root.layout_with_containing_size(
                     OptionSize::new(avail_w_opt, avail_h_opt),
                     Size::new(Len::from_f32(vw), Len::from_f32(vh)),
@@ -157,7 +169,9 @@ impl SkylinePage {
         // `Dart_HandleFromWeakPersistent`. Replace each node's measure func with a
         // pure-Rust closure returning the exact Dart-measured size cached above.
         for (id, last_size) in dart_measured_nodes {
-            if let Some(forest) = self.nodes.get(&id).and_then(|n| n.forest.as_ref()) {
+            if let Some(node) = self.nodes.get_mut(&id) {
+                node.text_measure_dirty = false;
+                if let Some(forest) = &node.forest {
                 let (cached_w, cached_h) = last_size.get();
                 forest.as_ref().set_measure_func(Some(Box::new(
                     move |_ptr,
@@ -197,11 +211,14 @@ impl SkylinePage {
                         )
                     },
                 )));
+                }
             }
         }
 
         self.dirty = false;
         self.paint_dirty = false;
+        self.full_dart_layout_needed = false;
+        self.last_dart_layout_viewport = Some((vw, vh));
         let mut hoisted_fixed = Vec::new();
         let mut hit_tree = self.collect_layout_and_hit_tree(
             &root_id,

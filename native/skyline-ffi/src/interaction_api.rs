@@ -129,9 +129,8 @@ pub unsafe extern "C" fn tiny_skyline_page_scroll_node_to(
         };
         let left_opt = (scroll_left.is_finite() && scroll_left >= 0.0).then_some(scroll_left);
         let top_opt = (scroll_top.is_finite() && scroll_top >= 0.0).then_some(scroll_top);
-        let ev = entry.page.scroll_node_to(&str_id, left_opt, top_opt);
-        let needs_frame = entry.page.has_scroll_animations();
-        (serde_json::to_vec(&ev).unwrap_or_else(|_| b"null".to_vec()), needs_frame)
+        let (ev, anim_mutated) = entry.page.scroll_node_to_ex(&str_id, left_opt, top_opt);
+        (serde_json::to_vec(&ev).unwrap_or_else(|_| b"null".to_vec()), anim_mutated)
     };
     if needs_frame {
         schedule_frame_if_registered(window_id);
