@@ -8,6 +8,11 @@ import {
   BUILTIN_COMPONENT_STYLES,
   BUILTIN_HOST_STYLES,
 } from './styles'
+import {
+  EVENT_RETURN_TOKEN_FIELD,
+  applyKeyboardListenerReturn,
+  registerKeyboardListenerTarget,
+} from './host-keyboard'
 import type { BuiltinComponentDefinitions } from './contract'
 import type { BuiltinContext, BuiltinComponentFactoryOptions } from './types'
 import { defineView } from './components/view'
@@ -58,7 +63,7 @@ export {
   EVENT_RETURN_TOKEN_FIELD,
   applyKeyboardListenerReturn,
   registerKeyboardListenerTarget,
-} from './host-keyboard'
+}
 export { BUILTIN_BASE_STYLES, BUILTIN_COMPONENT_STYLES, BUILTIN_HOST_STYLES }
 export type { BuiltinComponentTag }
 export type { BuiltinComponentFactoryOptions, BuiltinContext } from './types'
@@ -148,4 +153,51 @@ export function createBuiltinComponents(
     definitions[tag] = DEFINITION_FACTORIES[tag](context)
   }
   return definitions
+}
+
+export type WebBuiltinComponentProvider = {
+  createComponents(
+    space: glassEasel.ComponentSpace,
+    context: BuiltinComponentFactoryOptions,
+  ): Record<string, glassEasel.GeneralComponentDefinition>
+  defaultStyles(): string[]
+  getPublicBehaviors(
+    space: glassEasel.ComponentSpace,
+    scheme: string,
+  ): Record<string, glassEasel.GeneralBehavior> | undefined
+  extractEventReturnToken(event: unknown): string | undefined
+  applyEventReturn(eventToken: string, result: unknown): void
+}
+
+/**
+ * Host/glue-layer Web built-in component provider injected into
+ * `createGlassRenderEntry({ builtinComponents })` /
+ * `createGlassRenderTree({ builtinComponents })` by Web and native WebView hosts.
+ */
+export function createWebBuiltinComponentProvider(): WebBuiltinComponentProvider {
+  return {
+    createComponents(space, context) {
+      return createBuiltinComponents(space, context)
+    },
+    defaultStyles() {
+      return [
+        BUILTIN_BASE_STYLES,
+        BUILTIN_HOST_STYLES,
+        ...BUILTIN_COMPONENT_STYLES.map((item) => (
+          typeof item === 'string' ? item : item.content
+        )),
+      ]
+    },
+    getPublicBehaviors(space, scheme) {
+      return getPublicBuiltinBehaviors(space, scheme)
+    },
+    extractEventReturnToken(event) {
+      if (!event || typeof event !== 'object') return undefined
+      const token = (event as Record<string, unknown>)[EVENT_RETURN_TOKEN_FIELD]
+      return typeof token === 'string' && token.length > 0 ? token : undefined
+    },
+    applyEventReturn(eventToken, result) {
+      applyKeyboardListenerReturn(eventToken, result)
+    },
+  }
 }
