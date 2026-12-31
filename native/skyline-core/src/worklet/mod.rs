@@ -132,4 +132,23 @@ mod tests {
         assert!(rt.dispatch_ui_event(1, 5, "onscrollupdate", r#"{"scrollTop":128.5}"#));
         assert_eq!(rt.get_shared(scroll_y).unwrap().as_f64().unwrap(), 128.5);
     }
+
+    #[test]
+    fn declarative_binding_uses_fast_path_even_when_js_evaluator_is_registered() {
+        let mut rt = WorkletRuntime::new();
+        let sv = rt.create_shared(Value::from(0.75));
+        rt.set_js_evaluator(Some(Box::new(|_hash, _code, _closure| {
+            panic!("declarative JSON binding must bypass JS evaluator")
+        })));
+        let binding = r#"{"__tinyBinding":{"opacity":"op"}}"#;
+        let closure = format!(r#"{{"op":{{"__tinySharedId":{sv}}}}}"#);
+        rt.register_mapper(1, 11, vec![sv], 0, binding.into(), closure);
+
+        let (batches, _) = rt.tick(16_666, &SkylineViewport::default(), |_, _| (40.0, 40.0));
+        let ops = RenderOpDecoder::decode_all(&batches[0].1).expect("decode");
+        assert!(ops.iter().any(|op| matches!(
+            op,
+            RenderOp::SetOpacity { node_id: 11, opacity } if (*opacity - 0.75).abs() < 0.01
+        )));
+    }
 }

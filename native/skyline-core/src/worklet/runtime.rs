@@ -295,7 +295,9 @@ impl WorkletRuntime {
                 continue;
             };
             let hydrated_closure = self.hydrate_closure_json(&mapper.closure_json);
-            let style_json = if let Some(eval) = &self.js_evaluator {
+            let style_json = if mapper.as_string.trim_start().starts_with('{') {
+                evaluate_builtin_binding(&mapper.as_string, &hydrated_closure)
+            } else if let Some(eval) = &self.js_evaluator {
                 eval(mapper.worklet_hash, &mapper.as_string, &hydrated_closure)
             } else {
                 evaluate_builtin_binding(&mapper.as_string, &hydrated_closure)

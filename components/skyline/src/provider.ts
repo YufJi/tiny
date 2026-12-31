@@ -20,6 +20,7 @@ import {
   type SkylineWxApiPort,
 } from './runtime/types'
 import { handleSkylineViewEvent } from './runtime/view-events'
+import { registerNativeWorkletEventIfCompiled } from './runtime/worklet-events'
 import { SKYLINE_BUILTIN_COMPONENT_STYLES } from './styles'
 
 export type { SkylineHostRequestFn, SkylineWxApiPort }
@@ -115,5 +116,12 @@ export function createSkylineBuiltinComponentProvider(
     },
     transformAttribute: transformSkylineAttribute,
     onViewEvent: handleSkylineViewEvent,
+    onWorkletAttribute(element, name, value) {
+      const backend = element.getBackendElement?.() as {
+        setAttribute?: (attr: string, val: unknown) => void
+      } | null
+      backend?.setAttribute?.(`worklet:${name}`, value)
+      registerNativeWorkletEventIfCompiled(element, name, value)
+    },
   }
 }

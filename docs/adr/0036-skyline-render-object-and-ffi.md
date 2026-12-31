@@ -237,11 +237,11 @@ loads `.fpcssb` ahead of source WXSS when present.
   - Host-independent `SkylineNativeBackend` wired into `@tiny-devkit/runtime`
     `bootServiceThread` / `ServiceRenderBridge` (bypassing JSON `nodeOps` patches on
     Skyline pages) and iOS JSCore (`ServiceEngine.swift` with pre-mount op queueing).
-  - `native/skyline-core/src/worklet.rs` (`ShareableValue`, native VSync
+  - `native/skyline-core/src/worklet/` (`ShareableValue`, native VSync
     `Timing`/`Spring`/`Decay`/`Delay`/`Repeat`/`Sequence`, `MapperRegistry`, sync UI
     `worklet:onscrollupdate`/`worklet:ongesture` dispatch + C ABI `tiny_skyline_worklet_register/unregister_event_binding`), `NativeWorkletHost` in
-    `@tiny-devkit/api`, `@tiny-devkit/components-skyline` `workletChange` native event registration, iOS UI-thread `SkylineWorkletJSCoreEngine` and desktop `node:vm`
-    Worklet evaluator (both supporting reactive `__tinySharedId` `.value` setter proxies returning `{ sharedUpdates }`).
+    `@tiny-devkit/api`, `@tiny-devkit/components-skyline` `workletChange` + native element `onWorkletAttribute` (`R.wl`) event registration, iOS UI-thread `SkylineWorkletJSCoreEngine`, Android UI-thread `SkylineWorkletV8Engine` (`tiny_v8_worklet.cpp`, dedicated `v8::Isolate` + `v8::Locker` + pure C ABI trampoline `tiny_v8_worklet_eval_trampoline` with zero per-frame JNI overhead), and desktop `node:vm`
+    Worklet evaluator (all supporting reactive `__tinySharedId` `.value` setter proxies returning `{ sharedUpdates }` and exact `pageId -> (windowId, numericPageId)` route resolution).
   - Compile-time `.fpcssb` emission integrated into `@tiny-devkit/cli` and `@tiny-devkit/manifest`.
 - **Phase 4 — Desktop Electron DevTools & Headless Flutter Embedder**:
   - `@tiny-devkit/desktop-skyline-embedder` (`native/desktop-skyline-embedder`): official
