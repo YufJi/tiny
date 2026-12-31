@@ -11,7 +11,7 @@ tiny-cover-image[hidden] {
   display: none;
 }
 
-#image {
+.wx-cover-image {
   display: block;
   height: 100%;
   object-fit: fill;

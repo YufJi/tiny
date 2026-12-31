@@ -7,7 +7,7 @@ tiny-audio[hidden] {
   display: none;
 }
 
-#player {
+.wx-audio-player {
   max-width: 100%;
   width: 300px;
 }

@@ -15,6 +15,7 @@ import { transformSkylineAttribute } from './runtime/asset-transform'
 import {
   resolveDefaultWxApi,
   type SkylineComponentPorts,
+  type SkylineCreateSelectorQueryFn,
   type SkylineHostRequestFn,
   type SkylineWxApiPort,
 } from './runtime/types'
@@ -34,6 +35,7 @@ type CachedSpace = {
   table: Map<string, glassEasel.GeneralComponentDefinition>
   hostRequestRef: { current?: SkylineHostRequestFn }
   wxApiRef: { current?: SkylineWxApiPort }
+  createSelectorQueryRef: { current?: SkylineCreateSelectorQueryFn }
 }
 
 const spaceCache = new WeakMap<glassEasel.ComponentSpace, CachedSpace>()
@@ -41,19 +43,25 @@ const spaceCache = new WeakMap<glassEasel.ComponentSpace, CachedSpace>()
 function ensureSkylineBuiltins(
   componentSpace: glassEasel.ComponentSpace,
   options: SkylineBuiltinProviderOptions,
+  createSelectorQuery?: SkylineCreateSelectorQueryFn,
 ): Map<string, glassEasel.GeneralComponentDefinition> {
   let cached = spaceCache.get(componentSpace)
   if (cached) {
     if (options.hostRequest !== undefined) cached.hostRequestRef.current = options.hostRequest
     if (options.wxApi !== undefined) cached.wxApiRef.current = options.wxApi
+    if (createSelectorQuery !== undefined) cached.createSelectorQueryRef.current = createSelectorQuery
     return cached.table
   }
   const table = new Map<string, glassEasel.GeneralComponentDefinition>()
   const hostRequestRef: { current?: SkylineHostRequestFn } = { current: options.hostRequest }
   const wxApiRef: { current?: SkylineWxApiPort } = { current: options.wxApi }
+  const createSelectorQueryRef: { current?: SkylineCreateSelectorQueryFn } = {
+    current: createSelectorQuery,
+  }
   const ports: SkylineComponentPorts = {
     getHostRequest: () => hostRequestRef.current,
     getWxApi: () => wxApiRef.current ?? resolveDefaultWxApi(),
+    getCreateSelectorQuery: () => createSelectorQueryRef.current,
   }
   const register = (tag: string, definition: glassEasel.GeneralComponentDefinition): void => {
     table.set(tag, definition)
@@ -66,12 +74,12 @@ function ensureSkylineBuiltins(
   registerSkylineFormComponents(componentSpace, register, ports)
   registerSkylineRichTextComponent(componentSpace, register)
   registerSkylineFeedbackComponents(componentSpace, register)
-  registerSkylineMovableComponents(componentSpace, register)
+  registerSkylineMovableComponents(componentSpace, register, ports)
   registerSkylineNavigationComponents(componentSpace, register, ports)
   registerSkylineOverlayComponents(componentSpace, register)
   registerSkylineMediaPlaceholders(componentSpace, register)
 
-  cached = { table, hostRequestRef, wxApiRef }
+  cached = { table, hostRequestRef, wxApiRef, createSelectorQueryRef }
   spaceCache.set(componentSpace, cached)
   return table
 }
@@ -86,7 +94,11 @@ export function createSkylineBuiltinComponentProvider(
   return {
     attach(componentSpace, using, context) {
       if (context.renderer !== 'skyline') return
-      const table = ensureSkylineBuiltins(componentSpace, options)
+      const table = ensureSkylineBuiltins(
+        componentSpace,
+        options,
+        context.createSelectorQuery as SkylineCreateSelectorQueryFn | undefined,
+      )
       for (const [tag, definition] of table) {
         if (!using[tag]) using[tag] = definition
       }

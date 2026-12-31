@@ -29,24 +29,19 @@ export function registerSkylineOverlayComponents(
             const isRight = pos === 'right'
             const isCenter = pos === 'center'
             const isTop = pos === 'top'
+            const isBottom = !isRight && !isCenter && !isTop
             const dir = isRight ? 'row' : 'column'
             const justify = isTop ? 'flex-start' : (isCenter ? 'center' : 'flex-end')
-            const align = isCenter ? 'center' : 'stretch'
+            const align = 'stretch'
             const radius = round
-              ? (pos === 'bottom'
-                ? '16px 16px 0 0'
-                : (isTop ? '0 0 16px 16px' : (isRight ? '16px 0 0 16px' : '16px')))
+              ? (isBottom ? '20px 20px 0 0' : (isTop ? '0 0 20px 20px' : '0'))
               : '0'
             const overlayCss = overlay
-              ? (String(d.overlayStyle || '').trim() || 'background-color: rgba(0, 0, 0, 0.5);')
+              ? (String(d.overlayStyle || '').trim() || 'background-color: rgba(0, 0, 0, 0.7);')
               : 'background-color: transparent;'
-            const panelStyle = isRight
-              ? 'width: 80%; height: 100%; padding: 48px 16px 34px 16px;'
-              : isCenter
-                ? 'width: 82%; max-width: 320px; padding: 20px 16px;'
-                : isTop
-                  ? 'width: 100%; padding: 48px 16px 16px 16px;'
-                  : 'width: 100%; padding: 16px 16px 34px 16px;'
+            const panelStyle = (isRight || isCenter)
+              ? 'width: 100%; height: 100%;'
+              : 'width: 100%; max-height: 100%;'
             const customStyle = String(d.customStyle || '').trim()
             sc.el(
               'view',

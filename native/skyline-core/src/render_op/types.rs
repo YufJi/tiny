@@ -183,6 +183,7 @@ pub struct RichTextRunOp {
     pub font_weight: u16,
     pub font_style: TextFontStyle,
     pub font_family: String,
+    pub text_decoration: u8,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -516,6 +517,11 @@ pub enum RenderOp {
         max_lines: u32,
         color: [u8; 4],
         font_family: String,
+        padding_left: f32,
+        padding_top: f32,
+        padding_right: f32,
+        padding_bottom: f32,
+        text_decoration: u8,
     },
     SetRichTextContent {
         node_id: NodeId,
@@ -525,6 +531,10 @@ pub enum RenderOp {
         ellipsis: bool,
         nowrap: bool,
         max_lines: u32,
+        padding_left: f32,
+        padding_top: f32,
+        padding_right: f32,
+        padding_bottom: f32,
     },
     SetImageProps {
         node_id: NodeId,
@@ -539,8 +549,13 @@ pub enum RenderOp {
         password: bool,
         disabled: bool,
         focused: bool,
+        auto_height: bool,
+        adjust_position: bool,
+        input_type: u8,
+        confirm_type: u8,
         max_length: i32,
         font_size: f32,
+        line_height: f32,
         color: [u8; 4],
         placeholder_color: [u8; 4],
         padding_left: f32,

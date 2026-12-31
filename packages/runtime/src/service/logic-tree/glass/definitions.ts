@@ -38,7 +38,10 @@ export type BuiltinComponentProvider = {
   attach(
     componentSpace: glassEasel.ComponentSpace,
     using: Record<string, string | glassEasel.GeneralComponentDefinition>,
-    context: { renderer: 'webview' | 'skyline' },
+    context: {
+      renderer: 'webview' | 'skyline'
+      createSelectorQuery?: (component: glassEasel.GeneralComponent) => unknown
+    },
   ): void
   /** Optional default UA stylesheets prepended ahead of user `app.wxss`. */
   defaultStyles?(context: { renderer: 'webview' | 'skyline' }): SkylineStyleSheetPayload[]
@@ -300,9 +303,15 @@ export class GlassDefinitionRegistry {
       isSkyline,
     )
     if (isSkyline) {
-      this.host.builtinComponents?.attach(this.host.componentSpace, using, { renderer: 'skyline' })
+      this.host.builtinComponents?.attach(this.host.componentSpace, using, {
+        renderer: 'skyline',
+        createSelectorQuery: this.host.logicQueryFactory,
+      })
     } else {
-      this.host.builtinComponents?.attach(this.host.componentSpace, using, { renderer: 'webview' })
+      this.host.builtinComponents?.attach(this.host.componentSpace, using, {
+        renderer: 'webview',
+        createSelectorQuery: this.host.logicQueryFactory,
+      })
     }
     const pagePlaceholders = readComponentPlaceholders(effective)
     for (const tag of Object.values(pagePlaceholders)) {
@@ -390,9 +399,15 @@ export class GlassDefinitionRegistry {
       }),
     )
     if (isSkyline) {
-      this.host.builtinComponents?.attach(this.host.componentSpace, using, { renderer: 'skyline' })
+      this.host.builtinComponents?.attach(this.host.componentSpace, using, {
+        renderer: 'skyline',
+        createSelectorQuery: this.host.logicQueryFactory,
+      })
     } else {
-      this.host.builtinComponents?.attach(this.host.componentSpace, using, { renderer: 'webview' })
+      this.host.builtinComponents?.attach(this.host.componentSpace, using, {
+        renderer: 'webview',
+        createSelectorQuery: this.host.logicQueryFactory,
+      })
     }
     // Glass-easel owns the async-component lifecycle: a placeholder definition
     // is rendered until `defineComponent(path)` happens, then the placeholder

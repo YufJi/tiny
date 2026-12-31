@@ -18,6 +18,21 @@ bool hasNonZeroBorderRadius(List<double> borderRadius) =>
     borderRadius[2].abs() > 0.01 ||
     borderRadius[3].abs() > 0.01;
 
+/// Returns true when the box is a circle (`width ≈ height` and every corner
+/// radius reaches at least half the side). Drawing circles via `drawOval`
+/// avoids Impeller OpenGLES RRect SDF artifacts on Android emulators/GPUs.
+bool isSkylineCircle(ui.Rect bounds, List<double> borderRadius) {
+  if (bounds.width <= 0 || bounds.height <= 0) return false;
+  if ((bounds.width - bounds.height).abs() > 0.5) return false;
+  final double half = math.min(bounds.width, bounds.height) * 0.5;
+  for (var i = 0; i < 4; i++) {
+    final double raw = borderRadius[i];
+    final double r = raw < 0 ? (-raw) * math.min(bounds.width, bounds.height) : raw;
+    if (r < half - 0.1) return false;
+  }
+  return true;
+}
+
 /// Build an [ui.RRect] resolving negative percentage radii against the shorter side.
 ui.RRect buildSkylineRRect(ui.Rect bounds, List<double> borderRadius) {
   final minSide = math.min(bounds.width, bounds.height);
@@ -38,17 +53,23 @@ ui.RRect buildSkylineRRect(ui.Rect bounds, List<double> borderRadius) {
 void paintSkylineOutsetShadows(
   ui.Canvas canvas,
   ui.RRect rrect,
-  List<BoxShadowOp> boxShadows,
-) {
+  List<BoxShadowOp> boxShadows, {
+  bool isCircle = false,
+}) {
   for (final s in boxShadows) {
     if (s.inset) continue;
-    final shadowRect = rrect.shift(ui.Offset(s.offsetX, s.offsetY)).inflate(s.spread);
     final paint = ui.Paint()
       ..color = ui.Color.fromARGB(s.color.a, s.color.r, s.color.g, s.color.b);
     if (s.blur > 0) {
       paint.maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, s.blur * 0.5);
     }
-    canvas.drawRRect(shadowRect, paint);
+    if (isCircle) {
+      final shadowBounds = rrect.outerRect.shift(ui.Offset(s.offsetX, s.offsetY)).inflate(s.spread);
+      canvas.drawOval(shadowBounds, paint);
+    } else {
+      final shadowRect = rrect.shift(ui.Offset(s.offsetX, s.offsetY)).inflate(s.spread);
+      canvas.drawRRect(shadowRect, paint);
+    }
   }
 }
 
@@ -86,8 +107,9 @@ void paintSkylineBorders(
   ui.Canvas canvas,
   ui.Rect bounds,
   ui.RRect rrect,
-  List<BorderEdgeOp> borders,
-) {
+  List<BorderEdgeOp> borders, {
+  bool isCircle = false,
+}) {
   final top = borders[0];
   final right = borders[1];
   final bottom = borders[2];
@@ -112,7 +134,11 @@ void paintSkylineBorders(
       ..style = ui.PaintingStyle.stroke
       ..strokeWidth = top.width
       ..color = ui.Color.fromARGB(top.color.a, top.color.r, top.color.g, top.color.b);
-    canvas.drawRRect(rrect.deflate(top.width * 0.5), paint);
+    if (isCircle) {
+      canvas.drawOval(bounds.deflate(top.width * 0.5), paint);
+    } else {
+      canvas.drawRRect(rrect.deflate(top.width * 0.5), paint);
+    }
     return;
   }
 

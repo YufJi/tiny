@@ -272,8 +272,17 @@ class SkylineNodeRegistry {
         case SetInputPropsOp():
           final node = _nodes[op.nodeId];
           if (node != null) {
-            final bool wasFocused = node.inputProps?.focused == true;
+            final prev = node.inputProps;
+            final bool wasFocused = prev?.focused == true;
             node.setInputProps(op);
+            if (op.multiline &&
+                op.autoHeight &&
+                (prev == null ||
+                    prev.value != op.value ||
+                    prev.placeholder != op.placeholder ||
+                    !prev.autoHeight)) {
+              needsLayout = true;
+            }
             if (op.focused != wasFocused) {
               onInputFocusRequested?.call(op.nodeId, op.focused);
             }

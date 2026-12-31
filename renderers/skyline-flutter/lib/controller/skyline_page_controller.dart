@@ -178,7 +178,8 @@ class SkylinePageController extends ChangeNotifier {
   final void Function(double scrollTop)? onPageScrollChanged;
   final void Function(int nodeId, String value)? onInputChanged;
   final void Function(int nodeId, String value)? onInputConfirmed;
-  final void Function(int? nodeId)? onInputFocusChanged;
+  final void Function(int? prevNodeId, int? nextNodeId, String prevValue, String nextValue)?
+      onInputFocusChanged;
   final void Function(int containerId, int index)? onSliverMount;
   final void Function(int containerId, int index)? onSliverUnmount;
   final void Function(int nodeId, int currentIndex, String source)? onSwiperChanged;
@@ -215,8 +216,11 @@ class SkylinePageController extends ChangeNotifier {
 
   void focusInput(int? nodeId) {
     if (_focusedInputNodeId == nodeId) return;
+    final int? prevId = _focusedInputNodeId;
+    final String prevVal = prevId != null ? (registry[prevId]?.inputProps?.value ?? '') : '';
+    final String nextVal = nodeId != null ? (registry[nodeId]?.inputProps?.value ?? '') : '';
     _focusedInputNodeId = nodeId;
-    onInputFocusChanged?.call(nodeId);
+    onInputFocusChanged?.call(prevId, nodeId, prevVal, nextVal);
     notifyListeners();
   }
 

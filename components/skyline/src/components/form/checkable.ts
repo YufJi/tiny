@@ -55,8 +55,8 @@ export function registerSkylineCheckableComponents(
                   if (checked) {
                     cc.el(
                       'text',
-                      { style: `color: ${disabled ? '#adadad' : color}; font-size: 18px; line-height: 1; font-weight: 700;` },
-                      (t) => t.text('✓'),
+                      { style: `font-family: weui; color: ${disabled ? '#adadad' : color}; font-size: 16px; line-height: 1;` },
+                      (t) => t.text('\uEA08'),
                     )
                   }
                 })
@@ -145,8 +145,8 @@ export function registerSkylineCheckableComponents(
                   if (checked) {
                     cc.el(
                       'text',
-                      { style: `color: ${disabled ? '#adadad' : '#ffffff'}; font-size: 16px; line-height: 1; font-weight: 700;` },
-                      (t) => t.text('✓'),
+                      { style: `font-family: weui; color: ${disabled ? '#adadad' : '#ffffff'}; font-size: 14px; line-height: 1;` },
+                      (t) => t.text('\uEA08'),
                     )
                   }
                 })

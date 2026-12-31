@@ -31,8 +31,37 @@ export function createDomInputHost(ctx: BuiltinContext): InputHostMethods {
     syncNativeValue(this: InputHostComponent, next: unknown): void {
       const element = this.nativeInput()
       const value = String(next ?? '')
-      if (element && typeof element.value === 'string' && element.value !== value) {
-        element.value = value
+      if (!element || typeof element.value !== 'string') return
+      if (element.value === value) return
+      const instance = inputRuntime(this)
+      // Ignore stale async bridge echoes from the service thread's setData({ v })
+      // while the user is actively typing in this focused DOM input.
+      if (!instance.__applyingHostKeyboardValue && this.isNativeFocused()) {
+        const recent = instance._recentInputs
+        if (recent && recent.length > 0) {
+          const now = Date.now()
+          const idx = recent.findIndex((entry) => entry.value === value && now - entry.ts < 1500)
+          if (idx >= 0) {
+            recent.splice(0, idx + 1)
+            return
+          }
+        }
+      }
+      instance._recentInputs = []
+      element.value = value
+      const selection = instance._selection
+      const explicit = Number(this.data.cursor ?? -1) >= 0
+        || Number(this.data.selectionStart ?? -1) >= 0
+        || Number(this.data.selectionEnd ?? -1) >= 0
+      if (
+        selection
+        && !explicit
+        && element.setSelectionRange
+        && typeof document !== 'undefined'
+        && document.activeElement === element
+      ) {
+        const clamp = (position: number) => Math.max(0, Math.min(value.length, position))
+        element.setSelectionRange(clamp(selection.start), clamp(selection.end))
       }
     },
 
@@ -48,20 +77,10 @@ export function createDomInputHost(ctx: BuiltinContext): InputHostMethods {
     },
 
     restoreSelection(this: InputHostComponent): void {
-      const selection = inputRuntime(this)._selection
-      if (!selection) return
-      const explicit = Number(this.data.cursor ?? -1) >= 0
-        || Number(this.data.selectionStart ?? -1) >= 0
-        || Number(this.data.selectionEnd ?? -1) >= 0
-      if (explicit) return
-      setTimeout(() => {
-        const element = this.nativeInput()
-        if (!element?.setSelectionRange) return
-        if (typeof document !== 'undefined' && document.activeElement !== element) return
-        const value = String(element.value ?? '')
-        const clamp = (position: number) => Math.max(0, Math.min(value.length, position))
-        element.setSelectionRange(clamp(selection.start), clamp(selection.end))
-      }, 0)
+      // Selection restoration when `element.value` is programmatically mutated
+      // happens synchronously inside `syncNativeValue`. Calling `setSelectionRange`
+      // asynchronously on every keystroke cancels Android IME composition and races
+      // with subsequent characters.
     },
 
     isNativeFocusable(this: InputHostComponent): boolean {
@@ -221,9 +240,12 @@ export function createDomInputHost(ctx: BuiltinContext): InputHostMethods {
       const value = String(valueFromEvent(event) ?? this.data.value ?? '')
       const cursor = Number(detail.cursor ?? this.nativeInput()?.selectionEnd ?? -1)
       const keyCode = Number(detail.keyCode ?? 0)
+      const instance = inputRuntime(this)
+      const recent = (instance._recentInputs ??= [])
+      recent.push({ value, ts: Date.now() })
+      if (recent.length > 24) recent.splice(0, recent.length - 24)
       this.rememberSelection()
       this.setData({ value })
-      this.restoreSelection()
       this.triggerEvent('input', { value, cursor, keyCode }, {
         bubbles: true,
         composed: true,
@@ -235,7 +257,6 @@ export function createDomInputHost(ctx: BuiltinContext): InputHostMethods {
       const value = String(valueFromEvent(event) ?? this.data.value ?? '')
       this.rememberSelection()
       if (value !== this.data.value) this.setData({ value })
-      this.restoreSelection()
       this.triggerEvent('change', { value }, { bubbles: true, composed: true })
     },
 
@@ -248,6 +269,7 @@ export function createDomInputHost(ctx: BuiltinContext): InputHostMethods {
     handleBlur(this: InputHostComponent, event: glassEasel.ShadowedEvent<unknown>): void {
       const detail = (event.detail ?? {}) as { value?: unknown }
       const value = String(detail.value ?? this.data.value ?? '')
+      inputRuntime(this)._recentInputs = []
       if (value !== this.data.value) this.setData({ value })
       const cursor = Number(this.nativeInput()?.selectionEnd ?? -1)
       this.cancelScheduledFocus()

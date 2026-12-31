@@ -168,7 +168,7 @@ export function createTouchTrackBehavior(space: glassEasel.ComponentSpace) {
           domEmit(event, 'cancel', touch?.clientX ?? domLastX, touch?.clientY ?? domLastY)
         }
         target?.addEventListener?.('touchstart', domStart, { capture: true })
-        target?.addEventListener?.('touchmove', domMove, { capture: true })
+        target?.addEventListener?.('touchmove', domMove, { capture: true, passive: false })
         target?.addEventListener?.('touchend', domEnd, { capture: true })
         target?.addEventListener?.('touchcancel', domCancel, { capture: true })
         return () => {

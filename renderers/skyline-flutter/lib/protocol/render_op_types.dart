@@ -261,6 +261,7 @@ class RichTextRunOp {
     required this.fontWeight,
     required this.fontStyle,
     required this.fontFamily,
+    this.textDecoration = 0,
   });
   final String text;
   final RgbaColor color;
@@ -268,6 +269,7 @@ class RichTextRunOp {
   final int fontWeight;
   final TextFontStyle fontStyle;
   final String fontFamily;
+  final int textDecoration;
 }
 
 class RenderOpFormatException implements Exception {

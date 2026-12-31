@@ -8,8 +8,8 @@ use float_pigment_css::typing::{
     Angle, BackgroundImage, BackgroundImageGradientItem, BackgroundImageItem, BorderRadius,
     BorderStyle, BoxShadow, BoxShadowItem, CalcExpr, Color, Content, FontFamily, FontFamilyName,
     FontStyle, FontWeight, GradientColorItem, Length, LengthExpr, LineHeight, Number,
-    ShadowItemType, TextAlign, TextOverflow, Transform, TransformItem, TransformOrigin,
-    WhiteSpace, ZIndex,
+    ShadowItemType, TextAlign, TextDecorationLine, TextDecorationLineItem, TextOverflow, Transform,
+    TransformItem, TransformOrigin, WhiteSpace, ZIndex,
 };
 use float_pigment_css::StyleSheetGroup;
 
@@ -25,7 +25,8 @@ pub fn parse_style_declarations(css_text: &str) -> Vec<PropertyMeta> {
     if css_text.trim().is_empty() {
         return Vec::new();
     }
-    let (props, _warnings) = parse_inline_style(css_text, StyleParsingDebugMode::None);
+    let normalized = super::bincode::normalize_skyline_css(css_text);
+    let (props, _warnings) = parse_inline_style(normalized.as_ref(), StyleParsingDebugMode::None);
     props
 }
 
@@ -468,6 +469,18 @@ pub fn resolve_visual_style(
 
     let ellipsis = matches!(props.text_overflow(), TextOverflow::Ellipsis);
     let nowrap = matches!(props.white_space(), WhiteSpace::NoWrap | WhiteSpace::Pre);
+    let line_clamp = resolve_number(props.wx_line_clamp_ref(), &mq, font_size)
+        .round()
+        .max(0.0) as u32;
+    let text_decoration = match props.text_decoration_line_ref() {
+        TextDecorationLine::List(items) => items.iter().fold(0u8, |acc, item| match item {
+            TextDecorationLineItem::Underline => acc | 1,
+            TextDecorationLineItem::LineThrough => acc | 2,
+            TextDecorationLineItem::Overline => acc | 4,
+            _ => acc,
+        }),
+        _ => 0,
+    };
 
     ResolvedVisualStyle {
         display: props.display(),
@@ -498,6 +511,8 @@ pub fn resolve_visual_style(
         text_align,
         ellipsis,
         nowrap,
+        line_clamp,
+        text_decoration,
     }
 }
 

@@ -17,6 +17,16 @@ pub(crate) fn sanitize_global_host_selector(source: &str) -> Cow<'_, str> {
     }
 }
 
+/// Normalize WeChat/WebKit CSS properties that `float-pigment-css` exposes under `-wx-*`
+/// (e.g. `-webkit-line-clamp` → `-wx-line-clamp`).
+pub(crate) fn normalize_skyline_css(source: &str) -> Cow<'_, str> {
+    if source.contains("-webkit-line-clamp") {
+        Cow::Owned(source.replace("-webkit-line-clamp", "-wx-line-clamp"))
+    } else {
+        Cow::Borrowed(source)
+    }
+}
+
 /// One pre-compiled binary stylesheet ready to be appended to a Skyline `StyleEngine`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BincodeStyleSheetInput {
@@ -40,10 +50,11 @@ pub fn compile_stylesheet_bincode(
     global_scope: bool,
 ) -> CompiledBincodeStyleSheet {
     let mut resource = StyleSheetResource::new();
+    let normalized = normalize_skyline_css(source);
     let effective = if global_scope {
-        sanitize_global_host_selector(source)
+        sanitize_global_host_selector(normalized.as_ref())
     } else {
-        Cow::Borrowed(source)
+        normalized
     };
     let warnings = resource
         .add_source(path, effective.as_ref())

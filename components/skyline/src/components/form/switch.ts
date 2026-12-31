@@ -30,8 +30,8 @@ export function registerSkylineSwitchComponent(
                     if (checked) {
                       cc.el(
                         'text',
-                        { style: `color: ${disabled ? '#adadad' : color}; font-size: 18px; line-height: 1; font-weight: 700;` },
-                        (t) => t.text('✓'),
+                        { style: `font-family: weui; color: ${disabled ? '#adadad' : color}; font-size: 16px; line-height: 1;` },
+                        (t) => t.text('\uEA08'),
                       )
                     }
                   })
@@ -45,7 +45,7 @@ export function registerSkylineSwitchComponent(
                     class: checked
                       ? 'sky-switch-input sky-switch-input-checked'
                       : 'sky-switch-input',
-                    style: `${checked ? `background-color: ${color}; border-color: ${color};` : ''}${disabled ? ' opacity: 0.3;' : ''}`.trim(),
+                    style: checked ? `background-color: ${color}; border-color: ${color};` : '',
                     catch: { tap: '_toggle' },
                   },
                   (track) => {

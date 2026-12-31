@@ -21,6 +21,10 @@ class SkylineParagraphHolder {
   double _cachedBaseline = 0;
 
   bool get hasContent => _plain != null || (_rich != null && _rich!.runs.isNotEmpty);
+  double get paddingLeft => _plain?.paddingLeft ?? _rich?.paddingLeft ?? 0.0;
+  double get paddingTop => _plain?.paddingTop ?? _rich?.paddingTop ?? 0.0;
+  double get paddingRight => _plain?.paddingRight ?? _rich?.paddingRight ?? 0.0;
+  double get paddingBottom => _plain?.paddingBottom ?? _rich?.paddingBottom ?? 0.0;
 
   void setPlain(SetTextContentOp op) {
     _plain = op;
@@ -47,8 +51,11 @@ class SkylineParagraphHolder {
       return const SkylineTextMeasureMetrics(width: 0, height: 0, baseline: 0);
     }
     final bool nowrap = _plain?.nowrap ?? _rich?.nowrap ?? false;
+    final bool ellipsis = _plain?.ellipsis ?? _rich?.ellipsis ?? false;
+    final int maxLines = _plain?.maxLines ?? _rich?.maxLines ?? 0;
+    final bool shouldConstrain = !nowrap || ellipsis || maxLines > 0;
     final double constraintWidth =
-        (nowrap || maxWidth == null || !maxWidth.isFinite || maxWidth <= 0)
+        (!shouldConstrain || maxWidth == null || !maxWidth.isFinite || maxWidth <= 0)
             ? double.infinity
             : maxWidth;
 
@@ -90,9 +97,14 @@ class SkylineParagraphHolder {
     // Guard against f64 -> f32 -> f64 layout rounding where `boxSize.width` can be
     // a fraction of a pixel narrower than `paragraph.maxIntrinsicWidth`, causing
     // single-line labels with spaces (e.g. "Tap +1") to spuriously wrap on paint.
-    final double layoutWidth = boxSize.width > 0 ? boxSize.width + 0.5 : double.infinity;
     final bool nowrap = _plain?.nowrap ?? _rich?.nowrap ?? false;
-    final double targetWidth = nowrap ? double.infinity : layoutWidth;
+    final bool ellipsis = _plain?.ellipsis ?? _rich?.ellipsis ?? false;
+    final int maxLines = _plain?.maxLines ?? _rich?.maxLines ?? 0;
+    final bool shouldConstrain = !nowrap || ellipsis || maxLines > 0;
+    final double layoutWidth = boxSize.width > 0
+        ? ((ellipsis || maxLines > 0) ? boxSize.width : boxSize.width + 0.5)
+        : double.infinity;
+    final double targetWidth = shouldConstrain ? layoutWidth : double.infinity;
 
     // Reuse the paragraph already laid out by measure() whenever the paint width
     // cannot change wrapping or horizontal alignment (avoids +0.5px cache thrashing).
@@ -135,12 +147,14 @@ class SkylineParagraphHolder {
       final p = _plain!;
       final double fontSize = p.fontSize > 0 ? p.fontSize : 16.0;
       final double heightFactor = p.lineHeight > 0 ? (p.lineHeight / fontSize) : 1.35;
+      final int? effectiveMaxLines = p.maxLines > 0 ? p.maxLines : (p.nowrap ? 1 : null);
+      final String? effectiveEllipsis = (p.ellipsis && effectiveMaxLines != null) ? '…' : null;
       final builder = ui.ParagraphBuilder(
         ui.ParagraphStyle(
           textDirection: ui.TextDirection.ltr,
           textAlign: _mapTextAlign(p.textAlign),
-          maxLines: p.maxLines > 0 ? p.maxLines : (p.nowrap ? 1 : null),
-          ellipsis: p.ellipsis ? '…' : null,
+          maxLines: effectiveMaxLines,
+          ellipsis: effectiveEllipsis,
           fontSize: fontSize,
           height: heightFactor,
           textHeightBehavior: _cssTextHeightBehavior,
@@ -155,6 +169,8 @@ class SkylineParagraphHolder {
               ? ui.FontStyle.italic
               : ui.FontStyle.normal,
           fontFamily: _resolveFontFamily(p.fontFamily),
+          decoration: _mapTextDecoration(p.textDecoration),
+          decorationColor: ui.Color.fromARGB(p.color.a, p.color.r, p.color.g, p.color.b),
           height: heightFactor,
           leadingDistribution: ui.TextLeadingDistribution.even,
         ),
@@ -169,12 +185,14 @@ class SkylineParagraphHolder {
         r.runs.isNotEmpty && r.runs.first.fontSize > 0 ? r.runs.first.fontSize : 16.0;
     final double paraHeightFactor =
         r.lineHeight > 0 ? (r.lineHeight / firstFontSize) : 1.35;
+    final int? effectiveMaxLines = r.maxLines > 0 ? r.maxLines : (r.nowrap ? 1 : null);
+    final String? effectiveEllipsis = (r.ellipsis && effectiveMaxLines != null) ? '…' : null;
     final builder = ui.ParagraphBuilder(
       ui.ParagraphStyle(
         textDirection: ui.TextDirection.ltr,
         textAlign: _mapTextAlign(r.textAlign),
-        maxLines: r.maxLines > 0 ? r.maxLines : (r.nowrap ? 1 : null),
-        ellipsis: r.ellipsis ? '…' : null,
+        maxLines: effectiveMaxLines,
+        ellipsis: effectiveEllipsis,
         fontSize: firstFontSize,
         height: paraHeightFactor,
         textHeightBehavior: _cssTextHeightBehavior,
@@ -191,6 +209,8 @@ class SkylineParagraphHolder {
               ? ui.FontStyle.italic
               : ui.FontStyle.normal,
           fontFamily: _resolveFontFamily(run.fontFamily),
+          decoration: _mapTextDecoration(run.textDecoration),
+          decorationColor: ui.Color.fromARGB(run.color.a, run.color.r, run.color.g, run.color.b),
           height: r.lineHeight > 0 ? (r.lineHeight / fs) : 1.35,
           leadingDistribution: ui.TextLeadingDistribution.even,
         ),
@@ -218,6 +238,15 @@ class SkylineParagraphHolder {
     if (weight <= 750) return ui.FontWeight.w700;
     if (weight <= 850) return ui.FontWeight.w800;
     return ui.FontWeight.w900;
+  }
+
+  static ui.TextDecoration _mapTextDecoration(int mask) {
+    if (mask == 0) return ui.TextDecoration.none;
+    final list = <ui.TextDecoration>[];
+    if ((mask & 1) != 0) list.add(ui.TextDecoration.underline);
+    if ((mask & 2) != 0) list.add(ui.TextDecoration.lineThrough);
+    if ((mask & 4) != 0) list.add(ui.TextDecoration.overline);
+    return list.isEmpty ? ui.TextDecoration.none : ui.TextDecoration.combine(list);
   }
 
   static String? _resolveFontFamily(String raw) {

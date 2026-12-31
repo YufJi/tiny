@@ -56,6 +56,11 @@ pub struct MaterializedText {
     pub max_lines: u32,
     pub color: [u8; 4],
     pub font_family: String,
+    pub padding_left: f32,
+    pub padding_top: f32,
+    pub padding_right: f32,
+    pub padding_bottom: f32,
+    pub text_decoration: u8,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -66,6 +71,10 @@ pub struct MaterializedRichText {
     pub ellipsis: bool,
     pub nowrap: bool,
     pub max_lines: u32,
+    pub padding_left: f32,
+    pub padding_top: f32,
+    pub padding_right: f32,
+    pub padding_bottom: f32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -76,8 +85,13 @@ pub struct MaterializedInput {
     pub password: bool,
     pub disabled: bool,
     pub focused: bool,
+    pub auto_height: bool,
+    pub adjust_position: bool,
+    pub input_type: u8,
+    pub confirm_type: u8,
     pub max_length: i32,
     pub font_size: f32,
+    pub line_height: f32,
     pub color: [u8; 4],
     pub placeholder_color: [u8; 4],
     pub padding_left: f32,
@@ -422,6 +436,11 @@ fn emit_text_op(enc: &mut RenderOpEncoder, node_id: NodeId, t: &MaterializedText
         max_lines: t.max_lines,
         color: t.color,
         font_family: t.font_family.clone(),
+        padding_left: t.padding_left,
+        padding_top: t.padding_top,
+        padding_right: t.padding_right,
+        padding_bottom: t.padding_bottom,
+        text_decoration: t.text_decoration,
     });
 }
 
@@ -434,6 +453,10 @@ fn emit_rich_text_op(enc: &mut RenderOpEncoder, node_id: NodeId, rt: &Materializ
         ellipsis: rt.ellipsis,
         nowrap: rt.nowrap,
         max_lines: rt.max_lines,
+        padding_left: rt.padding_left,
+        padding_top: rt.padding_top,
+        padding_right: rt.padding_right,
+        padding_bottom: rt.padding_bottom,
     });
 }
 
@@ -454,8 +477,13 @@ fn emit_input_op(enc: &mut RenderOpEncoder, node_id: NodeId, inp: &MaterializedI
         password: inp.password,
         disabled: inp.disabled,
         focused: inp.focused,
+        auto_height: inp.auto_height,
+        adjust_position: inp.adjust_position,
+        input_type: inp.input_type,
+        confirm_type: inp.confirm_type,
         max_length: inp.max_length,
         font_size: inp.font_size,
+        line_height: inp.line_height,
         color: inp.color,
         placeholder_color: inp.placeholder_color,
         padding_left: inp.padding_left,

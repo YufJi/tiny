@@ -9,7 +9,7 @@ tiny-map[hidden] {
   display: none;
 }
 
-#map {
+.wx-map-surface {
   background-color: #e5e3df;
   background-image:
     linear-gradient(rgba(0, 0, 0, 0.06) 1px, transparent 1px),
@@ -21,7 +21,7 @@ tiny-map[hidden] {
   width: 100%;
 }
 
-#markers {
+.wx-map-markers {
   height: 100%;
   left: 0;
   position: absolute;
@@ -29,7 +29,7 @@ tiny-map[hidden] {
   width: 100%;
 }
 
-#slot {
+.wx-map-slot {
   height: 100%;
   left: 0;
   pointer-events: none;
@@ -39,7 +39,7 @@ tiny-map[hidden] {
   z-index: 2;
 }
 
-#slot * {
+.wx-map-slot * {
   pointer-events: auto;
 }
 

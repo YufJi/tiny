@@ -4,11 +4,12 @@ import {
   findAncestorBuiltin,
   skylineBuiltinTag,
 } from '../../runtime/template'
-import type { RegisterFn } from '../../runtime/types'
+import type { RegisterFn, SkylineComponentPorts } from '../../runtime/types'
 
 export function registerSkylineMovableComponents(
   space: glassEasel.ComponentSpace,
   register: RegisterFn,
+  ports?: SkylineComponentPorts,
 ): void {
   register(
     'movable-area',
@@ -38,11 +39,13 @@ export function registerSkylineMovableComponents(
               }
             }
           }
-          if (typeof self.createSelectorQuery !== 'function') {
+          const query = ports?.getCreateSelectorQuery?.()?.(this)
+            ?? (typeof self.createSelectorQuery === 'function' ? self.createSelectorQuery() : undefined)
+          if (!query) {
             cb(self._areaW ?? 0, self._areaH ?? 0)
             return
           }
-          self.createSelectorQuery().select('#sky-movable-area-box').boundingClientRect().exec((res) => {
+          query.select('#sky-movable-area-box').boundingClientRect().exec((res) => {
             const rect = Array.isArray(res) ? res[0] : null
             if (rect && Number(rect.width) > 1 && Number(rect.height) > 1) {
               self._areaW = Number(rect.width)
@@ -167,8 +170,10 @@ export function registerSkylineMovableComponents(
           const areaCaller = area?.getMethodCaller?.() as unknown as {
             _measureArea?: (cb: (w: number, h: number) => void) => void
           } | undefined
-          if (typeof self.createSelectorQuery !== 'function' || !areaCaller?._measureArea) return
-          self.createSelectorQuery().select('#sky-movable-pan').boundingClientRect().exec((res) => {
+          const query = ports?.getCreateSelectorQuery?.()?.(this)
+            ?? (typeof self.createSelectorQuery === 'function' ? self.createSelectorQuery() : undefined)
+          if (!query || !areaCaller?._measureArea) return
+          query.select('#sky-movable-pan').boundingClientRect().exec((res) => {
             const rect = Array.isArray(res) ? res[0] : null
             if (rect && Number(rect.width) > 1 && Number(rect.height) > 1) {
               self._selfW = Number(rect.width)

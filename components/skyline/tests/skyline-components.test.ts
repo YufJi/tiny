@@ -146,7 +146,7 @@ describe('Skyline built-in component provider (host glue layer)', () => {
       (op) => (op.op === 'createText' || op.op === 'setText') && op.text === expected,
     )
     expect(hasText('65%')).toBe(true)
-    expect(hasText('✓')).toBe(true)
+    expect(hasText('\uEA08')).toBe(true)
     expect(hasText('Bold')).toBe(true)
     expect(hasText(' text')).toBe(true)
 

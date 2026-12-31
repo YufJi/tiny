@@ -17,7 +17,7 @@ describe('batch 4 media built-ins', () => {
     expect(BUILTIN_HOST_STYLES).toContain('height: 225px;')
     expect(BUILTIN_HOST_STYLES).toContain('width: 300px;')
     expect(BUILTIN_HOST_STYLES).toContain('tiny-video[hidden]')
-    expect(componentStyle('video')).toContain('#video')
+    expect(componentStyle('video')).toContain('wx-video-player')
     expect(componentStyle('video')).toContain('wx-video-slot')
   })
 
@@ -32,7 +32,7 @@ describe('batch 4 media built-ins', () => {
   test('map uses the default box and a marker layer', () => {
     expect(BUILTIN_HOST_STYLES).toContain('tiny-map {\n  display: block;\n  height: 150px;')
     expect(BUILTIN_HOST_STYLES).toContain('tiny-map[hidden]')
-    expect(componentStyle('map')).toContain('#markers')
+    expect(componentStyle('map')).toContain('wx-map-markers')
     expect(componentStyle('map')).toContain('wx-map-marker')
   })
 

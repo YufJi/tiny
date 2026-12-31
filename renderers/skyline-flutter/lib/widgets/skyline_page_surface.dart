@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import '../controller/pointer_dispatcher.dart';
@@ -5,6 +7,7 @@ import '../controller/refresher_controller.dart';
 import '../controller/scroll_interaction_controller.dart';
 import '../controller/skyline_page_controller.dart';
 import '../controller/swiper_interaction_controller.dart';
+import '../protocol/render_op_types.dart';
 import '../rendering/render_skyline_box.dart';
 import '../rendering/render_skyline_root_box.dart';
 import 'dom_highlighter_overlay.dart';
@@ -86,8 +89,74 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface>
     super.dispose();
   }
 
+  int? _lastAdjustedInputId;
+  double _lastAdjustedViewportH = 0.0;
+
   void _onControllerChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    _scheduleAdjustFocusedInput();
+  }
+
+  void _scheduleAdjustFocusedInput() {
+    final int? focusedId = widget.controller.focusedInputNodeId;
+    if (focusedId == null) {
+      _lastAdjustedInputId = null;
+      _lastAdjustedViewportH = 0.0;
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _ensureFocusedInputVisible(focusedId);
+    });
+  }
+
+  void _ensureFocusedInputVisible(int focusedId) {
+    if (widget.controller.focusedInputNodeId != focusedId) return;
+    final box = widget.controller.registry[focusedId];
+    final props = box?.inputProps;
+    if (box == null || props == null || !props.adjustPosition) return;
+    final rootBox = widget.controller.rootRenderBox;
+    if (!rootBox.hasSize || rootBox.size.height <= 0) return;
+    final double vpH = rootBox.size.height;
+    final rect = widget.controller.rectOfNodeInRoot(focusedId);
+    if (rect == null) return;
+    if (_lastAdjustedInputId == focusedId && (vpH - _lastAdjustedViewportH).abs() < 1.0 && rect.bottom <= vpH - 12.0) {
+      return;
+    }
+    _lastAdjustedInputId = focusedId;
+    _lastAdjustedViewportH = vpH;
+    const double bottomMargin = 20.0;
+    if (rect.bottom <= vpH - bottomMargin && rect.top >= 0.0) return;
+
+    // Walk up to the nearest vertically scrollable `<scroll-view>` ancestor.
+    var cursor = box.parent;
+    RenderSkylineBox? scrollAncestor;
+    while (cursor is RenderSkylineBox) {
+      if (cursor.kind == RenderNodeKind.scrollView && cursor.scrollProps?.scrollY == true) {
+        scrollAncestor = cursor;
+        break;
+      }
+      cursor = cursor.parent;
+    }
+    if (scrollAncestor == null || !scrollAncestor.hasSize) return;
+    final double delta = rect.bottom > vpH - bottomMargin
+        ? (rect.bottom - (vpH - bottomMargin))
+        : (rect.top - 12.0);
+    final double maxScroll = math.max(
+      0.0,
+      scrollAncestor.computeScrollContentSize().height - scrollAncestor.size.height,
+    );
+    final double nextTop = (scrollAncestor.scrollTop + delta).clamp(0.0, maxScroll);
+    if ((nextTop - scrollAncestor.scrollTop).abs() < 0.5) return;
+    scrollAncestor.setScrollOffset(scrollAncestor.scrollLeft, nextTop);
+    _scrollController.syncScrollViewToEngine(
+      scrollAncestor,
+      scrollAncestor.scrollLeft,
+      nextTop,
+      force: true,
+    );
+    setState(() {});
   }
 
   @override
@@ -116,6 +185,7 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface>
               focusedBox.inputProps != null &&
               focusedRect != null)
             SkylineInputOverlay(
+              key: ValueKey<int>(focusedId),
               nodeId: focusedId,
               rect: focusedRect,
               props: focusedBox.inputProps!,
@@ -125,11 +195,15 @@ class _SkylinePageSurfaceState extends State<SkylinePageSurface>
               onSubmitted: (int id, String value) {
                 widget.controller.onInputChanged?.call(id, value);
                 widget.controller.onInputConfirmed?.call(id, value);
-                widget.controller.focusInput(null);
+                if (widget.controller.focusedInputNodeId == id) {
+                  widget.controller.focusInput(null);
+                }
               },
               onBlur: (int id, String value) {
                 widget.controller.onInputChanged?.call(id, value);
-                widget.controller.focusInput(null);
+                if (widget.controller.focusedInputNodeId == id) {
+                  widget.controller.focusInput(null);
+                }
               },
             ),
           if (highlightId != null && highlightRect != null)

@@ -21,9 +21,20 @@ export type SkylineWxApiPort = {
   getSystemInfoSync?: () => { windowWidth?: number; windowHeight?: number }
 }
 
+export type SkylineSelectorQuery = {
+  select: (selector: string) => {
+    boundingClientRect: (cb?: (rect: Record<string, unknown> | null) => void) => {
+      exec: (done?: (res: Array<Record<string, unknown> | null>) => void) => void
+    }
+  }
+}
+
+export type SkylineCreateSelectorQueryFn = (component: unknown) => SkylineSelectorQuery
+
 export type SkylineComponentPorts = {
   getHostRequest: () => SkylineHostRequestFn | undefined
   getWxApi: () => SkylineWxApiPort | undefined
+  getCreateSelectorQuery?: () => SkylineCreateSelectorQueryFn | undefined
 }
 
 export function resolveDefaultWxApi(): SkylineWxApiPort | undefined {

@@ -16,7 +16,7 @@ export function registerSkylineFormComponents(
   registerSkylineButtonComponent(space, register)
   registerSkylineSwitchComponent(space, register)
   registerSkylineCheckableComponents(space, register)
-  registerSkylineSliderComponent(space, register)
+  registerSkylineSliderComponent(space, register, ports)
   registerSkylineFormComponent(space, register)
   registerSkylineLabelComponent(space, register)
   registerSkylinePickerComponent(space, register, ports)

@@ -178,6 +178,16 @@ impl SkylinePage {
                             } else if scroll_y {
                                 forest.as_ref().set_overflow_y(LayoutOverflow::Scroll);
                             }
+                        } else if tag == "textarea" {
+                            let auto_h = node
+                                .attributes
+                                .get("auto-height")
+                                .or_else(|| node.attributes.get("autoHeight"))
+                                .map(super::attrs::is_truthy_attr)
+                                .unwrap_or(false);
+                            if auto_h {
+                                forest.as_ref().set_height(float_pigment_layout::DefLength::Auto);
+                            }
                         } else if tag == "grid-view" {
                             forest
                                 .as_ref()
@@ -224,7 +234,7 @@ impl SkylinePage {
                               _height_mode,
                               _min_w,
                               _min_h,
-                              _max_content_w,
+                              max_content_w,
                               _max_content_h| {
                             let limit = match width_mode {
                                 MeasureMode::Undefined => None,
@@ -232,6 +242,13 @@ impl SkylinePage {
                                     let w = max_width.to_f32();
                                     if w.is_finite() && w > 0.0 && w < 1e6 {
                                         Some(w)
+                                    } else if !nowrap && matches!(width_mode, MeasureMode::AtMost) {
+                                        let cw = max_content_w.to_f32();
+                                        if cw.is_finite() && cw > 0.0 && cw < 1e6 {
+                                            Some(cw)
+                                        } else {
+                                            None
+                                        }
                                     } else {
                                         None
                                     }
@@ -331,7 +348,8 @@ impl SkylinePage {
             let runs = self.collect_rich_runs(node_id);
             let joined: String = runs.iter().map(|r| r.text.as_str()).collect();
             if let Some(node) = self.nodes.get(node_id) {
-                let max_lines = attr_u64(&node.attributes, &["max-lines", "maxLines"], 0);
+                let attr_max = attr_u64(&node.attributes, &["max-lines", "maxLines"], 0);
+                let max_lines = if attr_max > 0 { attr_max } else { node.visual.line_clamp as u64 };
                 let font_size = node.visual.font_size;
                 let font_weight = node.visual.font_weight.clone();
                 let font_style = node.visual.font_style.clone();
@@ -348,13 +366,24 @@ impl SkylinePage {
                               _height_mode,
                               _min_w,
                               _min_h,
-                              _max_content_w,
+                              max_content_w,
                               _max_content_h| {
                             let limit = match width_mode {
                                 MeasureMode::Undefined => None,
                                 MeasureMode::Exactly | MeasureMode::AtMost => {
                                     let w = max_width.to_f32();
-                                    if w.is_finite() && w > 0.0 && w < 1e6 { Some(w) } else { None }
+                                    if w.is_finite() && w > 0.0 && w < 1e6 {
+                                        Some(w)
+                                    } else if !nowrap && matches!(width_mode, MeasureMode::AtMost) {
+                                        let cw = max_content_w.to_f32();
+                                        if cw.is_finite() && cw > 0.0 && cw < 1e6 {
+                                            Some(cw)
+                                        } else {
+                                            None
+                                        }
+                                    } else {
+                                        None
+                                    }
                                 }
                             };
                             let req = TextMeasureRequest {
