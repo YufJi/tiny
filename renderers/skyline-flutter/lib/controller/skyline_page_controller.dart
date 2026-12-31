@@ -52,6 +52,8 @@ abstract interface class SkylinePageSurfaceDelegate {
   });
 
   void onNodeDisposed(int nodeId);
+
+  void onPagePropsUpdated(SetPagePropsOp op);
 }
 
 /// Controller owning the persistent [SkylineNodeRegistry], [RenderSkylineRootBox],
@@ -66,6 +68,9 @@ class SkylinePageController extends ChangeNotifier {
     this.queryGestureAxesAt,
     this.onScrollChanged,
     this.onPageScrollChanged,
+    this.onPageReachBottom,
+    this.onPagePullDownRefresh,
+    this.onPageScrollDone,
     this.onInputChanged,
     this.onInputConfirmed,
     this.onInputFocusChanged,
@@ -157,6 +162,40 @@ class SkylinePageController extends ChangeNotifier {
           }
         });
       },
+      onPagePropsUpdated: (SetPagePropsOp op) {
+        rootRenderBox.applyPageVisualProps(
+          backgroundColor: Color.fromARGB(
+            op.backgroundColor.a,
+            op.backgroundColor.r,
+            op.backgroundColor.g,
+            op.backgroundColor.b,
+          ),
+          backgroundColorTop: Color.fromARGB(
+            op.backgroundColorTop.a,
+            op.backgroundColorTop.r,
+            op.backgroundColorTop.g,
+            op.backgroundColorTop.b,
+          ),
+          backgroundColorBottom: Color.fromARGB(
+            op.backgroundColorBottom.a,
+            op.backgroundColorBottom.r,
+            op.backgroundColorBottom.g,
+            op.backgroundColorBottom.b,
+          ),
+          backgroundTextLight: op.backgroundTextStyle == 1,
+          disableScroll: op.disableScroll,
+          enablePullDownRefresh: op.enablePullDownRefresh,
+          onReachBottomDistance: op.onReachBottomDistance,
+        );
+        final delegate = _surfaceDelegate;
+        if (delegate != null) {
+          delegate.onPagePropsUpdated(op);
+        } else if (op.scrollToSeq != 0) {
+          rootRenderBox.setPageScrollTop(op.scrollToTop);
+          onPageScrollChanged?.call(rootRenderBox.pageScrollTop);
+          onPageScrollDone?.call(rootRenderBox.pageScrollTop);
+        }
+      },
     );
     rootRenderBox = RenderSkylineRootBox(
       lookupNode: (int id) => registry[id],
@@ -176,6 +215,9 @@ class SkylinePageController extends ChangeNotifier {
   final int Function(Offset localPosition)? queryGestureAxesAt;
   final SkylineScrollSink? onScrollChanged;
   final void Function(double scrollTop)? onPageScrollChanged;
+  final void Function(double scrollTop, double scrollHeight)? onPageReachBottom;
+  final void Function(double dy)? onPagePullDownRefresh;
+  final void Function(double scrollTop)? onPageScrollDone;
   final void Function(int nodeId, String value)? onInputChanged;
   final void Function(int nodeId, String value)? onInputConfirmed;
   final void Function(int? prevNodeId, int? nextNodeId, String prevValue, String nextValue)?

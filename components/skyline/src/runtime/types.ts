@@ -17,7 +17,18 @@ export type SkylineWxApiPort = {
   setNavigationBarTitle?: (opts: { title: string }) => void
   showNavigationBarLoading?: () => void
   hideNavigationBarLoading?: () => void
-  setNavigationBarColor?: (opts: { frontColor: string; backgroundColor: string }) => void
+  setNavigationBarColor?: (opts: {
+    frontColor: string
+    backgroundColor: string
+    animation?: { duration?: number; timingFunc?: string }
+  }) => void
+  setBackgroundColor?: (opts: {
+    backgroundColor?: string
+    backgroundColorTop?: string
+    backgroundColorBottom?: string
+  }) => void
+  setBackgroundTextStyle?: (opts: { textStyle: string }) => void
+  pageScrollTo?: (opts: { scrollTop?: number; duration?: number; selector?: string; offsetTop?: number }) => void
   getSystemInfoSync?: () => { windowWidth?: number; windowHeight?: number }
 }
 

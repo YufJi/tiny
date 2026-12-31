@@ -498,6 +498,42 @@ impl RenderOpEncoder {
                 self.u32(*node_id);
                 self.i64(*texture_id);
             }
+            RenderOp::SetPageProps {
+                background_color,
+                background_color_top,
+                background_color_bottom,
+                background_text_style,
+                disable_scroll,
+                enable_pull_down_refresh,
+                pull_down_refreshing,
+                on_reach_bottom_distance,
+                scroll_to_top,
+                scroll_to_duration_ms,
+                scroll_to_seq,
+                refresh_seq,
+            } => {
+                self.u8(RenderOpCode::SetPageProps as u8);
+                self.rgba(*background_color);
+                self.rgba(*background_color_top);
+                self.rgba(*background_color_bottom);
+                self.u8(*background_text_style);
+                let mut flags = 0u8;
+                if *disable_scroll {
+                    flags |= 1;
+                }
+                if *enable_pull_down_refresh {
+                    flags |= 2;
+                }
+                if *pull_down_refreshing {
+                    flags |= 4;
+                }
+                self.u8(flags);
+                self.f32(*on_reach_bottom_distance);
+                self.f32(*scroll_to_top);
+                self.u32(*scroll_to_duration_ms);
+                self.u32(*scroll_to_seq);
+                self.u32(*refresh_seq);
+            }
         }
     }
 

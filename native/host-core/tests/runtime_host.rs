@@ -1088,3 +1088,104 @@ fn emits_style_preload_on_create_page_respecting_independent_subpackages() {
     assert_eq!(sub_preloads.len(), 1);
     assert_eq!(sub_preloads[0].output_path, "styles/pkgA/pages/sub/index.css");
 }
+
+#[test]
+fn alert_before_unload_intercepts_navigate_back_until_confirmed() {
+    let mut host = HostCore::new(config());
+    let _ = host.start(10_000);
+    let ready = service_event_ready();
+    let actions = host.handle_event(HostEvent::ServiceFrame(frame(vec![ready])), 10_010);
+    let bootstrap_id = only_frame_message(&actions, true).message_id.clone();
+    let bootstrap_reply = message(
+        ProtocolKind::Reply,
+        ProtocolDomain::Runtime,
+        "bootstrap",
+        ProtocolRole::Service,
+        ProtocolRole::Host,
+        json!({ "ok": true, "result": { "pageId": "page-1", "currentPath": "pages/index" } }),
+        None,
+        Some(&bootstrap_id),
+    );
+    let _ = host.handle_event(HostEvent::ServiceFrame(frame(vec![bootstrap_reply])), 10_020);
+
+    // Push page-2
+    let actions = host.handle_event(
+        HostEvent::Command(HostCommand::NavigateTo { url: "/pages/detail".to_string() }),
+        10_030,
+    );
+    let nav_id = only_frame_message(&actions, true).message_id.clone();
+    let nav_reply = message(
+        ProtocolKind::Reply,
+        ProtocolDomain::Page,
+        "navigateTo",
+        ProtocolRole::Service,
+        ProtocolRole::Host,
+        json!({ "ok": true, "result": { "pageId": "page-2", "path": "pages/detail" } }),
+        Some("page-1"),
+        Some(&nav_id),
+    );
+    let _ = host.handle_event(HostEvent::ServiceFrame(frame(vec![nav_reply])), 10_040);
+    assert_eq!(host.page_stack(), &["page-1", "page-2"]);
+
+    // Enable alertBeforeUnload on page-2
+    let enable_req = message(
+        ProtocolKind::Call,
+        ProtocolDomain::Api,
+        "page.alertBeforeUnload",
+        ProtocolRole::Service,
+        ProtocolRole::Host,
+        json!({ "message": "Unsaved edits" }),
+        Some("page-2"),
+        None,
+    );
+    let actions = host.handle_event(HostEvent::ServiceFrame(frame(vec![enable_req])), 10_050);
+    let enable_reply = only_frame_message(&actions, true);
+    assert_eq!(enable_reply.payload.as_ref().unwrap()["ok"], json!(true));
+
+    // Attempt navigateBack -> must emit PlatformCall page.confirmUnload instead of popping
+    let actions = host.handle_event(
+        HostEvent::Command(HostCommand::NavigateBack { delta: 1 }),
+        10_060,
+    );
+    let confirm_id = actions.iter().find_map(|a| match a {
+        HostAction::PlatformCall { request_id, method, params, page_id }
+            if method == "page.confirmUnload"
+                && params["message"] == "Unsaved edits"
+                && page_id.as_deref() == Some("page-2") =>
+        {
+            Some(request_id.clone())
+        }
+        _ => None,
+    }).expect("page.confirmUnload PlatformCall");
+
+    // Cancel -> stays on page-2, no navigateBack sent to service
+    let actions = host.handle_event(
+        HostEvent::PlatformResult {
+            request_id: confirm_id,
+            result: Ok(json!({ "confirm": false })),
+        },
+        10_070,
+    );
+    assert!(actions.iter().all(|a| !matches!(a, HostAction::SendServiceFrame { .. })));
+
+    // Retry and confirm -> forwards navigateBack to service
+    let actions = host.handle_event(
+        HostEvent::Command(HostCommand::NavigateBack { delta: 1 }),
+        10_080,
+    );
+    let confirm_id_2 = actions.iter().find_map(|a| match a {
+        HostAction::PlatformCall { request_id, method, .. } if method == "page.confirmUnload" => {
+            Some(request_id.clone())
+        }
+        _ => None,
+    }).expect("second page.confirmUnload");
+    let actions = host.handle_event(
+        HostEvent::PlatformResult {
+            request_id: confirm_id_2,
+            result: Ok(json!({ "confirm": true })),
+        },
+        10_090,
+    );
+    let back_msg = only_frame_message(&actions, true);
+    assert_eq!(back_msg.method, "navigateBack");
+}

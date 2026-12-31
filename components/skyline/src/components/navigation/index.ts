@@ -53,21 +53,160 @@ export function registerSkylineNavigationComponents(
       .registerComponent(),
   )
 
+  const parsePageMetaSizePx = (raw: unknown): number => {
+    const str = String(raw ?? '').trim()
+    if (!str) return 0
+    const rpxMatch = /^(-?\d*\.?\d+)rpx$/i.exec(str)
+    if (rpxMatch) {
+      const info = ports.getWxApi()?.getSystemInfoSync?.()
+      const width = Number(info?.windowWidth ?? 375)
+      return (Number(rpxMatch[1]) * width) / 750
+    }
+    const pxMatch = /^(-?\d*\.?\d+)(px)?$/i.exec(str)
+    if (pxMatch) return Number(pxMatch[1])
+    return 0
+  }
+
+  const syncPageMetaBackground = (comp: glassEasel.GeneralComponent): void => {
+    const d = comp.data as Record<string, unknown>
+    const bg = String(d.backgroundColor ?? '').trim()
+    const top = String(d.backgroundColorTop ?? '').trim()
+    const bottom = String(d.backgroundColorBottom ?? '').trim()
+    if (bg || top || bottom) {
+      ports.getWxApi()?.setBackgroundColor?.({
+        ...(bg ? { backgroundColor: bg } : {}),
+        ...(top ? { backgroundColorTop: top } : {}),
+        ...(bottom ? { backgroundColorBottom: bottom } : {}),
+      })
+    }
+  }
+
   register(
     'page-meta',
     space
       .defineWithMethodCaller(skylineBuiltinTag('page-meta'))
       .template(createSkylineTemplate((ctx) => ctx.slot()) as never)
       .options({ multipleSlots: false, writeIdToDOM: true })
+      .property('backgroundTextStyle', {
+        type: String,
+        value: '',
+        observer(style: string) {
+          if (style === 'dark' || style === 'light') {
+            ports.getWxApi()?.setBackgroundTextStyle?.({ textStyle: style })
+          }
+        },
+      })
+      .property('backgroundColor', {
+        type: String,
+        value: '',
+        observer(this: glassEasel.GeneralComponent) {
+          syncPageMetaBackground(this)
+        },
+      })
+      .property('backgroundColorTop', {
+        type: String,
+        value: '',
+        observer(this: glassEasel.GeneralComponent) {
+          syncPageMetaBackground(this)
+        },
+      })
+      .property('backgroundColorBottom', {
+        type: String,
+        value: '',
+        observer(this: glassEasel.GeneralComponent) {
+          syncPageMetaBackground(this)
+        },
+      })
+      .property('rootBackgroundColor', {
+        type: String,
+        value: '',
+        observer(color: string) {
+          const trimmed = String(color ?? '').trim()
+          if (trimmed) {
+            ports.getWxApi()?.setBackgroundColor?.({ backgroundColor: trimmed })
+          }
+        },
+      })
+      .property('scrollTop', {
+        type: String,
+        value: '',
+        observer(this: glassEasel.GeneralComponent, nextVal: string) {
+          const str = String(nextVal ?? '').trim()
+          if (!str) return
+          const d = this.data as Record<string, unknown>
+          const top = Math.max(0, parsePageMetaSizePx(str))
+          const duration = Math.max(0, Number(d.scrollDuration ?? 300) || 0)
+          ports.getWxApi()?.pageScrollTo?.({ scrollTop: top, duration })
+          const self = this as unknown as {
+            _scrollDoneTimer?: ReturnType<typeof setTimeout>
+            triggerEvent: (name: string, detail?: Record<string, unknown>) => void
+          }
+          if (self._scrollDoneTimer) clearTimeout(self._scrollDoneTimer)
+          self._scrollDoneTimer = setTimeout(() => {
+            self._scrollDoneTimer = undefined
+            self.triggerEvent('scrolldone', {})
+          }, duration)
+        },
+      })
+      .property('scrollDuration', { type: Number, value: 300 })
+      .property('pageStyle', {
+        type: String,
+        value: '',
+        observer(this: glassEasel.GeneralComponent, nextStyle: string) {
+          const root = (this as unknown as { getOwnerShadowRoot?: () => { getHostNode?: () => { setNodeStyle?: (s: string) => void } } }).getOwnerShadowRoot?.()?.getHostNode?.()
+          root?.setNodeStyle?.(String(nextStyle ?? ''))
+        },
+      })
+      .property('rootFontSize', { type: String, value: '' })
+      .property('pageFontSize', { type: String, value: '' })
+      .property('pageOrientation', {
+        type: String,
+        value: '',
+        observer(orientation: string) {
+          const val = String(orientation ?? '').trim()
+          if (val === 'portrait' || val === 'landscape' || val === 'auto') {
+            void ports.getHostRequest()?.('page.orientation', { orientation: val })?.catch(() => undefined)
+          }
+        },
+      })
+      .pageLifetime('resize', function (this: glassEasel.GeneralComponent, size: unknown) {
+        const event = (size && typeof size === 'object' && 'size' in (size as Record<string, unknown>))
+          ? (size as Record<string, unknown>)
+          : { size }
+        this.triggerEvent('resize', event)
+      })
+      .lifetime('attached', function (this: glassEasel.GeneralComponent) {
+        const d = this.data as Record<string, unknown>
+        syncPageMetaBackground(this)
+        const textStyle = String(d.backgroundTextStyle ?? '')
+        if (textStyle === 'dark' || textStyle === 'light') {
+          ports.getWxApi()?.setBackgroundTextStyle?.({ textStyle })
+        }
+        const style = String(d.pageStyle ?? '')
+        if (style) {
+          const root = (this as unknown as { getOwnerShadowRoot?: () => { getHostNode?: () => { setNodeStyle?: (s: string) => void } } }).getOwnerShadowRoot?.()?.getHostNode?.()
+          root?.setNodeStyle?.(style)
+        }
+      })
+      .lifetime('detached', function (this: glassEasel.GeneralComponent) {
+        const self = this as unknown as { _scrollDoneTimer?: ReturnType<typeof setTimeout> }
+        if (self._scrollDoneTimer) {
+          clearTimeout(self._scrollDoneTimer)
+          self._scrollDoneTimer = undefined
+        }
+      })
       .registerComponent(),
   )
 
   const syncNavBarColor = (comp: glassEasel.GeneralComponent): void => {
     const d = comp.data as Record<string, unknown>
     if (d.frontColor && d.backgroundColor) {
+      const duration = Math.max(0, Number(d.colorAnimationDuration ?? 0) || 0)
+      const timingFunc = String(d.colorAnimationTimingFunc || 'linear')
       ports.getWxApi()?.setNavigationBarColor?.({
         frontColor: String(d.frontColor),
         backgroundColor: String(d.backgroundColor),
+        ...(duration > 0 ? { animation: { duration, timingFunc } } : {}),
       })
     }
   }
@@ -108,6 +247,8 @@ export function registerSkylineNavigationComponents(
           syncNavBarColor(this)
         },
       })
+      .property('colorAnimationDuration', { type: Number, value: 0 })
+      .property('colorAnimationTimingFunc', { type: String, value: 'linear' })
       .registerComponent(),
   )
 

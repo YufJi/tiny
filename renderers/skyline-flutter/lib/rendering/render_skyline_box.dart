@@ -653,9 +653,10 @@ class RenderSkylineBox extends RenderBox
       return;
     }
     final double pullY = kind == RenderNodeKind.scrollView ? refresherPullDistance : 0.0;
+    final double visibleRefresherH = pullY - scrollTop;
     final sp = scrollProps;
-    if (kind == RenderNodeKind.scrollView && sp != null && pullY > 0.5) {
-      _paintRefresherBand(ctx, off, pullY, sp);
+    if (kind == RenderNodeKind.scrollView && sp != null && visibleRefresherH > 0.5) {
+      _paintRefresherBand(ctx, off, pullY, scrollTop, visibleRefresherH, sp);
     }
 
     final bool isScroll = kind == RenderNodeKind.scrollView;
@@ -757,12 +758,16 @@ class RenderSkylineBox extends RenderBox
     PaintingContext ctx,
     Offset off,
     double pullY,
+    double currentScrollTop,
+    double visibleHeight,
     SetScrollPropsOp sp,
   ) {
-    final Rect band = Rect.fromLTWH(off.dx, off.dy, size.width, pullY);
+    final Rect visibleBand = Rect.fromLTWH(off.dx, off.dy, size.width, visibleHeight);
+    ctx.canvas.save();
+    ctx.canvas.clipRect(visibleBand);
     if (sp.refresherBackground.a > 0) {
       ctx.canvas.drawRect(
-        band,
+        visibleBand,
         Paint()
           ..color = Color.fromARGB(
             sp.refresherBackground.a,
@@ -772,19 +777,17 @@ class RenderSkylineBox extends RenderBox
           ),
       );
     }
+    final Offset bandOrigin = Offset(off.dx, off.dy - currentScrollTop);
     final slotBox = refresherSlotChild;
     if (sp.refresherDefaultStyle == RefresherDefaultStyle.none && slotBox != null) {
-      ctx.canvas.save();
-      ctx.canvas.clipRect(band);
       final double slotH = slotBox.computedSize.height > 0
           ? slotBox.computedSize.height
           : sp.refresherThreshold;
-      ctx.paintChild(slotBox, Offset(off.dx, off.dy + pullY - slotH));
-      ctx.canvas.restore();
+      ctx.paintChild(slotBox, Offset(bandOrigin.dx, bandOrigin.dy + pullY - slotH));
     } else if (sp.refresherDefaultStyle != RefresherDefaultStyle.none) {
       paintSkylineRefresherDots(
         canvas: ctx.canvas,
-        offset: off,
+        offset: bandOrigin,
         boxWidth: size.width,
         pullY: pullY,
         scrollProps: sp,
@@ -792,6 +795,7 @@ class RenderSkylineBox extends RenderBox
         animPhase: refresherAnimPhase,
       );
     }
+    ctx.canvas.restore();
   }
 
   void _paintStaticInput(Canvas canvas, Rect bounds, SetInputPropsOp inp) {

@@ -31,6 +31,12 @@ class SkylineScrollInteractionController {
       onDone: _onFlingDone,
     );
     _progTicker = vsync.createTicker(_onProgrammaticTick);
+    _pageRefreshBlinkTicker = vsync.createTicker(_onPageRefreshBlinkTick);
+    _pageRefreshAnimController = SkylineScrollFlingController(
+      vsync: vsync,
+      onStep: _onPageRefreshAnimStep,
+      onDone: _onPageRefreshAnimDone,
+    );
   }
 
   SkylinePageController pageController;
@@ -39,11 +45,24 @@ class SkylineScrollInteractionController {
 
   late final SkylineScrollFlingController _flingController;
   late final Ticker _progTicker;
+  late final Ticker _pageRefreshBlinkTicker;
+  late final SkylineScrollFlingController _pageRefreshAnimController;
   final Map<int, _ProgrammaticScrollAnim> _programmaticAnims = <int, _ProgrammaticScrollAnim>{};
+  _PageProgrammaticScrollAnim? _pageProgrammaticAnim;
   Duration? _lastProgTick;
   final Set<int> _scrollActiveNodeIds = <int>{};
   final Map<int, Timer> _scrollEndTimers = <int, Timer>{};
   final Map<int, Timer> _scrollbarFadeTimers = <int, Timer>{};
+
+  static const double _pageRefreshThreshold = 54.0;
+  int _lastPageScrollToSeq = 0;
+  int _lastPageRefreshSeq = 0;
+  bool _pageReachBottomLatched = false;
+  bool _pagePullingDown = false;
+  bool _pagePullReached = false;
+  VoidCallback? _pageRefreshAnimOnDone;
+  Timer? _pageRefreshAutoStopTimer;
+  static const Duration _defaultPageRefreshAutoStop = Duration(milliseconds: 3000);
 
   RenderSkylineBox? _flingTargetBox;
   Axis _flingAxis = Axis.vertical;
@@ -65,6 +84,13 @@ class SkylineScrollInteractionController {
     _flingController.stop();
     _flingTargetBox = null;
     _flingPageRoot = false;
+    if (_pageProgrammaticAnim != null) {
+      _pageProgrammaticAnim = null;
+      if (_programmaticAnims.isEmpty && _progTicker.isActive) {
+        _progTicker.stop();
+        _lastProgTick = null;
+      }
+    }
   }
 
   /// Cancel an in-flight programmatic ease animation on a single `<scroll-view>`
@@ -82,7 +108,142 @@ class SkylineScrollInteractionController {
     }
   }
 
+  void _checkPageReachBottom(double scrollTop) {
+    final rootBox = pageController.rootRenderBox;
+    if (rootBox.isDisposed) return;
+    final double maxScroll = rootBox.maxPageScrollTop;
+    final double threshold = rootBox.onReachBottomDistance;
+    final bool atBottom = maxScroll > 0.0 && scrollTop >= maxScroll - threshold;
+    if (atBottom && !_pageReachBottomLatched) {
+      _pageReachBottomLatched = true;
+      pageController.onPageReachBottom?.call(scrollTop, rootBox.contentHeight);
+    } else if (!atBottom && scrollTop < maxScroll - threshold * 2.0) {
+      _pageReachBottomLatched = false;
+    }
+  }
+
+  void _onPageRefreshBlinkTick(Duration elapsed) {
+    final rootBox = pageController.rootRenderBox;
+    if (!isMounted() || rootBox.isDisposed || !rootBox.pageRefresherRefreshing) {
+      _pageRefreshBlinkTicker.stop();
+      return;
+    }
+    final double phase = (elapsed.inMilliseconds % 900) / 900.0;
+    rootBox.setPageRefresherState(animPhase: phase);
+  }
+
+  void _onPageRefreshAnimStep(double pull) {
+    final rootBox = pageController.rootRenderBox;
+    if (rootBox.isDisposed) {
+      _pageRefreshAnimController.stop();
+      return;
+    }
+    rootBox.setPageRefresherState(pullDistance: math.max(0.0, pull));
+  }
+
+  void _onPageRefreshAnimDone() {
+    final cb = _pageRefreshAnimOnDone;
+    _pageRefreshAnimOnDone = null;
+    cb?.call();
+  }
+
+  void _enterPageRefreshing({required bool notifyHost}) {
+    final rootBox = pageController.rootRenderBox;
+    if (rootBox.isDisposed) return;
+    _pagePullingDown = false;
+    _pagePullReached = false;
+    _pageRefreshAutoStopTimer?.cancel();
+    _pageRefreshAutoStopTimer = null;
+    rootBox.setPageRefresherState(refreshing: true);
+    if (!_pageRefreshBlinkTicker.isActive) _pageRefreshBlinkTicker.start();
+    if (notifyHost) {
+      pageController.onPagePullDownRefresh?.call(rootBox.pageRefresherPull);
+      _pageRefreshAutoStopTimer = Timer(_defaultPageRefreshAutoStop, () {
+        _pageRefreshAutoStopTimer = null;
+        if (!isMounted() || rootBox.isDisposed) return;
+        if (rootBox.pageRefresherRefreshing) {
+          _closePageRefreshing();
+        }
+      });
+    }
+    _pageRefreshAnimOnDone = null;
+    _pageRefreshAnimController.startEaseTo(
+      from: rootBox.pageRefresherPull,
+      target: _pageRefreshThreshold,
+      duration: const Duration(milliseconds: 220),
+    );
+  }
+
+  void _closePageRefreshing() {
+    _pageRefreshAutoStopTimer?.cancel();
+    _pageRefreshAutoStopTimer = null;
+    final rootBox = pageController.rootRenderBox;
+    if (rootBox.isDisposed) return;
+    _pagePullingDown = false;
+    _pagePullReached = false;
+    _pageRefreshBlinkTicker.stop();
+    rootBox.setPageRefresherState(refreshing: false);
+    if (rootBox.pageRefresherPull <= 0.1) {
+      rootBox.setPageRefresherState(pullDistance: 0.0);
+      return;
+    }
+    _pageRefreshAnimOnDone = () {
+      if (!rootBox.isDisposed) {
+        rootBox.setPageRefresherState(pullDistance: 0.0, refreshing: false);
+      }
+    };
+    _pageRefreshAnimController.startEaseTo(
+      from: rootBox.pageRefresherPull,
+      target: 0.0,
+      duration: const Duration(milliseconds: 220),
+    );
+  }
+
+  void handlePagePropsUpdated(SetPagePropsOp op) {
+    final rootBox = pageController.rootRenderBox;
+    if (rootBox.isDisposed) return;
+    if (op.disableScroll) {
+      if (_flingPageRoot) stopFling();
+      if (rootBox.pageRefresherPull > 0.0 || rootBox.pageRefresherRefreshing) {
+        _closePageRefreshing();
+      }
+    }
+    if (op.scrollToSeq != 0 && op.scrollToSeq != _lastPageScrollToSeq) {
+      _lastPageScrollToSeq = op.scrollToSeq;
+      if (_flingPageRoot) stopFling();
+      final double target = op.scrollToTop.clamp(0.0, rootBox.maxPageScrollTop);
+      if (op.scrollToDurationMs <= 0 || (target - rootBox.pageScrollTop).abs() < 0.5) {
+        _pageProgrammaticAnim = null;
+        rootBox.setPageScrollTop(target, clamp: true);
+        syncPageScrollToEngine(target, force: true);
+        pageController.onPageScrollDone?.call(target);
+      } else {
+        _pageProgrammaticAnim = _PageProgrammaticScrollAnim(
+          fromTop: rootBox.pageScrollTop,
+          targetTop: target,
+          durationSec: math.max(0.016, op.scrollToDurationMs / 1000.0),
+        );
+        if (!_progTicker.isActive) {
+          _lastProgTick = null;
+          _progTicker.start();
+        }
+      }
+    }
+    if (op.refreshSeq != 0 && op.refreshSeq != _lastPageRefreshSeq) {
+      _lastPageRefreshSeq = op.refreshSeq;
+      if (op.pullDownRefreshing) {
+        if (!rootBox.pageRefresherRefreshing) {
+          _enterPageRefreshing(notifyHost: false);
+        }
+      } else {
+        _closePageRefreshing();
+        refresherController.closeAll();
+      }
+    }
+  }
+
   void syncPageScrollToEngine(double scrollTop, {bool force = false}) {
+    _checkPageReachBottom(scrollTop);
     if (force) {
       _pendingPageScrollTop = null;
       if ((scrollTop - _lastSyncedPageScrollTop).abs() < 0.05) return;
@@ -285,6 +446,24 @@ class SkylineScrollInteractionController {
 
   void applyPageRootDelta(double deltaY) {
     final rootBox = pageController.rootRenderBox;
+    if (rootBox.disableScroll) return;
+    if (rootBox.enablePullDownRefresh) {
+      final bool atTopPullingDown = rootBox.pageScrollTop <= 0.01 && deltaY < 0.0;
+      if (atTopPullingDown || _pagePullingDown || rootBox.pageRefresherPull > 0.01) {
+        if (rootBox.pageRefresherRefreshing) {
+          if (deltaY > 12.0) {
+            _closePageRefreshing();
+          }
+          return;
+        }
+        _pageRefreshAnimController.stop();
+        final double nextPull = (rootBox.pageRefresherPull - deltaY * 0.5).clamp(0.0, 120.0);
+        _pagePullingDown = nextPull > 0.01;
+        _pagePullReached = nextPull >= _pageRefreshThreshold;
+        rootBox.setPageRefresherState(pullDistance: nextPull);
+        return;
+      }
+    }
     final bool canBounce = skylinePlatformAllowsBounce();
     final double vpH = rootBox.hasSize ? rootBox.size.height : 667.0;
     final double nextTop = canBounce
@@ -378,6 +557,15 @@ class SkylineScrollInteractionController {
 
   void handlePageRootRelease(Offset velocity) {
     final rootBox = pageController.rootRenderBox;
+    if (rootBox.disableScroll) return;
+    if (rootBox.enablePullDownRefresh && (_pagePullingDown || rootBox.pageRefresherPull > 0.01)) {
+      if (_pagePullReached) {
+        _enterPageRefreshing(notifyHost: true);
+      } else if (!rootBox.pageRefresherRefreshing) {
+        _closePageRefreshing();
+      }
+      return;
+    }
     final bool canBounce = skylinePlatformAllowsBounce();
     final bool overscrolled =
         rootBox.pageScrollTop < 0.0 || rootBox.pageScrollTop > rootBox.maxPageScrollTop;
@@ -406,12 +594,12 @@ class SkylineScrollInteractionController {
     if (sv != null && sv.scrollProps != null) {
       final double delta = axis == Axis.horizontal ? e.scrollDelta.dx : e.scrollDelta.dy;
       applyAxisScrollDelta(sv, axis, delta, allowOverscroll: false);
-    } else if (axis == Axis.vertical && rootBox.maxPageScrollTop > 1.0) {
+    } else if (!rootBox.disableScroll && axis == Axis.vertical && rootBox.maxPageScrollTop > 1.0) {
       final double nextTop =
           (rootBox.pageScrollTop + e.scrollDelta.dy).clamp(0.0, rootBox.maxPageScrollTop);
       if ((nextTop - rootBox.pageScrollTop).abs() > 0.01) {
         rootBox.setPageScrollTop(nextTop);
-        pageController.onPageScrollChanged?.call(nextTop);
+        syncPageScrollToEngine(nextTop, force: true);
       }
     }
   }
@@ -586,8 +774,9 @@ class SkylineScrollInteractionController {
   }
 
   void _onProgrammaticTick(Duration elapsed) {
-    if (!isMounted() || _programmaticAnims.isEmpty) {
+    if (!isMounted() || (_programmaticAnims.isEmpty && _pageProgrammaticAnim == null)) {
       _programmaticAnims.clear();
+      _pageProgrammaticAnim = null;
       _progTicker.stop();
       _lastProgTick = null;
       return;
@@ -596,6 +785,27 @@ class SkylineScrollInteractionController {
         ? (1.0 / 60.0)
         : ((elapsed - _lastProgTick!).inMicroseconds / 1000000.0).clamp(0.0, 0.05);
     _lastProgTick = elapsed;
+
+    final pageAnim = _pageProgrammaticAnim;
+    if (pageAnim != null) {
+      final rootBox = pageController.rootRenderBox;
+      if (rootBox.isDisposed) {
+        _pageProgrammaticAnim = null;
+      } else {
+        pageAnim.elapsedSec += dt;
+        final double t = (pageAnim.elapsedSec / pageAnim.durationSec).clamp(0.0, 1.0);
+        final double curved = Curves.easeOutCubic.transform(t);
+        final double curTop =
+            (pageAnim.fromTop + (pageAnim.targetTop - pageAnim.fromTop) * curved)
+                .clamp(0.0, rootBox.maxPageScrollTop);
+        rootBox.setPageScrollTop(curTop, clamp: true);
+        syncPageScrollToEngine(curTop, force: t >= 1.0);
+        if (t >= 1.0) {
+          _pageProgrammaticAnim = null;
+          pageController.onPageScrollDone?.call(curTop);
+        }
+      }
+    }
 
     final finished = <int>[];
     for (final entry in _programmaticAnims.entries) {
@@ -622,7 +832,7 @@ class SkylineScrollInteractionController {
     for (final id in finished) {
       _programmaticAnims.remove(id);
     }
-    if (_programmaticAnims.isEmpty) {
+    if (_programmaticAnims.isEmpty && _pageProgrammaticAnim == null) {
       _progTicker.stop();
       _lastProgTick = null;
     }
@@ -640,10 +850,28 @@ class SkylineScrollInteractionController {
     _scrollActiveNodeIds.clear();
     _pendingScrollSyncs.clear();
     _programmaticAnims.clear();
+    _pageProgrammaticAnim = null;
     _progTicker.dispose();
+    _pageRefreshAutoStopTimer?.cancel();
+    _pageRefreshAutoStopTimer = null;
+    _pageRefreshBlinkTicker.dispose();
+    _pageRefreshAnimController.dispose();
     _flingTargetBox = null;
     _flingController.dispose();
   }
+}
+
+class _PageProgrammaticScrollAnim {
+  _PageProgrammaticScrollAnim({
+    required this.fromTop,
+    required this.targetTop,
+    required this.durationSec,
+  });
+
+  final double fromTop;
+  final double targetTop;
+  final double durationSec;
+  double elapsedSec = 0.0;
 }
 
 class _ProgrammaticScrollAnim {

@@ -42,6 +42,10 @@ pub const TINY_SKYLINE_EVT_DRAG_START: u32 = 25;
 pub const TINY_SKYLINE_EVT_DRAGGING: u32 = 26;
 pub const TINY_SKYLINE_EVT_DRAG_END: u32 = 27;
 pub const TINY_SKYLINE_EVT_INPUT_CONFIRM: u32 = 28;
+pub const TINY_SKYLINE_EVT_PAGE_SCROLL: u32 = 29;
+pub const TINY_SKYLINE_EVT_PAGE_REACH_BOTTOM: u32 = 30;
+pub const TINY_SKYLINE_EVT_PAGE_PULL_DOWN_REFRESH: u32 = 31;
+pub const TINY_SKYLINE_EVT_PAGE_SCROLL_DONE: u32 = 32;
 
 /// Bidirectional callback table registered by Dart's UI isolate once per `SkylineWindow`.
 #[repr(C)]

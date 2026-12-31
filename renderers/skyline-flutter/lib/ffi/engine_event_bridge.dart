@@ -121,6 +121,26 @@ class SkylineEngineEventBridge {
         final windowId = windowIdProvider();
         if (ffi == null || windowId <= 0) return;
         ffi.setPageScrollTop(windowId, pageId, scrollTop);
+        _dispatchJson(pageId, invalidNodeId, tinySkylineEvtPageScroll, <String, num>{
+          'scrollTop': scrollTop,
+          'scrollLeft': 0.0,
+        });
+      },
+      onPageReachBottom: (double scrollTop, double scrollHeight) {
+        _dispatchJson(pageId, invalidNodeId, tinySkylineEvtPageReachBottom, <String, num>{
+          'scrollTop': scrollTop,
+          'scrollHeight': scrollHeight,
+        });
+      },
+      onPagePullDownRefresh: (double dy) {
+        _dispatchJson(pageId, invalidNodeId, tinySkylineEvtPagePullDownRefresh, <String, num>{
+          'dy': dy,
+        });
+      },
+      onPageScrollDone: (double scrollTop) {
+        _dispatchJson(pageId, invalidNodeId, tinySkylineEvtPageScrollDone, <String, num>{
+          'scrollTop': scrollTop,
+        });
       },
       onScrollChanged: (int nodeId, double left, double top) {
         final ffi = ffiProvider();

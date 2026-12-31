@@ -27,6 +27,7 @@ class SkylineNodeRegistry {
     this.onInputPropsUpdated,
     this.onTakeSnapshot,
     this.onNodeDisposed,
+    this.onPagePropsUpdated,
   });
 
   final SkylineImageCache imageCache;
@@ -53,6 +54,7 @@ class SkylineNodeRegistry {
   final void Function(int nodeId, SetInputPropsOp next)? onInputPropsUpdated;
   final void Function(int nodeId, int requestId, RenderSkylineBox box)? onTakeSnapshot;
   final void Function(int nodeId)? onNodeDisposed;
+  final void Function(SetPagePropsOp op)? onPagePropsUpdated;
 
   final Map<int, RenderSkylineBox> _nodes = <int, RenderSkylineBox>{};
   final Map<int, String> _heroNodes = <int, String>{};
@@ -435,6 +437,9 @@ class SkylineNodeRegistry {
             next.markNeedsPaint();
           }
           onInspectorHighlightChanged?.call(_highlightedNodeId);
+
+        case SetPagePropsOp():
+          onPagePropsUpdated?.call(op);
       }
     }
 

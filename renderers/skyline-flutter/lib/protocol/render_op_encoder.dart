@@ -285,6 +285,22 @@ class RenderOpEncoder {
         _u8(RenderOpCode.setTextureId);
         _u32(op.nodeId);
         _i64(op.textureId);
+      case SetPagePropsOp():
+        _u8(RenderOpCode.setPageProps);
+        _rgba(op.backgroundColor);
+        _rgba(op.backgroundColorTop);
+        _rgba(op.backgroundColorBottom);
+        _u8(op.backgroundTextStyle);
+        var flags = 0;
+        if (op.disableScroll) flags |= 1;
+        if (op.enablePullDownRefresh) flags |= 2;
+        if (op.pullDownRefreshing) flags |= 4;
+        _u8(flags);
+        _f32(op.onReachBottomDistance);
+        _f32(op.scrollToTop);
+        _u32(op.scrollToDurationMs);
+        _u32(op.scrollToSeq);
+        _u32(op.refreshSeq);
     }
   }
 

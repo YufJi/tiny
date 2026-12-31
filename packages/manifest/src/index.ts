@@ -22,6 +22,22 @@ export * from './worklet.js'
 export type PageBehaviorConfig = {
   enablePullDownRefresh: boolean
   onReachBottomDistance: number
+  disableScroll: boolean
+  backgroundColor: string
+  backgroundColorTop?: string
+  backgroundColorBottom?: string
+  backgroundTextStyle: 'dark' | 'light'
+  pageOrientation: 'portrait' | 'landscape' | 'auto'
+  homeButton?: boolean
+}
+
+function readStringField(
+  primary: Record<string, unknown>,
+  fallback: Record<string, unknown>,
+  key: string,
+): string | undefined {
+  const val = primary[key] ?? fallback[key]
+  return typeof val === 'string' && val.trim().length > 0 ? val.trim() : undefined
 }
 
 /**
@@ -36,12 +52,28 @@ export function pageBehaviorOf(
   const appWindow = readWindowConfig(manifest.app?.configuration?.effective)
   const pageConfig = page?.configuration?.effective ?? {}
   const distance = pageConfig.onReachBottomDistance ?? appWindow.onReachBottomDistance
+  const backgroundColor = readStringField(pageConfig, appWindow, 'backgroundColor') ?? '#ffffff'
+  const backgroundColorTop = readStringField(pageConfig, appWindow, 'backgroundColorTop')
+  const backgroundColorBottom = readStringField(pageConfig, appWindow, 'backgroundColorBottom')
+  const rawTextStyle = readStringField(pageConfig, appWindow, 'backgroundTextStyle')
+  const backgroundTextStyle: 'dark' | 'light' = rawTextStyle === 'light' ? 'light' : 'dark'
+  const rawOrientation = readStringField(pageConfig, appWindow, 'pageOrientation')
+  const pageOrientation: 'portrait' | 'landscape' | 'auto' =
+    rawOrientation === 'landscape' || rawOrientation === 'auto' ? rawOrientation : 'portrait'
+  const rawHomeButton = pageConfig.homeButton ?? appWindow.homeButton
   return {
     enablePullDownRefresh: (pageConfig.enablePullDownRefresh
       ?? appWindow.enablePullDownRefresh) === true,
     onReachBottomDistance: typeof distance === 'number' && Number.isFinite(distance)
       ? Math.max(0, distance)
       : 50,
+    disableScroll: (pageConfig.disableScroll ?? appWindow.disableScroll) === true,
+    backgroundColor,
+    ...(backgroundColorTop ? { backgroundColorTop } : {}),
+    ...(backgroundColorBottom ? { backgroundColorBottom } : {}),
+    backgroundTextStyle,
+    pageOrientation,
+    ...(typeof rawHomeButton === 'boolean' ? { homeButton: rawHomeButton } : {}),
   }
 }
 

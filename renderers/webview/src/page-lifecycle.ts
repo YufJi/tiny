@@ -1,7 +1,13 @@
 import type { BridgeConnection } from '@tiny-devkit/bridge'
 import type { PageBehaviorConfig } from '@tiny-devkit/manifest'
+import type { RenderHostEventSource } from './host-events'
 
-export type PageBehaviorSource = () => Partial<PageBehaviorConfig>
+export type WebViewPageBehavior = Partial<PageBehaviorConfig> & {
+  /** True when the native host owns the pull-down refresh gesture and spinner UI. */
+  nativePullDownRefresh?: boolean
+}
+
+export type PageBehaviorSource = () => WebViewPageBehavior
 
 /**
  * Translate the render document's real scroll position into mini-program page
@@ -12,8 +18,10 @@ export type PageBehaviorSource = () => Partial<PageBehaviorConfig>
 export function installPageLifecycleBridge(
   connection: BridgeConnection,
   getBehavior: PageBehaviorSource = () => ({}),
+  hostEvents?: RenderHostEventSource,
 ): () => void {
   let frame = 0
+  let scrollAnimFrame = 0
   let lastScrollTop = -1
   let bottomLatched = false
   let pullStartY: number | undefined
@@ -29,6 +37,116 @@ export function installPageLifecycleBridge(
       clientHeight: window.innerHeight,
     }
   }
+
+  const applyDisableScroll = (disabled: boolean) => {
+    if (typeof document === 'undefined') return
+    const html = document.documentElement
+    const body = document.body
+    if (disabled) {
+      html.style.overflowY = 'hidden'
+      html.style.overscrollBehaviorY = 'none'
+      if (body) {
+        body.style.overflowY = 'hidden'
+        body.style.overscrollBehaviorY = 'none'
+      }
+    } else {
+      html.style.removeProperty('overflow-y')
+      html.style.removeProperty('overscroll-behavior-y')
+      if (body) {
+        body.style.removeProperty('overflow-y')
+        body.style.removeProperty('overscroll-behavior-y')
+      }
+    }
+  }
+
+  const queryElementDeep = (rawSelector: string): HTMLElement | null => {
+    if (typeof document === 'undefined') return null
+    const trimmed = rawSelector.trim()
+    if (!trimmed) return null
+    if (trimmed.includes('>>>')) {
+      const parts = trimmed.split('>>>').map((p) => p.trim()).filter(Boolean)
+      let current: ParentNode | null = document
+      for (const part of parts) {
+        if (!current) return null
+        const found: Element | null = current.querySelector(part)
+        if (!found) return null
+        current = (found as HTMLElement).shadowRoot ?? found
+      }
+      return current instanceof HTMLElement ? current : null
+    }
+    const direct = document.querySelector(trimmed)
+    if (direct instanceof HTMLElement) return direct
+    if (trimmed.startsWith('#') && /^#[A-Za-z_][\w-]*$/.test(trimmed)) {
+      const byId = document.getElementById(trimmed.slice(1))
+      if (byId instanceof HTMLElement) return byId
+    }
+    return null
+  }
+
+  const resolveScrollTarget = (payload: {
+    scrollTop?: unknown
+    selector?: unknown
+    offsetTop?: unknown
+  }): number => {
+    const offsetTop = typeof payload.offsetTop === 'number' && Number.isFinite(payload.offsetTop)
+      ? payload.offsetTop
+      : 0
+    if (typeof payload.selector === 'string' && payload.selector.trim().length > 0 && typeof document !== 'undefined') {
+      try {
+        const el = queryElementDeep(payload.selector)
+        if (el) {
+          const rect = el.getBoundingClientRect()
+          return Math.max(0, readScroll().scrollTop + rect.top + offsetTop)
+        }
+      } catch {
+        // Invalid CSS selector falls back to scrollTop.
+      }
+    }
+    const rawTop = Number(payload.scrollTop ?? 0)
+    return Math.max(0, Number.isFinite(rawTop) ? rawTop : 0)
+  }
+
+  const cancelScrollAnim = () => {
+    if (scrollAnimFrame) {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(scrollAnimFrame)
+      else clearTimeout(scrollAnimFrame)
+      scrollAnimFrame = 0
+    }
+  }
+
+  const performPageScrollTo = (payload: {
+    scrollTop?: unknown
+    duration?: unknown
+    selector?: unknown
+    offsetTop?: unknown
+  }) => {
+    if (typeof window === 'undefined') return
+    cancelScrollAnim()
+    const targetTop = resolveScrollTarget(payload)
+    const rawDuration = payload.duration === undefined ? 300 : Number(payload.duration)
+    const duration = Number.isFinite(rawDuration) ? Math.max(0, rawDuration) : 300
+    const startTop = readScroll().scrollTop
+    if (duration <= 0 || Math.abs(targetTop - startTop) < 0.5 || typeof requestAnimationFrame !== 'function') {
+      window.scrollTo({ top: targetTop, behavior: 'auto' })
+      return
+    }
+    const startTime = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    const step = (now: number) => {
+      const elapsed = now - startTime
+      const t = Math.min(1, elapsed / duration)
+      const eased = 1 - (1 - t) * (1 - t)
+      window.scrollTo({ top: startTop + (targetTop - startTop) * eased, behavior: 'auto' })
+      if (t < 1) {
+        scrollAnimFrame = requestAnimationFrame(step)
+      } else {
+        scrollAnimFrame = 0
+      }
+    }
+    scrollAnimFrame = requestAnimationFrame(step)
+  }
+
+  const initialBehavior = getBehavior()
+  if (initialBehavior.disableScroll) applyDisableScroll(true)
 
   const flush = () => {
     frame = 0
@@ -61,13 +179,16 @@ export function installPageLifecycleBridge(
       : window.setTimeout(flush, 16)
   }
 
-  // A pull-down gesture is the host's visual affordance for
-  // onPullDownRefresh. It starts only when the page is already at the top, so
-  // it never steals a normal page scroll.
+  // A pull-down gesture is the browser host's visual affordance for
+  // onPullDownRefresh. Native hosts own pull-down refresh directly and set
+  // `nativePullDownRefresh: true` so the gesture never double-fires.
   const onTouchStart = (event: TouchEvent) => {
+    cancelScrollAnim()
     pulledDown = false
     pullStartY = undefined
-    if (getBehavior().enablePullDownRefresh !== true) return
+    const behavior = getBehavior()
+    if (behavior.nativePullDownRefresh === true) return
+    if (behavior.enablePullDownRefresh !== true || behavior.disableScroll === true) return
     if (readScroll().scrollTop > 0 || event.touches.length !== 1) return
     pullStartY = event.touches[0]!.clientY
   }
@@ -82,12 +203,33 @@ export function installPageLifecycleBridge(
     pullStartY = undefined
   }
 
+  const unsubHostEvents: Array<() => void> = []
+  if (hostEvents) {
+    unsubHostEvents.push(
+      hostEvents.subscribe('pageScrollTo', (payload) => {
+        if (payload && typeof payload === 'object') {
+          performPageScrollTo(payload as Record<string, unknown>)
+        }
+      }),
+      hostEvents.subscribe('pageBehavior', (payload) => {
+        if (payload && typeof payload === 'object') {
+          const data = payload as Record<string, unknown>
+          if (typeof data.disableScroll === 'boolean') {
+            applyDisableScroll(data.disableScroll)
+          }
+        }
+      }),
+    )
+  }
+
   window.addEventListener('scroll', onScroll, { passive: true })
   window.addEventListener('touchstart', onTouchStart, { passive: true })
   window.addEventListener('touchmove', onTouchMove, { passive: true })
   window.addEventListener('touchend', onTouchEnd, { passive: true })
   window.addEventListener('touchcancel', onTouchEnd, { passive: true })
   return () => {
+    cancelScrollAnim()
+    for (const unsub of unsubHostEvents) unsub()
     window.removeEventListener('scroll', onScroll)
     window.removeEventListener('touchstart', onTouchStart)
     window.removeEventListener('touchmove', onTouchMove)
@@ -103,7 +245,8 @@ export function installPageLifecycleBridge(
 /**
  * Forward `<page-meta><navigation-bar>` DOM updates (`tiny:navigation-bar`)
  * over `tree.hostRequest` so browser, Android, and iOS hosts all update their
- * native navigation bar title, loading spinner, and colors consistently.
+ * native navigation bar title, loading spinner, and colors (with animation)
+ * consistently.
  */
 export function installNavigationBarBridge(connection: BridgeConnection): () => void {
   if (typeof window === 'undefined') return () => {}
@@ -116,6 +259,8 @@ export function installNavigationBarBridge(connection: BridgeConnection): () => 
       loading?: boolean
       frontColor?: string
       backgroundColor?: string
+      colorAnimationDuration?: number
+      colorAnimationTimingFunc?: string
     }>).detail
     if (!detail) return
     if (detail.title && detail.title !== lastTitle) {
@@ -135,11 +280,14 @@ export function installNavigationBarBridge(connection: BridgeConnection): () => 
     if (detail.frontColor || detail.backgroundColor) {
       const colorKey = `${detail.frontColor ?? ''}|${detail.backgroundColor ?? ''}`
       if (lastColorKey !== undefined && colorKey !== lastColorKey) {
+        const duration = Number(detail.colorAnimationDuration) || 0
+        const timingFunc = detail.colorAnimationTimingFunc || 'linear'
         void connection.call('tree', 'hostRequest', {
           method: 'navigation.color',
           payload: {
             frontColor: detail.frontColor ?? '',
             backgroundColor: detail.backgroundColor ?? '',
+            ...(duration > 0 ? { animation: { duration, timingFunc } } : {}),
           },
         }).catch(() => undefined)
       }
@@ -149,5 +297,59 @@ export function installNavigationBarBridge(connection: BridgeConnection): () => 
   window.addEventListener('tiny:navigation-bar', onNavigationBar)
   return () => {
     window.removeEventListener('tiny:navigation-bar', onNavigationBar)
+  }
+}
+
+/**
+ * Forward `<page-meta>` background/textStyle/orientation updates (`tiny:page-meta`)
+ * over `tree.hostRequest` so native iOS/Android hosts synchronize scrollView
+ * background colors, refresh indicator text style, and screen orientation.
+ */
+export function installPageMetaBridge(connection: BridgeConnection): () => void {
+  if (typeof window === 'undefined') return () => {}
+  let lastBgKey: string | undefined
+  let lastTextStyle: string | undefined
+  let lastOrientation: string | undefined
+  const onPageMeta = (event: Event): void => {
+    const detail = (event as CustomEvent<{
+      backgroundColor?: string
+      backgroundColorTop?: string
+      backgroundColorBottom?: string
+      backgroundTextStyle?: string
+      pageOrientation?: string
+    }>).detail
+    if (!detail) return
+    if (detail.backgroundColor || detail.backgroundColorTop || detail.backgroundColorBottom) {
+      const bgKey = `${detail.backgroundColor ?? ''}|${detail.backgroundColorTop ?? ''}|${detail.backgroundColorBottom ?? ''}`
+      if (bgKey !== lastBgKey) {
+        lastBgKey = bgKey
+        void connection.call('tree', 'hostRequest', {
+          method: 'page.backgroundColor',
+          payload: {
+            ...(detail.backgroundColor ? { backgroundColor: detail.backgroundColor } : {}),
+            ...(detail.backgroundColorTop ? { backgroundColorTop: detail.backgroundColorTop } : {}),
+            ...(detail.backgroundColorBottom ? { backgroundColorBottom: detail.backgroundColorBottom } : {}),
+          },
+        }).catch(() => undefined)
+      }
+    }
+    if (detail.backgroundTextStyle && detail.backgroundTextStyle !== lastTextStyle) {
+      lastTextStyle = detail.backgroundTextStyle
+      void connection.call('tree', 'hostRequest', {
+        method: 'page.backgroundTextStyle',
+        payload: { textStyle: detail.backgroundTextStyle },
+      }).catch(() => undefined)
+    }
+    if (detail.pageOrientation && detail.pageOrientation !== lastOrientation) {
+      lastOrientation = detail.pageOrientation
+      void connection.call('tree', 'hostRequest', {
+        method: 'page.orientation',
+        payload: { orientation: detail.pageOrientation },
+      }).catch(() => undefined)
+    }
+  }
+  window.addEventListener('tiny:page-meta', onPageMeta)
+  return () => {
+    window.removeEventListener('tiny:page-meta', onPageMeta)
   }
 }

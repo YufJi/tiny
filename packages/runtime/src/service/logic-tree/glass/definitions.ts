@@ -982,7 +982,6 @@ export class GlassDefinitionRegistry {
       for (const [name, value] of Object.entries(options)) {
         if (typeof value !== 'function') continue
         if (name === 'data' || name === 'methods' || name === 'options' || name === 'behaviors') continue
-        if (PAGE_LIFECYCLE_KEYS.has(name)) continue
         methods[name] = value as (...args: unknown[]) => unknown
       }
     }

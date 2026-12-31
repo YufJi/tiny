@@ -391,6 +391,31 @@ class RenderOpDecoder {
         return TakeSnapshotOp(nodeId: _u32(), requestId: _u64());
       case RenderOpCode.setTextureId:
         return SetTextureIdOp(nodeId: _u32(), textureId: _i64());
+      case RenderOpCode.setPageProps:
+        final bg = _rgba();
+        final bgTop = _rgba();
+        final bgBottom = _rgba();
+        final textStyle = _u8();
+        final flags = _u8();
+        final reachBottomDist = _f32();
+        final scrollToTop = _f32();
+        final scrollToDurationMs = _u32();
+        final scrollToSeq = _u32();
+        final refreshSeq = _u32();
+        return SetPagePropsOp(
+          backgroundColor: bg,
+          backgroundColorTop: bgTop,
+          backgroundColorBottom: bgBottom,
+          backgroundTextStyle: textStyle,
+          disableScroll: (flags & 1) != 0,
+          enablePullDownRefresh: (flags & 2) != 0,
+          pullDownRefreshing: (flags & 4) != 0,
+          onReachBottomDistance: reachBottomDist,
+          scrollToTop: scrollToTop,
+          scrollToDurationMs: scrollToDurationMs,
+          scrollToSeq: scrollToSeq,
+          refreshSeq: refreshSeq,
+        );
       default:
         throw RenderOpFormatException('unknown RenderOp opcode: 0x${code.toRadixString(16)}');
     }

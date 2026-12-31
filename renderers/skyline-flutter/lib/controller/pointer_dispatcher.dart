@@ -88,12 +88,39 @@ class SkylinePointerDispatcher implements SkylinePageSurfaceDelegate {
     if (_activeSheetBox?.nodeId == nodeId) _activeSheetBox = null;
   }
 
+  @override
+  void onPagePropsUpdated(SetPagePropsOp op) {
+    scrollController.handlePagePropsUpdated(op);
+  }
+
+  Offset _contentPosition(Offset localPosition) {
+    final rootBox = pageController.rootRenderBox;
+    return localPosition + Offset(0, rootBox.pageScrollTop - rootBox.pageRefresherPull);
+  }
+
+  /// Translate a visual viewport position into Rust layout-space viewport
+  /// coordinates by removing active page/scroll-view refresher pull offsets
+  /// that Flutter paints visually without mutating Rust `scroll_top`.
+  Offset _engineHitPosition(Offset localPosition, RenderSkylineBox? hit) {
+    double pullOffsetY = pageController.rootRenderBox.pageRefresherPull;
+    RenderObject? cur = hit;
+    while (cur != null) {
+      if (cur is RenderSkylineBox && cur.kind == RenderNodeKind.scrollView) {
+        pullOffsetY += cur.refresherPullDistance;
+      }
+      cur = cur.parent;
+    }
+    if (pullOffsetY <= 0.01) return localPosition;
+    return Offset(localPosition.dx, localPosition.dy - pullOffsetY);
+  }
+
   void handlePointerDown(PointerDownEvent e) {
     final bool isAdditionalPointer = _arena.pointerCount > 0;
     final rootBox = pageController.rootRenderBox;
     final rootChild = rootBox.rootChild;
-    final Offset contentPos = e.localPosition + Offset(0, rootBox.pageScrollTop);
+    final Offset contentPos = _contentPosition(e.localPosition);
     final hit = rootChild?.hitTestSkylineNode(contentPos);
+    final Offset enginePos = _engineHitPosition(e.localPosition, hit);
     _arena.begin(
       e.pointer,
       e.localPosition,
@@ -106,7 +133,7 @@ class SkylinePointerDispatcher implements SkylinePageSurfaceDelegate {
         pageController.onPointerEvent?.call(
           tinySkylineEvtPointerDown,
           hit?.nodeId ?? invalidNodeId,
-          e.localPosition,
+          enginePos,
           e.pointer,
           scale: _arena.currentScale,
           pointerCount: _arena.pointerCount,
@@ -120,7 +147,7 @@ class SkylinePointerDispatcher implements SkylinePageSurfaceDelegate {
       rootBox.pageScrollTop.clamp(0.0, rootBox.maxPageScrollTop),
       force: true,
     );
-    _activeGestureAxes = pageController.queryGestureAxesAt?.call(e.localPosition) ?? 0;
+    _activeGestureAxes = pageController.queryGestureAxesAt?.call(enginePos) ?? 0;
     _activeScrollBox = rootChild?.findScrollViewAt(contentPos);
     if (_activeScrollBox != null) {
       scrollController.stopProgrammaticAnimationFor(_activeScrollBox!);
@@ -137,14 +164,15 @@ class SkylinePointerDispatcher implements SkylinePageSurfaceDelegate {
     _activeSheetBox = rootChild?.findDraggableSheetAt(contentPos);
     final bool gestureOwnsVertical = (_activeGestureAxes & 2) != 0;
     _activePageScroll =
+        !rootBox.disableScroll &&
         !gestureOwnsVertical &&
         findScrollableOnAxis(_activeScrollBox, Axis.vertical) == null &&
-        rootBox.maxPageScrollTop > 1.0;
+        (rootBox.maxPageScrollTop > 1.0 || rootBox.enablePullDownRefresh);
 
     pageController.onPointerEvent?.call(
       tinySkylineEvtPointerDown,
       hit?.nodeId ?? invalidNodeId,
-      e.localPosition,
+      enginePos,
       e.pointer,
       scale: _arena.currentScale,
       pointerCount: _arena.pointerCount,
@@ -255,11 +283,12 @@ class SkylinePointerDispatcher implements SkylinePageSurfaceDelegate {
 
     final rootBox = pageController.rootRenderBox;
     final hit =
-        rootBox.rootChild?.hitTestSkylineNode(e.localPosition + Offset(0, rootBox.pageScrollTop));
+        rootBox.rootChild?.hitTestSkylineNode(_contentPosition(e.localPosition));
+    final Offset enginePos = _engineHitPosition(e.localPosition, hit);
     pageController.onPointerEvent?.call(
       tinySkylineEvtPointerMove,
       hit?.nodeId ?? invalidNodeId,
-      e.localPosition,
+      enginePos,
       e.pointer,
       scale: _arena.currentScale,
       pointerCount: _arena.pointerCount,
@@ -325,12 +354,13 @@ class SkylinePointerDispatcher implements SkylinePageSurfaceDelegate {
     );
     if (pointerAlreadyCancelled) return;
     final hit =
-        rootBox.rootChild?.hitTestSkylineNode(e.localPosition + Offset(0, rootBox.pageScrollTop));
+        rootBox.rootChild?.hitTestSkylineNode(_contentPosition(e.localPosition));
+    final Offset enginePos = _engineHitPosition(e.localPosition, hit);
     final int nodeId = hit?.nodeId ?? invalidNodeId;
     pageController.onPointerEvent?.call(
       tinySkylineEvtPointerUp,
       nodeId,
-      e.localPosition,
+      enginePos,
       e.pointer,
       scale: scale,
       pointerCount: count,
@@ -345,7 +375,7 @@ class SkylinePointerDispatcher implements SkylinePageSurfaceDelegate {
       pageController.onPointerEvent?.call(
         tinySkylineEvtTap,
         nodeId,
-        e.localPosition,
+        enginePos,
         e.pointer,
         doubleTap: doubleTapped,
       );

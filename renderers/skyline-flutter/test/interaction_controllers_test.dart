@@ -299,4 +299,233 @@ void main() {
     }
     expect(pos.abs(), lessThanOrEqualTo(160.0));
   });
+
+  testWidgets('SetPagePropsOp drives page scroll, reachBottom, disableScroll, and pullDownRefresh', (
+    WidgetTester tester,
+  ) async {
+    final scrollEvents = <double>[];
+    final reachBottomEvents = <double>[];
+    final pullDownEvents = <double>[];
+    final scrollDoneEvents = <double>[];
+
+    final controller = SkylinePageController(
+      calculateLayout: (int rootId, double availW, double availH) => <SkylineLayoutRect>[
+        SkylineLayoutRect(nodeId: 1, left: 0, top: 0, width: availW, height: 1400),
+      ],
+      onPageScrollChanged: scrollEvents.add,
+      onPageReachBottom: (double top, double _) => reachBottomEvents.add(top),
+      onPagePullDownRefresh: pullDownEvents.add,
+      onPageScrollDone: scrollDoneEvents.add,
+    );
+
+    controller.applyOps(const <RenderOp>[
+      CreateNodeOp(nodeId: 1, kind: RenderNodeKind.view),
+      SetRootOp(nodeId: 1),
+      SetPagePropsOp(
+        backgroundColor: RgbaColor(232, 238, 245, 255),
+        backgroundColorTop: RgbaColor(217, 231, 255, 255),
+        backgroundColorBottom: RgbaColor(245, 233, 220, 255),
+        backgroundTextStyle: 0,
+        disableScroll: false,
+        enablePullDownRefresh: true,
+        pullDownRefreshing: false,
+        onReachBottomDistance: 80,
+        scrollToTop: 0,
+        scrollToDurationMs: 0,
+        scrollToSeq: 0,
+        refreshSeq: 0,
+      ),
+    ]);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: SizedBox(width: 300, height: 600, child: SkylinePageSurface(controller: controller)),
+      ),
+    );
+    await tester.pump();
+
+    // Pull down past threshold triggers onPagePullDownRefresh
+    final pull = await tester.startGesture(const Offset(150, 100));
+    await pull.moveBy(const Offset(0, 140));
+    await tester.pump(const Duration(milliseconds: 16));
+    await pull.up();
+    await tester.pump(const Duration(milliseconds: 260));
+    expect(pullDownEvents.length, 1);
+    expect(controller.rootRenderBox.pageRefresherRefreshing, isTrue);
+
+    // Stop refreshing + programmatic scrollTo near bottom triggers onReachBottom & onPageScrollDone
+    controller.applyOps(const <RenderOp>[
+      SetPagePropsOp(
+        backgroundColor: RgbaColor(232, 238, 245, 255),
+        backgroundColorTop: RgbaColor(217, 231, 255, 255),
+        backgroundColorBottom: RgbaColor(245, 233, 220, 255),
+        backgroundTextStyle: 0,
+        disableScroll: false,
+        enablePullDownRefresh: true,
+        pullDownRefreshing: false,
+        onReachBottomDistance: 80,
+        scrollToTop: 760,
+        scrollToDurationMs: 0,
+        scrollToSeq: 1,
+        refreshSeq: 1,
+      ),
+    ]);
+    await tester.pumpAndSettle();
+    expect(controller.rootRenderBox.pageScrollTop, closeTo(760.0, 1.0));
+    expect(reachBottomEvents.length, 1);
+    expect(scrollDoneEvents.length, 1);
+
+    // Enabling disableScroll blocks further drag movement
+    controller.applyOps(const <RenderOp>[
+      SetPagePropsOp(
+        backgroundColor: RgbaColor(232, 238, 245, 255),
+        backgroundColorTop: RgbaColor(217, 231, 255, 255),
+        backgroundColorBottom: RgbaColor(245, 233, 220, 255),
+        backgroundTextStyle: 0,
+        disableScroll: true,
+        enablePullDownRefresh: false,
+        pullDownRefreshing: false,
+        onReachBottomDistance: 80,
+        scrollToTop: 760,
+        scrollToDurationMs: 0,
+        scrollToSeq: 1,
+        refreshSeq: 1,
+      ),
+    ]);
+    await tester.pump();
+    final drag = await tester.startGesture(const Offset(150, 300));
+    await drag.moveBy(const Offset(0, 120));
+    await tester.pump(const Duration(milliseconds: 16));
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(controller.rootRenderBox.pageScrollTop, closeTo(760.0, 1.0));
+
+    controller.dispose();
+  });
+
+  testWidgets(
+      'Tap inside refreshing scroll-view subtracts refresherPullDistance and SetPagePropsOp(false) closes it',
+      (WidgetTester tester) async {
+    final tapPoints = <Offset>[];
+    final controller = SkylinePageController(
+      calculateLayout: (int rootId, double availW, double availH) => <SkylineLayoutRect>[
+        SkylineLayoutRect(nodeId: 1, left: 0, top: 0, width: availW, height: availH),
+        SkylineLayoutRect(nodeId: 2, left: 0, top: 0, width: availW, height: availH),
+        SkylineLayoutRect(nodeId: 3, left: 20, top: 200, width: 120, height: 40),
+      ],
+      onPointerEvent: (
+        int kind,
+        int nodeId,
+        Offset pos,
+        int pointerId, {
+        double scale = 1.0,
+        int pointerCount = 1,
+        bool doubleTap = false,
+      }) {
+        if (kind == tinySkylineEvtTap) {
+          tapPoints.add(pos);
+        }
+      },
+    );
+
+    controller.applyOps(const <RenderOp>[
+      CreateNodeOp(nodeId: 1, kind: RenderNodeKind.view),
+      CreateNodeOp(nodeId: 2, kind: RenderNodeKind.scrollView),
+      CreateNodeOp(nodeId: 3, kind: RenderNodeKind.view),
+      AppendChildOp(parent: 1, child: 2),
+      AppendChildOp(parent: 2, child: 3),
+      SetRootOp(nodeId: 1),
+      SetScrollPropsOp(
+        nodeId: 2,
+        scrollX: false,
+        scrollY: true,
+        scrollWithAnimation: false,
+        bounces: true,
+        showScrollbar: false,
+        pagingEnabled: false,
+        scrollEnabled: true,
+        refresherEnabled: true,
+        refresherTriggered: false,
+        refresherDefaultStyle: RefresherDefaultStyle.black,
+        refresherThreshold: 55,
+        refresherBackground: RgbaColor(255, 255, 255, 255),
+        refresherSlotNodeId: 0,
+        scrollLeft: 0,
+        scrollTop: 0,
+        programmaticScrollSeq: 0,
+        refresherTriggeredSeq: 0,
+        snapInterval: 0,
+        cacheExtent: 0,
+      ),
+    ]);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: SizedBox(width: 300, height: 600, child: SkylinePageSurface(controller: controller)),
+      ),
+    );
+    await tester.pump();
+
+    controller.applyOps(const <RenderOp>[
+      SetScrollPropsOp(
+        nodeId: 2,
+        scrollX: false,
+        scrollY: true,
+        scrollWithAnimation: false,
+        bounces: true,
+        showScrollbar: false,
+        pagingEnabled: false,
+        scrollEnabled: true,
+        refresherEnabled: true,
+        refresherTriggered: true,
+        refresherDefaultStyle: RefresherDefaultStyle.black,
+        refresherThreshold: 55,
+        refresherBackground: RgbaColor(255, 255, 255, 255),
+        refresherSlotNodeId: 0,
+        scrollLeft: 0,
+        scrollTop: 0,
+        programmaticScrollSeq: 0,
+        refresherTriggeredSeq: 1,
+        snapInterval: 0,
+        cacheExtent: 0,
+      ),
+    ]);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final sv = controller.rootRenderBox.lookupNode(2)!;
+    expect(sv.refresherPullDistance, closeTo(55.0, 1.0));
+
+    // Visually, node 3 (layout top=200..240) is shifted down by 55dp to 255..295.
+    // Tapping visual y=275 must report layout-space y=220 to the engine.
+    await tester.tapAt(const Offset(80, 275));
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(tapPoints, isNotEmpty);
+    expect(tapPoints.last.dy, closeTo(220.0, 1.5));
+
+    // wx.stopPullDownRefresh() (SetPagePropsOp pullDownRefreshing=false) closes active scroll-view refresher.
+    controller.applyOps(const <RenderOp>[
+      SetPagePropsOp(
+        backgroundColor: RgbaColor(255, 255, 255, 255),
+        backgroundColorTop: RgbaColor(255, 255, 255, 255),
+        backgroundColorBottom: RgbaColor(255, 255, 255, 255),
+        backgroundTextStyle: 0,
+        disableScroll: false,
+        enablePullDownRefresh: true,
+        pullDownRefreshing: false,
+        onReachBottomDistance: 50,
+        scrollToTop: 0,
+        scrollToDurationMs: 0,
+        scrollToSeq: 0,
+        refreshSeq: 1,
+      ),
+    ]);
+    await tester.pumpAndSettle();
+    expect(sv.refresherPullDistance, closeTo(0.0, 0.5));
+
+    controller.dispose();
+  });
 }

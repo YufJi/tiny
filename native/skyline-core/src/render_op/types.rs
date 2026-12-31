@@ -372,6 +372,7 @@ pub enum RenderOpCode {
     SetInspectorHighlight = 0x50,
     TakeSnapshot = 0x51,
     SetTextureId = 0x52,
+    SetPageProps = 0x53,
 }
 
 impl RenderOpCode {
@@ -411,6 +412,7 @@ impl RenderOpCode {
             0x50 => Self::SetInspectorHighlight,
             0x51 => Self::TakeSnapshot,
             0x52 => Self::SetTextureId,
+            0x53 => Self::SetPageProps,
             _ => return None,
         })
     }
@@ -641,5 +643,19 @@ pub enum RenderOp {
     SetTextureId {
         node_id: NodeId,
         texture_id: i64,
+    },
+    SetPageProps {
+        background_color: [u8; 4],
+        background_color_top: [u8; 4],
+        background_color_bottom: [u8; 4],
+        background_text_style: u8,
+        disable_scroll: bool,
+        enable_pull_down_refresh: bool,
+        pull_down_refreshing: bool,
+        on_reach_bottom_distance: f32,
+        scroll_to_top: f32,
+        scroll_to_duration_ms: u32,
+        scroll_to_seq: u32,
+        refresh_seq: u32,
     },
 }

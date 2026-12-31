@@ -421,3 +421,34 @@ final class SetTextureIdOp extends RenderOp {
   final int nodeId;
   final int textureId;
 }
+
+final class SetPagePropsOp extends RenderOp {
+  const SetPagePropsOp({
+    required this.backgroundColor,
+    required this.backgroundColorTop,
+    required this.backgroundColorBottom,
+    required this.backgroundTextStyle,
+    required this.disableScroll,
+    required this.enablePullDownRefresh,
+    required this.pullDownRefreshing,
+    required this.onReachBottomDistance,
+    required this.scrollToTop,
+    required this.scrollToDurationMs,
+    required this.scrollToSeq,
+    required this.refreshSeq,
+  });
+
+  final RgbaColor backgroundColor;
+  final RgbaColor backgroundColorTop;
+  final RgbaColor backgroundColorBottom;
+  /// `0` = dark, `1` = light.
+  final int backgroundTextStyle;
+  final bool disableScroll;
+  final bool enablePullDownRefresh;
+  final bool pullDownRefreshing;
+  final double onReachBottomDistance;
+  final double scrollToTop;
+  final int scrollToDurationMs;
+  final int scrollToSeq;
+  final int refreshSeq;
+}

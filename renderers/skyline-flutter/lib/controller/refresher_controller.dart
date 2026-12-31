@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/scheduler.dart';
 
 import '../interaction/refresher_state.dart';
@@ -29,6 +31,12 @@ class SkylineRefresherController {
   bool _animEmitPulling = false;
   VoidCallback? _animOnComplete;
   final Set<RenderSkylineBox> _refreshingBoxes = <RenderSkylineBox>{};
+  final Map<int, Timer> _autoCloseTimers = <int, Timer>{};
+  static const Duration _defaultAutoCloseDelay = Duration(milliseconds: 3000);
+
+  void cancelAutoClose(int nodeId) {
+    _autoCloseTimers.remove(nodeId)?.cancel();
+  }
 
   void _onAnimStep(double pullDist) {
     final sv = _animBox;
@@ -137,7 +145,7 @@ class SkylineRefresherController {
     final sp = sv.scrollProps;
     if (sp == null) return false;
     if (sv.refresherState == SkylineRefresherState.reached) {
-      enterRefreshing(sv);
+      enterRefreshing(sv, fromGesture: true);
       return true;
     }
     if (sv.refresherState == SkylineRefresherState.pulling) {
@@ -171,6 +179,7 @@ class SkylineRefresherController {
   void programmaticOpen(RenderSkylineBox sv) {
     final sp = sv.scrollProps;
     if (sp == null || !sp.refresherEnabled) return;
+    cancelAutoClose(sv.nodeId);
     if (sv.refresherState == SkylineRefresherState.refreshing ||
         sv.refresherState == SkylineRefresherState.pulling) {
       return;
@@ -179,7 +188,7 @@ class SkylineRefresherController {
     sv.refresherState = SkylineRefresherState.pulling;
     _animBox = sv;
     _animEmitPulling = true;
-    _animOnComplete = () => enterRefreshing(sv);
+    _animOnComplete = () => enterRefreshing(sv, fromGesture: false);
     _animController.startEaseTo(
       from: sv.refresherPullDistance,
       target: threshold,
@@ -187,7 +196,7 @@ class SkylineRefresherController {
     );
   }
 
-  void enterRefreshing(RenderSkylineBox sv) {
+  void enterRefreshing(RenderSkylineBox sv, {bool fromGesture = false}) {
     final sp = sv.scrollProps;
     if (sv.isDisposed || sp == null) return;
     final double threshold = effectiveRefresherThreshold(sp);
@@ -205,9 +214,24 @@ class SkylineRefresherController {
       target: threshold,
       duration: const Duration(milliseconds: 250),
     );
+    cancelAutoClose(sv.nodeId);
+    if (fromGesture && !sp.refresherTriggered) {
+      // Fallback auto-restore when the page does not explicitly manage
+      // `refresher-triggered="{{true}}"` after a gesture pull-down.
+      _autoCloseTimers[sv.nodeId] = Timer(_defaultAutoCloseDelay, () {
+        _autoCloseTimers.remove(sv.nodeId);
+        if (sv.isDisposed) return;
+        final curProps = sv.scrollProps;
+        if (sv.refresherState == SkylineRefresherState.refreshing &&
+            (curProps == null || !curProps.refresherTriggered)) {
+          close(sv, emitRestore: true);
+        }
+      });
+    }
   }
 
   void close(RenderSkylineBox sv, {required bool emitRestore}) {
+    cancelAutoClose(sv.nodeId);
     if (sv.isDisposed) return;
     if (sv.refresherState == SkylineRefresherState.idle ||
         sv.refresherState == SkylineRefresherState.restoring ||
@@ -239,7 +263,23 @@ class SkylineRefresherController {
     );
   }
 
+  void closeAll() {
+    final active = _refreshingBoxes.toList(growable: false);
+    for (final sv in active) {
+      close(sv, emitRestore: true);
+    }
+    final anim = _animBox;
+    if (anim != null &&
+        !anim.isDisposed &&
+        (anim.refresherState == SkylineRefresherState.pulling ||
+            anim.refresherState == SkylineRefresherState.reached ||
+            anim.refresherState == SkylineRefresherState.refreshing)) {
+      close(anim, emitRestore: true);
+    }
+  }
+
   void handleNodeDisposed(int nodeId) {
+    cancelAutoClose(nodeId);
     _refreshingBoxes.removeWhere((b) => b.nodeId == nodeId || b.isDisposed);
     if (_animBox?.nodeId == nodeId) {
       _animController.stop();
@@ -250,6 +290,10 @@ class SkylineRefresherController {
   }
 
   void dispose() {
+    for (final timer in _autoCloseTimers.values) {
+      timer.cancel();
+    }
+    _autoCloseTimers.clear();
     _refreshingBoxes.clear();
     _animBox = null;
     _animOnComplete = null;

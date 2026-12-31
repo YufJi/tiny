@@ -206,6 +206,7 @@ abstract final class RenderOpCode {
   static const int setInspectorHighlight = 0x50;
   static const int takeSnapshot = 0x51;
   static const int setTextureId = 0x52;
+  static const int setPageProps = 0x53;
 }
 
 class RgbaColor {

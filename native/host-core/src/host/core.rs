@@ -57,6 +57,12 @@ struct PendingEvent {
     page_id: String,
 }
 
+struct PendingUnloadConfirm {
+    delta: u64,
+    page_id: String,
+    api_request: Option<ProtocolMessage>,
+}
+
 /// Platform-neutral RuntimeHost.
 ///
 /// The core owns the service Bridge connection, one render connection per page,
@@ -87,6 +93,9 @@ pub struct HostCore {
     page_boot_started_ms: HashMap<String, (u64, String, String)>,
     platform_call_started_ms: HashMap<String, u64>,
     bootstrap_started_ms: Option<u64>,
+    alert_before_unload: HashMap<String, String>,
+    pending_unload_confirms: HashMap<String, PendingUnloadConfirm>,
+    unload_confirm_seq: u64,
 }
 
 impl HostCore {
@@ -121,6 +130,9 @@ impl HostCore {
             page_boot_started_ms: HashMap::new(),
             platform_call_started_ms: HashMap::new(),
             bootstrap_started_ms: None,
+            alert_before_unload: HashMap::new(),
+            pending_unload_confirms: HashMap::new(),
+            unload_confirm_seq: 0,
         }
     }
 
@@ -212,14 +224,7 @@ impl HostCore {
                 );
             }
             HostCommand::NavigateBack { delta } => {
-                self.send_navigation(
-                    PendingCommand::NavigateBack,
-                    "navigateBack",
-                    json!({ "delta": delta.max(1) }),
-                    now_ms,
-                    None,
-                    actions,
-                );
+                self.request_navigate_back(delta.max(1) as u64, None, now_ms, actions);
             }
             HostCommand::SwitchTab { index, url } => {
                 self.send_navigation(
@@ -800,6 +805,7 @@ impl HostCore {
         self.pending_events.remove(page_id);
         self.pending_render_host_requests
             .retain(|_, (_, request)| request.page_id.as_deref() != Some(page_id));
+        self.alert_before_unload.remove(page_id);
         self.page_stack.retain(|id| id != page_id);
         if self.active_page.as_deref() == Some(page_id) {
             self.active_page = self.page_stack.last().cloned();
@@ -819,6 +825,49 @@ impl HostCore {
         });
     }
 
+    fn request_navigate_back(
+        &mut self,
+        delta: u64,
+        api_request: Option<ProtocolMessage>,
+        now_ms: u64,
+        actions: &mut Vec<HostAction>,
+    ) {
+        if self.page_stack.len() > 1 {
+            if let Some(top_id) = self.page_stack.last().cloned().or_else(|| self.active_page.clone()) {
+                if let Some(message) = self.alert_before_unload.get(&top_id).cloned() {
+                    self.unload_confirm_seq = self.unload_confirm_seq.saturating_add(1);
+                    let request_id = format!("unload-confirm-{}", self.unload_confirm_seq);
+                    self.pending_unload_confirms.insert(
+                        request_id.clone(),
+                        PendingUnloadConfirm {
+                            delta,
+                            page_id: top_id.clone(),
+                            api_request,
+                        },
+                    );
+                    actions.push(HostAction::PlatformCall {
+                        request_id,
+                        method: "page.confirmUnload".to_string(),
+                        params: json!({
+                            "message": message,
+                            "delta": delta,
+                        }),
+                        page_id: Some(top_id),
+                    });
+                    return;
+                }
+            }
+        }
+        self.send_navigation(
+            PendingCommand::NavigateBack,
+            "navigateBack",
+            json!({ "delta": delta }),
+            now_ms,
+            api_request,
+            actions,
+        );
+    }
+
     fn on_api_call(
         &mut self,
         request: ProtocolMessage,
@@ -827,9 +876,17 @@ impl HostCore {
     ) {
         let method = request.method.clone();
         let params = request.payload.clone().unwrap_or_else(|| json!({}));
+        if method == "navigate.back" {
+            let delta = params
+                .get("delta")
+                .and_then(Value::as_u64)
+                .unwrap_or(1)
+                .max(1);
+            self.request_navigate_back(delta, Some(request), now_ms, actions);
+            return;
+        }
         let navigation = match method.as_str() {
             "navigate.to" => Some(("navigateTo", PendingCommand::NavigateTo)),
-            "navigate.back" => Some(("navigateBack", PendingCommand::NavigateBack)),
             "navigate.switchTab" => Some(("switchTab", PendingCommand::SwitchTab)),
             "navigate.redirectTo" => Some(("redirectTo", PendingCommand::RedirectTo)),
             "navigate.reLaunch" => Some(("reLaunch", PendingCommand::Relaunch)),
@@ -846,8 +903,55 @@ impl HostCore {
             );
             return;
         }
+        if method == "page.alertBeforeUnload" {
+            let target_id = request
+                .page_id
+                .clone()
+                .or_else(|| self.page_stack.last().cloned())
+                .or_else(|| self.active_page.clone());
+            let message = params
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            if let Some(pid) = target_id {
+                self.alert_before_unload.insert(pid, message);
+            }
+            let _ = self.service.reply(
+                &request,
+                Some(json!({ "errMsg": "enableAlertBeforeUnload:ok" })),
+                None,
+                now_ms,
+            );
+            return;
+        }
+        if method == "page.disableAlertBeforeUnload" {
+            let target_id = request
+                .page_id
+                .clone()
+                .or_else(|| self.page_stack.last().cloned())
+                .or_else(|| self.active_page.clone());
+            if let Some(pid) = target_id {
+                self.alert_before_unload.remove(&pid);
+            }
+            let _ = self.service.reply(
+                &request,
+                Some(json!({ "errMsg": "disableAlertBeforeUnload:ok" })),
+                None,
+                now_ms,
+            );
+            return;
+        }
         if method == "page.pullDownRefresh" {
-            let page_id = request.page_id.clone();
+            let page_id = request.page_id.clone().or_else(|| self.active_page.clone());
+            actions.push(HostAction::Diagnostic {
+                level: "log".to_string(),
+                payload: json!({
+                    "code": "PULL_DOWN_REFRESH_STARTED",
+                    "message": "pull-down refresh started",
+                    "pageId": page_id,
+                }),
+            });
             match self.service.control(
                 ProtocolDomain::Page,
                 "pullDownRefresh",
@@ -915,6 +1019,32 @@ impl HostCore {
         now_ms: u64,
         actions: &mut Vec<HostAction>,
     ) {
+        if let Some(pending) = self.pending_unload_confirms.remove(request_id) {
+            let confirmed = matches!(
+                &result,
+                Ok(value) if value.get("confirm").and_then(Value::as_bool) == Some(true)
+            );
+            if confirmed {
+                self.alert_before_unload.remove(&pending.page_id);
+                self.send_navigation(
+                    PendingCommand::NavigateBack,
+                    "navigateBack",
+                    json!({ "delta": pending.delta }),
+                    now_ms,
+                    pending.api_request,
+                    actions,
+                );
+            } else if let Some(request) = pending.api_request {
+                let _ = self.service.reply(
+                    &request,
+                    None,
+                    Some(("CANCEL".to_string(), "cancel".to_string())),
+                    now_ms,
+                );
+            }
+            self.drain_service(actions);
+            return;
+        }
         let Some(request) = self.pending_platform_calls.remove(request_id) else {
             return;
         };

@@ -514,6 +514,32 @@ impl<'a> RenderOpDecoder<'a> {
                 node_id: self.u32()?,
                 texture_id: self.i64()?,
             },
+            RenderOpCode::SetPageProps => {
+                let background_color = self.rgba()?;
+                let background_color_top = self.rgba()?;
+                let background_color_bottom = self.rgba()?;
+                let background_text_style = self.u8()?;
+                let flags = self.u8()?;
+                let on_reach_bottom_distance = self.f32()?;
+                let scroll_to_top = self.f32()?;
+                let scroll_to_duration_ms = self.u32()?;
+                let scroll_to_seq = self.u32()?;
+                let refresh_seq = self.u32()?;
+                RenderOp::SetPageProps {
+                    background_color,
+                    background_color_top,
+                    background_color_bottom,
+                    background_text_style,
+                    disable_scroll: (flags & 1) != 0,
+                    enable_pull_down_refresh: (flags & 2) != 0,
+                    pull_down_refreshing: (flags & 4) != 0,
+                    on_reach_bottom_distance,
+                    scroll_to_top,
+                    scroll_to_duration_ms,
+                    scroll_to_seq,
+                    refresh_seq,
+                }
+            }
         };
         Ok(Some(op))
     }

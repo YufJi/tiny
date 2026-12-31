@@ -416,6 +416,8 @@ const PAGE_THEME_FIELDS = [
   'navigationBarBackgroundColor',
   'navigationBarTextStyle',
   'backgroundColor',
+  'backgroundColorTop',
+  'backgroundColorBottom',
   'backgroundTextStyle',
 ] as const
 

@@ -29,7 +29,9 @@ export type {
 export {
   installNavigationBarBridge,
   installPageLifecycleBridge,
+  installPageMetaBridge,
   type PageBehaviorSource,
+  type WebViewPageBehavior,
 } from './page-lifecycle'
 export {
   COMPONENT_COMMANDS,

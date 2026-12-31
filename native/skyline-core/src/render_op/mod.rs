@@ -286,6 +286,20 @@ mod tests {
                 node_id: 10,
                 texture_id: 42,
             },
+            RenderOp::SetPageProps {
+                background_color: [232, 238, 245, 255],
+                background_color_top: [217, 231, 255, 255],
+                background_color_bottom: [245, 233, 220, 255],
+                background_text_style: 1,
+                disable_scroll: false,
+                enable_pull_down_refresh: true,
+                pull_down_refreshing: true,
+                on_reach_bottom_distance: 80.0,
+                scroll_to_top: 520.0,
+                scroll_to_duration_ms: 350,
+                scroll_to_seq: 3,
+                refresh_seq: 2,
+            },
             RenderOp::DisposeNode { node_id: 10 },
         ];
 

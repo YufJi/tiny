@@ -36,6 +36,12 @@ body {
   margin: 0;
 }
 
+tiny-page {
+  display: block;
+  width: 100%;
+  min-height: 100vh;
+}
+
 :root {
   --safe-area-inset-top: 0px;
   --safe-area-inset-bottom: 0px;

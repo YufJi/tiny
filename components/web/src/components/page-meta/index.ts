@@ -167,8 +167,10 @@ export function definePageMeta(ctx: BuiltinContext): BuiltinDefinition {
       applyUpdates() {
         const runtime = this as unknown as PageMetaRuntime
         const root = (this as unknown as { pageRoot: () => HTMLElement | null }).pageRoot()
+        let hostMetaChanged = false
         if (runtime._dirtyFields.backgroundTextStyle) {
           runtime._dirtyFields.backgroundTextStyle = false
+          hostMetaChanged = true
           if (root) {
             const style = String(this.data.backgroundTextStyle ?? '')
             if (style) root.dataset.tinyBackgroundTextStyle = style
@@ -177,18 +179,7 @@ export function definePageMeta(ctx: BuiltinContext): BuiltinDefinition {
         }
         if (runtime._dirtyFields.backgroundColor) {
           runtime._dirtyFields.backgroundColor = false
-          if (root) {
-            const background = String(this.data.backgroundColor ?? '')
-            const top = String(this.data.backgroundColorTop ?? '')
-            const bottom = String(this.data.backgroundColorBottom ?? '')
-            if (background) root.style.backgroundColor = background
-            else root.style.removeProperty('background-color')
-            if (top || bottom) {
-              root.style.backgroundImage = `linear-gradient(${top || background} 0%, ${bottom || background} 100%)`
-            } else {
-              root.style.removeProperty('background-image')
-            }
-          }
+          hostMetaChanged = true
         }
         if (runtime._dirtyFields.scrollTop) {
           runtime._dirtyFields.scrollTop = false
@@ -205,6 +196,7 @@ export function definePageMeta(ctx: BuiltinContext): BuiltinDefinition {
         }
         if (runtime._dirtyFields.pageOrientation) {
           runtime._dirtyFields.pageOrientation = false
+          hostMetaChanged = true
           if (root && typeof document !== 'undefined') {
             const orientation = String(this.data.pageOrientation ?? '')
             if (orientation) document.documentElement.dataset.tinyPageOrientation = orientation
@@ -221,6 +213,17 @@ export function definePageMeta(ctx: BuiltinContext): BuiltinDefinition {
             document.documentElement.style.removeProperty('background-color')
             if (document.body) document.body.style.removeProperty('background-color')
           }
+        }
+        if (hostMetaChanged && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('tiny:page-meta', {
+            detail: {
+              backgroundColor: String(this.data.backgroundColor ?? ''),
+              backgroundColorTop: String(this.data.backgroundColorTop ?? ''),
+              backgroundColorBottom: String(this.data.backgroundColorBottom ?? ''),
+              backgroundTextStyle: String(this.data.backgroundTextStyle ?? ''),
+              pageOrientation: String(this.data.pageOrientation ?? ''),
+            },
+          }))
         }
       },
     },

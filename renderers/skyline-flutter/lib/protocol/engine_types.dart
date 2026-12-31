@@ -39,6 +39,10 @@ const int tinySkylineEvtDragStart = 25;
 const int tinySkylineEvtDragging = 26;
 const int tinySkylineEvtDragEnd = 27;
 const int tinySkylineEvtInputConfirm = 28;
+const int tinySkylineEvtPageScroll = 29;
+const int tinySkylineEvtPageReachBottom = 30;
+const int tinySkylineEvtPagePullDownRefresh = 31;
+const int tinySkylineEvtPageScrollDone = 32;
 
 /// Measured text box returned to Rust `float-pigment-forest` during layout.
 class SkylineTextMeasureMetrics {

@@ -252,4 +252,20 @@ describe('event dispatch', () => {
     expect(seen).toEqual([10, 20])
     await host.close()
   })
+
+  test('WXML event bindings can invoke Page lifecycle-named handlers like onPullDownRefresh', async () => {
+    let calls = 0
+    const { host, dispatch } = await boot(
+      '<scroll-view id="sv" bindrefresherrefresh="onPullDownRefresh"></scroll-view>',
+      {
+        data: {},
+        onPullDownRefresh() {
+          calls += 1
+        },
+      },
+    )
+    await dispatch('#sv', { name: 'refresherrefresh' })
+    expect(calls).toBe(1)
+    await host.close()
+  })
 })
