@@ -308,17 +308,51 @@ impl RenderCommitTracker {
             }
         }
 
-        // 4. Dispose removed nodes.
-        let mut removed: Vec<NodeId> = self
+        // 4. Dispose removed nodes in post-order (children before parents) so render
+        //    hosts never observe a parent disposed while descendants still reference it.
+        let removed_set: HashSet<NodeId> = self
             .committed
             .keys()
             .copied()
             .filter(|id| !next_nodes.contains_key(id))
             .collect();
-        removed.sort_unstable();
-        for id in removed {
-            self.encoder.push(&RenderOp::DisposeNode { node_id: id });
-            any_layout_dirty = true;
+        if !removed_set.is_empty() {
+            let mut sorted_removed: Vec<NodeId> = removed_set.iter().copied().collect();
+            sorted_removed.sort_unstable();
+            let mut visited = HashSet::with_capacity(removed_set.len());
+            let mut post_order = Vec::with_capacity(removed_set.len());
+            fn visit_post_order(
+                id: NodeId,
+                removed_set: &HashSet<NodeId>,
+                committed: &HashMap<NodeId, MaterializedNode>,
+                visited: &mut HashSet<NodeId>,
+                out: &mut Vec<NodeId>,
+            ) {
+                if !visited.insert(id) {
+                    return;
+                }
+                if let Some(prev) = committed.get(&id) {
+                    for &cid in &prev.children {
+                        if removed_set.contains(&cid) {
+                            visit_post_order(cid, removed_set, committed, visited, out);
+                        }
+                    }
+                }
+                out.push(id);
+            }
+            for id in sorted_removed {
+                visit_post_order(
+                    id,
+                    &removed_set,
+                    &self.committed,
+                    &mut visited,
+                    &mut post_order,
+                );
+            }
+            for id in post_order {
+                self.encoder.push(&RenderOp::DisposeNode { node_id: id });
+                any_layout_dirty = true;
+            }
         }
 
         // 5. Mark root layout dirty once if any structural/layout property changed.
@@ -778,4 +812,79 @@ fn emit_changed_props(
     }
 
     layout_dirty
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::render_op::{BorderLineStyle, RenderOpDecoder};
+
+    fn make_view_node(node_id: NodeId, children: Vec<NodeId>) -> MaterializedNode {
+        let zero_border = BorderEdgeOp {
+            width: 0.0,
+            style: BorderLineStyle::None,
+            color: [0, 0, 0, 0],
+        };
+        MaterializedNode {
+            node_id,
+            kind: RenderNodeKind::View,
+            children,
+            visible: true,
+            pointer_events: PointerEventsMode::Auto,
+            opacity: 1.0,
+            transform: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+            background_color: [0, 0, 0, 0],
+            border_radius: [0.0; 4],
+            borders: [zero_border; 4],
+            clip_overflow: false,
+            z_index: 0,
+            has_z_index: false,
+            linear_gradient: None,
+            box_shadows: Vec::new(),
+            background_image_url: String::new(),
+            backdrop_blur_sigma: 0.0,
+            text_content: None,
+            rich_text_content: None,
+            image_props: None,
+            input_props: None,
+            scroll_props: None,
+            list_builder_props: None,
+            grid_props: None,
+            sticky_props: None,
+            swiper_props: None,
+            sheet_props: None,
+            hero_tag: None,
+            texture_id: None,
+            layout_signature: 0,
+        }
+    }
+
+    #[test]
+    fn disposes_removed_subtree_children_before_parents() {
+        let mut tracker = RenderCommitTracker::new();
+        let initial: HashMap<NodeId, MaterializedNode> = [
+            (1, make_view_node(1, vec![55])),
+            (55, make_view_node(55, vec![56])),
+            (56, make_view_node(56, vec![57])),
+            (57, make_view_node(57, vec![])),
+        ]
+        .into_iter()
+        .collect();
+        let _ = tracker.diff_and_encode(Some(1), initial, false);
+
+        // Remove the nested subtree 55 -> 56 -> 57 in one commit.
+        let next: HashMap<NodeId, MaterializedNode> = [(1, make_view_node(1, vec![]))]
+            .into_iter()
+            .collect();
+        let bytes = tracker.diff_and_encode(Some(1), next, false);
+        let ops = RenderOpDecoder::decode_all(&bytes).expect("decode render ops");
+        let disposed: Vec<NodeId> = ops
+            .into_iter()
+            .filter_map(|op| match op {
+                RenderOp::DisposeNode { node_id } => Some(node_id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(disposed, vec![57, 56, 55]);
+    }
 }
