@@ -65,10 +65,12 @@
 | 仓库 | 范围 |
 | --- | --- |
 | [`tiny-devkit/workspace`](https://github.com/tiny-devkit/workspace) | 本地 pnpm meta-workspace，一键拉取并链接全量同组织仓库进行跨仓联调 |
-| [`tiny-devkit/tiny`](https://github.com/tiny-devkit/tiny) | 核心内核、编译器、内置组件、Rust HostCore & Skyline、Flutter Skyline 渲染层（本仓库） |
+| [`tiny-devkit/tiny`](https://github.com/tiny-devkit/tiny) | 核心内核、编译器、内置组件、WebView/Flutter Skyline 渲染层、Rust HostCore & Skyline（本仓库） |
+| [`tiny-devkit/tiny-host`](https://github.com/tiny-devkit/tiny-host) | 宿主标准组合层（`@tiny-devkit/host-kit`）与移动端通用原生胶水（`@tiny-devkit/host-native`） |
 | [`tiny-devkit/tiny-web`](https://github.com/tiny-devkit/tiny-web) | Web 宿主（`@tiny-devkit/host-web`）、Web 嵌入 SDK（`@tiny-devkit/web-sdk`）与示例 |
-| [`tiny-devkit/tiny-devtool`](https://github.com/tiny-devkit/tiny-devtool) | CLI（`@tiny-devkit/cli`）、Web 调试器、Electron 桌面调试器与 Skyline 桌面嵌入器 |
 | [`tiny-devkit/tiny-ios`](https://github.com/tiny-devkit/tiny-ios) | `TinyKit` Swift Package、`TinyHost` 示例 App 与 `@tiny-devkit/host-ios` |
+| [`tiny-devkit/tiny-android`](https://github.com/tiny-devkit/tiny-android) | `TinyKit` Android Library（V8 11.0 + WebView + Flutter Skyline）、`TinyHost` Compose App 与 `@tiny-devkit/host-android` |
+| [`tiny-devkit/tiny-devtool`](https://github.com/tiny-devkit/tiny-devtool) | CLI（`@tiny-devkit/cli`）、Web 调试器、Electron 桌面调试器与 Skyline 桌面嵌入器 |
 | [`tiny-devkit/tiny-tests`](https://github.com/tiny-devkit/tiny-tests) | 验收小程序 fixtures、浏览器测试宿主与微信对拍脚本 |
 | [`tiny-devkit/tiny-website`](https://github.com/tiny-devkit/tiny-website) | 预渲染架构文档站点与在线 Playground |
 
@@ -78,16 +80,16 @@
 | --- | --- | --- |
 | 核心包 | `packages/*` | 宿主无关的运行时、编译器、协议与 API 库 |
 | 内置组件 | `components/*` | 共享 behaviors、WebView（DOM）与 Skyline 内置组件 |
+| 渲染器 | `renderers/*` | 组件无关的 WebView DOM 渲染层（`renderers/webview`）与 Flutter Skyline 渲染层（`renderers/skyline-flutter`） |
 | 原生核心 | `native/*` | Rust HostCore、Skyline Core 及 WASM/FFI 绑定 |
-| 渲染器 | `renderers/skyline-flutter` | 平台无关的 Flutter Skyline 渲染层（消费二进制 `RenderOp` v1） |
 
-### 可发布的 14 个核心包
+### 可发布的 15 个核心包
 
 | Package | 路径 | 作用 |
 | --- | --- | --- |
 | `@tiny-devkit/css-units` | `packages/css-units` | `rpx` 与样式单位工具 |
-| `@tiny-devkit/manifest` | `packages/manifest` | 编译产物与 manifest 契约 |
-| `@tiny-devkit/bridge` | `packages/bridge` | 版本化协议、transport、批处理与诊断边界 |
+| `@tiny-devkit/manifest` | `packages/manifest` | 编译产物、manifest 契约与动画样式转换（`animationToStyle`） |
+| `@tiny-devkit/bridge` | `packages/bridge` | 版本化协议、transport、同步帧辅助（`answerSyncFrame`）、批处理与诊断边界 |
 | `@tiny-devkit/wxs-runtime` | `packages/wxs-runtime` | 宿主无关 WXS 运行时 |
 | `@tiny-devkit/stylesheet-compiler` | `packages/stylesheet-compiler` | WXSS 编译、rpx 与 class/tag 作用域 |
 | `@tiny-devkit/template-compiler` | `packages/template-compiler` | WXML 解析与 ProcGen |
@@ -95,8 +97,9 @@
 | `@tiny-devkit/api` | `packages/api` | 微信兼容 `wx.*` API 表与 `GlobalEventHub` |
 | `@tiny-devkit/runtime` | `packages/runtime` | runtime 内核（`glass-easel` 唯一拥有者与重导出入口） |
 | `@tiny-devkit/components-behaviors` | `components/behaviors` | WebView 与 Skyline 共享的内置组件 behaviors |
-| `@tiny-devkit/components-web` | `components/web` | 标准 WebView/DOM 内置组件实现与默认样式 |
+| `@tiny-devkit/components-web` | `components/web` | 标准 WebView/DOM 内置组件实现、默认样式与 `createWebBuiltinComponentProvider` |
 | `@tiny-devkit/components-skyline` | `components/skyline` | Skyline 内置组件定义、默认样式与 Worklet 事件辅助 |
+| `@tiny-devkit/renderer-webview` | `renderers/webview` | 组件无关的 WebView/DOM `TreeRenderer`、事件合成器与页面生命周期桥 |
 | `@tiny-devkit/host-core-wasm` | `native/host-core-wasm` | `tiny-host-core` 的 `wasm-bindgen` 封装 |
 | `@tiny-devkit/skyline-css-wasm` | `native/skyline-css-wasm` | 编译期 `.fpcssb` 二进制样式编译器的 WASM 封装 |
 
@@ -106,11 +109,11 @@
 
 ```bash
 pnpm install
-pnpm build           # 构建全部 14 个核心包（含 WASM）
+pnpm build           # 构建全部 15 个核心包（含 WASM）
 pnpm check:all       # 静态架构边界、内核纯度、runtime/skyline 分层守卫
 pnpm test            # 运行全部核心包的 Vitest 单元测试
 pnpm host-core:test  # 运行 Rust workspace 单元测试
-pnpm release:pack    # 构建并将 14 个核心包打包到 .cache/release-packages
+pnpm release:pack    # 构建并将 15 个核心包打包到 .cache/release-packages
 ```
 
 更多脚本说明见 [scripts/README.md](scripts/README.md)，本地 tarball 打包分发范围见 [docs/packaging.md](docs/packaging.md)。
@@ -196,7 +199,7 @@ pnpm api:coverage            # 统计微信 API 覆盖率（可配 TINY_TESTS_DI
 pnpm host-core:test          # 运行 Rust workspace 测试
 pnpm host-core:wasm:build    # 单独构建 @tiny-devkit/host-core-wasm
 pnpm skyline-css:wasm:build  # 单独构建 @tiny-devkit/skyline-css-wasm
-pnpm release:pack            # 构建并打包 14 个核心包到 .cache/release-packages
+pnpm release:pack            # 构建并打包 15 个核心包到 .cache/release-packages
 
 pnpm --filter @tiny-devkit/runtime test
 pnpm --filter @tiny-devkit/compiler test
@@ -207,7 +210,7 @@ pnpm --filter @tiny-devkit/components-web test
 
 以下目录是构建产物，不提交：
 
-- `packages/*/dist/`、`components/*/dist/`、`components/*/src/generated/`
+- `packages/*/dist/`、`components/*/dist/`、`components/*/src/generated/`、`renderers/webview/dist/`
 - `native/target/`、`native/host-core-wasm/pkg/`、`native/skyline-css-wasm/pkg/`
 - `.cache/release-packages/`
 

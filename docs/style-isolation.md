@@ -168,18 +168,17 @@ tiny-text:where(.tiny-builtin-text--tiny-builtin-tag-tiny-text) > span:where(.ti
 
 ### 4.4 安装位置
 
-宿主在 render 入口一次性安装，早于线程 ready（[hosts/web/src/render/entry.ts:28](../hosts/web/src/render/entry.ts#L28)）：
+宿主在 render 入口一次性安装，早于线程 ready（[renderers/webview/src/entry.ts](../renderers/webview/src/entry.ts)）：
 
 ```ts
-style.textContent = [BUILTIN_BASE_STYLES, BUILTIN_HOST_STYLES,
-  ...BUILTIN_COMPONENT_STYLES.map(s => s.content)].join('\n')
+installBuiltinStyles(options.builtinComponents?.defaultStyles?.() ?? [], document)
 ```
 
-内置样式由 `@tiny-devkit/components-web` 的 `BUILTIN_*_STYLES` 导出（[components/web/src/index.ts:60](../components/web/src/index.ts#L60)），浏览器宿主在 `createGlassRenderEntry().prepare()` 中一次性安装（[hosts/web/src/render/entry.ts:69](../hosts/web/src/render/entry.ts#L69)）；service 侧的 `role: 'builtin'` 会被显式过滤，不随页面下发。
+内置样式由 `@tiny-devkit/components-web` 通过 `createWebBuiltinComponentProvider().defaultStyles()` 导出（[components/web/src/index.ts](../components/web/src/index.ts)），由 `@tiny-devkit/host-kit/webview` 组合注入并在 `createWebViewRenderEntry().prepare()` 中一次性安装；service 侧的 `role: 'builtin'` 会被显式过滤，不随页面下发。
 
 ### 4.5 受控穿透
 
-- `externalClasses`：`input` / `textarea` 的 `placeholder-class`、通用 `hover-class`（[hosts/web/src/render/tree.ts:1079](../hosts/web/src/render/tree.ts#L1079)）。
+- `externalClasses`：`input` / `textarea` 的 `placeholder-class`、通用 `hover-class`（[renderers/webview/src/tree.ts](../renderers/webview/src/tree.ts)）。
 - 继承属性与 CSS 变量：`--tiny-switch-color`、`--tiny-radio-color`、`--picker-item-height` 等由宿主 `style` 设置、内部消费。
 - 宿主属性反射：`disabled`、`type=primary`、`hidden` 等变体都写在 `tiny-*` 宿主上。
 

@@ -1,9 +1,9 @@
 # 本地打包与分发
 
 仓库当前不向公共 npm 发布包。`scripts/release/release-packages.mjs` 仍保留为**本地打包**
-工具，用来生成 tarball，便于内部归档、私有源或离线分发。
+工具，用来生成核心包的 tarball 闭包，便于内部归档、私有源或离线分发。
 
-打包对象是能够独立安装的公共包闭包，顺序由脚本维护：
+打包对象是 `tiny-devkit/tiny` 中能够独立安装的 15 个核心包闭包，按拓扑依赖顺序由脚本维护：
 
 ```text
 @tiny-devkit/css-units
@@ -12,16 +12,18 @@
 @tiny-devkit/wxs-runtime
 @tiny-devkit/stylesheet-compiler
 @tiny-devkit/template-compiler
+@tiny-devkit/skyline-css-wasm
+@tiny-devkit/compiler
 @tiny-devkit/api
 @tiny-devkit/runtime
+@tiny-devkit/components-behaviors
+@tiny-devkit/renderer-webview
 @tiny-devkit/components-web
-@tiny-devkit/host-web
-@tiny-devkit/web-sdk
-@tiny-devkit/cli
+@tiny-devkit/components-skyline
+@tiny-devkit/host-core-wasm
 ```
 
-`@tiny-devkit/host-core-wasm` 不在打包列表中：它的 wasm 已经内嵌进 `@tiny-devkit/web-sdk`，
-使用方不需要单独安装或托管 wasm。`@tiny-devkit/host-ios`、devtool 和网站等应用不打包。
+宿主组合包（`tiny-devkit/tiny-host` 中的 `@tiny-devkit/host-kit`、`@tiny-devkit/host-native`）与各平台宿主/工具包（`tiny-web`、`tiny-ios`、`tiny-android`、`tiny-devtool`）已拆分至独立仓库，不在本仓库核心闭包内。
 
 ## 打包
 
@@ -30,41 +32,18 @@ pnpm install
 pnpm release:pack
 ```
 
-`release:pack` 先执行 `build:glass-easel`，再把公共包逐个 `pnpm pack` 到
+`release:pack` 先执行 `pnpm build`，再把上述 15 个核心包逐个 `pnpm pack` 到
 `.cache/release-packages/`。打包时会自动把 `workspace:*` 改写成具体版本号；
-产物只包含 `files` 中声明的 `dist`（以及 CLI 的 `bin`），源码和测试不进入 tarball。
+产物只包含各包 `files` 中声明的 `dist` 或 `pkg`，源码和测试不进入 tarball。
 当前版本号跟仓库里的 `package.json` 一致，没有自动版本提升。
-
-`build:glass-easel` 也会把完整的 devtool 前端构建到 `tools/cli/dist/devtool-ui`；因此
-`@tiny-devkit/cli` tarball 自带该界面，安装后直接运行 `tiny dev <project>` 就能打开完整调试器，
-不依赖 monorepo 里的 `apps/devtool` 或 Vite。
 
 要在不经过 npm registry 的情况下验证安装，可以在一个独立项目里用 `file:` 依赖指向
 这些 tarball，并给 `@tiny-devkit/*` 依赖配置 pnpm `overrides`，避免解析到 registry。
-仓库里的 `examples/web-embed` 只演示运行时接入；它在 workspace 内通过 pnpm 链接使用
-本地包。
+跨仓本地联调请使用 [`tiny-devkit/workspace`](https://github.com/tiny-devkit/workspace)。
 
-## iOS
+## 移动端原生产物
 
-iOS 宿主通过 `ios/TinyKit` Swift Package 消费，不进入上面的 tarball 列表。运行时 JS 资源由
-`pnpm ios:assets` 写入 package resources；UniFFI Swift/C 绑定写入包内源码目录。Rust HostCore
-的模拟器和真机静态库会打包为 `TinyHostCoreFFI.xcframework`，并在 `Package.swift` 中作为
-binary target 被 TinyKit 链接；`ios/TinyHost` 不再手写 Rust 链接参数。
+iOS 与 Android 原生 SDK 位于独立仓库，不进入上述 npm tarball 闭包：
 
-`pnpm release:tinykit` 生成自包含归档：
-
-```text
-.cache/release-packages/tinykit-<version>/TinyKit/
-.cache/release-packages/tinykit-<version>.zip
-.cache/release-packages/tinykit-<version>.zip.sha256
-```
-
-归档已包含 FFI 绑定、运行时资源、XCFramework 和 SwiftPM 测试。消费方解压后把 `TinyKit/`
-作为本地 package 添加即可，不需要本仓库的构建脚本。验证方式：
-
-```bash
-node ios/scripts/test-tinykit.mjs \
-  --package .cache/release-packages/tinykit-0.1.0/TinyKit
-```
-
-细节见 [ios/TinyKit/README.md](../ios/TinyKit/README.md)。
+- **iOS（`tiny-devkit/tiny-ios`）**：根目录即 `TinyKit` Swift Package，包含 Swift 宿主源码、UniFFI 绑定、XCFramework、Flutter Skyline 框架以及由 `@tiny-devkit/host-ios` 构建嵌入的运行时资源。
+- **Android（`tiny-devkit/tiny-android`）**：`:tinykit` Android Library 模块，包含 Kotlin 宿主源码、Google V8 11.0 JNI 桥、`libtiny_host_core_ffi.so`、Flutter Skyline AAR 以及由 `@tiny-devkit/host-android` 构建嵌入的运行时资源。

@@ -20,10 +20,12 @@ Host adapters, tooling, conformance tests, and the documentation site live in se
 
 | Repository | Scope |
 | --- | --- |
+| `tiny-devkit/tiny-host` | Standard host composition layer (`@tiny-devkit/host-kit`) and shared native-client host glue (`@tiny-devkit/host-native`: service shims, Remote Canvas/WebGL, WebView mount, Vite preset) |
 | `tiny-devkit/tiny-web` | Web host (`host/`, `@tiny-devkit/host-web`), Web embedding SDK (`sdk/`, `@tiny-devkit/web-sdk`), and web embed example (`examples/web-embed/`) |
 | `tiny-devkit/tiny-devtool` | CLI (`cli/`, `@tiny-devkit/cli`), Web DevTools (`web/`), Electron Desktop DevTools (`desktop/`), simulator (`simulator/`), desktop Skyline embedder (`embedder/`) |
 | `tiny-devkit/tiny-ios` | `TinyKit` Swift Package, `TinyHost` sample app, `@tiny-devkit/host-ios` (`host/`) |
-| `tiny-devkit/tiny-tests` | Conformance mini-program fixtures (`apps/`, `e2e/`), browser acceptance host (`host/`), WeChat parity scripts (`scripts/`) |
+| `tiny-devkit/tiny-android` | `TinyKit` Android Library (V8 11.0 + WebView + Flutter Skyline AAR), `TinyHost` Compose app, `@tiny-devkit/host-android` (`host/`) |
+| `tiny-devkit/tiny-tests` | Conformance mini-program fixtures (`apps/`, `e2e/`, `parity-demo/`), browser acceptance host (`host/`), WeChat parity scripts (`scripts/`) |
 | `tiny-devkit/tiny-website` | Prerendered architecture documentation site (`docs/`) and embedded online playground |
 
 ## Workspace layout
@@ -33,7 +35,7 @@ Host adapters, tooling, conformance tests, and the documentation site live in se
 | Core packages | `packages/*` | Host-independent runtime, compiler, protocol, and `wx.*` API libraries |
 | Components | `components/*` | Built-in component implementations split by renderer: shared behaviors, WebView (DOM), and Skyline (client) |
 | Native | `native/*` | Shared Rust HostCore (ADR-0009), Skyline core engine, and WASM/FFI bindings |
-| Renderers | `renderers/skyline-flutter` | Platform-independent Flutter rendering layer for Skyline consuming binary `RenderOp` v1 batches via `dart:ffi` |
+| Renderers | `renderers/webview`, `renderers/skyline-flutter` | Component-agnostic DOM WebView renderer (`@tiny-devkit/renderer-webview`) and platform-independent Flutter Skyline rendering layer consuming binary `RenderOp` v1 batches via `dart:ffi` |
 
 ### Core packages (`packages/*`)
 
@@ -67,6 +69,7 @@ Host adapters, tooling, conformance tests, and the documentation site live in se
 | `native/skyline-core` | Pure Rust Skyline engine: CSS resolution, `float-pigment-forest` layout, animations, Worklets, hit-testing, binary `RenderOp` v1 |
 | `native/skyline-css-wasm` | `@tiny-devkit/skyline-css-wasm`: thin `wasm-bindgen` ABI for compile-time `.fpcssb` binary stylesheets |
 | `native/skyline-ffi` | Pure C ABI (`tiny_skyline_ffi.h`) bridging `tiny-skyline-core` to Dart/Swift/JNI/desktop hosts |
+| `renderers/webview` | `@tiny-devkit/renderer-webview`: component-agnostic DOM `TreeRenderer`, `NodeOperationMirror`, event compositor, host-event bus, and page lifecycle bridges (injected with `WebViewBuiltinComponentProvider` by host composition) |
 | `renderers/skyline-flutter` | Platform-independent 6-layer Flutter Skyline renderer consuming binary `RenderOp` v1 batches |
 
 ## Commands
@@ -75,10 +78,10 @@ Host adapters, tooling, conformance tests, and the documentation site live in se
 
 ```bash
 pnpm install                 # install workspace dependencies
-pnpm build                   # build all 14 core JS/TS/WASM packages (turbo)
+pnpm build                   # build all 15 core JS/TS/WASM packages (turbo)
 pnpm test                    # run every core package's Vitest suite in one process
 pnpm lint                    # Biome check (packages/bridge)
-pnpm check:core-boundaries   # assert zero non-core packages/paths/deps exist in tiny
+pnpm check:core-boundaries   # assert zero non-core packages/paths/deps exist in tiny and renderers/webview stays decoupled from components/api
 pnpm check:runtime-purity    # assert runtime/api/wxs-runtime have no host globals
 pnpm check:runtime-layers    # assert service/render/tree/api layer boundaries
 pnpm check:skyline-layers    # assert 6-layer Dart DAG and Rust module boundaries
@@ -87,7 +90,7 @@ pnpm api:coverage            # WeChat API coverage report (supports TINY_TESTS_D
 pnpm host-core:test          # Rust workspace tests (native/Cargo.toml)
 pnpm host-core:wasm:build    # build @tiny-devkit/host-core-wasm
 pnpm skyline-css:wasm:build  # build @tiny-devkit/skyline-css-wasm
-pnpm release:pack            # build + pack the 14 publishable @tiny-devkit/* packages into .cache/release-packages
+pnpm release:pack            # build + pack the 15 publishable @tiny-devkit/* packages into .cache/release-packages
 ```
 
 Package-level scripts:
@@ -101,7 +104,7 @@ pnpm --filter @tiny-devkit/components-web test
 
 ## Testing
 
-Vitest is used across `packages/*` and `components/{web,skyline}` via the root `vitest.workspace.ts` (`pnpm test`). Use `pnpm --filter <package> test` to iterate on one package.
+Vitest is used across `packages/*`, `components/{web,skyline}`, and `renderers/webview` via the root `vitest.workspace.ts` (`pnpm test`). Use `pnpm --filter <package> test` to iterate on one package.
 
 CI (`.github/workflows/ci.yml`) runs:
 1. `pnpm lint`
@@ -116,7 +119,7 @@ CI (`.github/workflows/ci.yml`) runs:
 - **不保留 fallback**：技术方案调整、重构、替换旧实现时，除非用户明确要求保留，否则直接删掉旧路径，不要保留 legacy / 回退开关 / 兼容分支。不要为了“以防万一”或对比而留第二套实现（no fallback by default: when changing an approach, remove the old implementation instead of keeping a legacy path or switch unless the user explicitly asks to keep a fallback）。
 - **禁止硬编码跨包相对路径**：任何包（`packages/*`、`components/*`、`native/*`、`renderers/*`）的源码与测试中，都禁止通过 `../../..` 硬编码访问另一个包的源码目录、构建产物或外部仓库路径。跨包引用必须通过 workspace 包名与 `package.json` `exports`、显式参数注入或约定环境变量传递。
 - Root-level automation belongs under `scripts/checks/` or `scripts/release/`; do not add loose scripts in `scripts/`.
-- `packages/*/dist/`, `components/*/dist/`, `components/*/src/generated/`, `native/target/`, `native/*-wasm/pkg/`, and `.cache/` are build output and gitignored.
+- `packages/*/dist/`, `components/*/dist/`, `components/*/src/generated/`, `renderers/webview/dist/`, `native/target/`, `native/*-wasm/pkg/`, and `.cache/` are build output and gitignored.
 - Do not reintroduce host adapters, SDKs, CLI/DevTools, iOS native code, fixtures, or the website into `tiny-devkit/tiny`; `pnpm check:core-boundaries` enforces this.
 - `@tiny-devkit/runtime` must stay host-independent. Run `pnpm check:runtime-purity` after touching the core entry.
 - `@tiny-devkit/runtime` is the sole owner and single re-export of `glass-easel` (`@tiny-devkit/runtime/glass-easel`). Downstream component, host, SDK, and app packages must import glass-easel through `@tiny-devkit/runtime/glass-easel` and must not declare `glass-easel` in `dependencies` or `peerDependencies`. When a bundler needs single-instance protection across packages, dedupe `@tiny-devkit/runtime` rather than `glass-easel`. Service and render still have separate realms and separate `ComponentSpace`s; never pass glass-easel objects across the tree protocol.

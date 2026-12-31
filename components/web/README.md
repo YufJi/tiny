@@ -7,9 +7,11 @@ mini-program semantics; the built-in component definitions below depend on a
 DOM backend (`tiny-*` host nodes, attribute reflection, `classList`,
 `getBackendElement`) and on web CSS, so they belong to the web host.
 
-`@tiny-devkit/runtime` does **not** depend on this package. The DOM render tree lives
-in `@tiny-devkit/host-web` and calls `createBuiltinComponents` from this package; this
-package does not boot a thread, install page styles or own a `TreeRenderer`.
+`@tiny-devkit/runtime` and `@tiny-devkit/renderer-webview` do **not** depend on
+this package. This package exports `createWebBuiltinComponentProvider()` (and
+`createBuiltinComponents`) so host composition layers (`@tiny-devkit/host-kit/webview`)
+inject Web built-in components and UA styles into `@tiny-devkit/renderer-webview`.
+This package does not boot a thread, install page styles or own a `TreeRenderer`.
 
 The built-in component factory contract (`BuiltinComponentFactory`,
 `BuiltinComponentFactoryContext`, `BuiltinComponentDefinitions`,
@@ -100,5 +102,5 @@ templates` to refresh it manually after editing a `template.wxml`.
 3. Run `pnpm --filter @tiny-devkit/components-web build` to regenerate templates
    and styles.
 4. Update the host wiring only if the new tag needs host-specific behavior;
-   `@tiny-devkit/host-web` owns the render tree and installs the built-in styles it
-   receives from this package.
+   `@tiny-devkit/host-kit/webview` composes `@tiny-devkit/renderer-webview` with
+   the `WebBuiltinComponentProvider` exported by this package.

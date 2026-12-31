@@ -32,6 +32,7 @@
 | [0012](./0012-host-owned-connections.md) | Host-owned connections and host-composed API context | Amended | Refines 0011; amended by 0016 |
 | [0013](./0013-concrete-host-sync-facts.md) | Concrete hosts own synchronous system/storage facts | Amended | Refines 0011, 0012; amended by 0016 |
 | [0016](./0016-pure-js-bridge-host-handle.md) | Pure JS bridge with a host-injected communication handle | Extended | Consolidates former 0014 & 0015; extended by 0037 |
+| [0038](./0038-renderer-component-decoupling-and-host-composition.md) | Renderer/component decoupling and standalone host composition layer (`tiny-host`) | Active | Extends 0012, 0035 |
 
 ## 运行时语义、事件、WXS 与兼容面
 

@@ -125,26 +125,20 @@ The core runtime does not own UI. The service logic tree only emits semantic
 built-in tags; the host render tree turns them into real components:
 
 ```ts
-import { bootTreeThread } from '@tiny-devkit/runtime'
-import { connectHostBridge } from '@tiny-devkit/bridge'
-import { createGlassRenderEntry } from '@tiny-devkit/host-web'
+import { bootHostWebView, createWebViewRenderEntry } from '@tiny-devkit/host-kit/webview'
 
-const entry = createGlassRenderEntry({ container: document.getElementById('app') })
+const entry = createWebViewRenderEntry({ container: document.getElementById('app')! })
 entry.prepare()
-globalThis.__TINY_HOST_BRIDGE__ = hostBridge
-const connection = connectHostBridge({
-  localRole: 'render',
-  peerRole: 'host',
-  capabilities: { role: 'render', mode: 'tree' },
-})
-bootTreeThread({ connection, renderer: entry.createRenderer() })
+bootHostWebView({ transport, renderer: entry.createRenderer() })
 ```
 
-`@tiny-devkit/components-web` (`components/web`) provides the built-in
-definitions (`tiny-*` host nodes, behaviors, templates, and CSS) consumed by
-the web render tree in `@tiny-devkit/host-web`. Built-in CSS stays host-owned. A native host implements
-the same `TreeRenderer` contract with native views and can ignore the web
-package entirely.
+`@tiny-devkit/renderer-webview` (`renderers/webview`) owns the component-agnostic
+DOM `TreeRenderer`, while `@tiny-devkit/components-web` (`components/web`)
+provides the built-in definitions (`tiny-*` host nodes, behaviors, templates,
+and CSS) via `createWebBuiltinComponentProvider()`. Host composition layers
+(`@tiny-devkit/host-kit/webview`) combine them once for both Web and native
+WebView hosts. A Skyline or custom native host can ignore both Web packages
+entirely.
 
 ## Mini-program APIs
 
@@ -206,19 +200,12 @@ app-root absolute. Browser hosts need real URLs, so the web render tree accepts
 a host resolver:
 
 ```ts
-import { bootTreeThread, resolveAssetReference } from '@tiny-devkit/runtime'
-import { connectHostBridge } from '@tiny-devkit/bridge'
-import { createGlassRenderTree } from '@tiny-devkit/host-web'
+import { resolveAssetReference } from '@tiny-devkit/runtime'
+import { bootHostWebView, createWebViewRenderTree } from '@tiny-devkit/host-kit/webview'
 
-globalThis.__TINY_HOST_BRIDGE__ = hostBridge
-const connection = connectHostBridge({
-  localRole: 'render',
-  peerRole: 'host',
-  capabilities: { role: 'render', mode: 'tree' },
-})
-bootTreeThread({
-  connection,
-  renderer: createGlassRenderTree({
+bootHostWebView({
+  transport,
+  renderer: createWebViewRenderTree({
     container: document.getElementById('app')!,
     resolveAssetUrl: (src, sourcePath) => {
       const reference = resolveAssetReference(sourcePath ?? '', src)
