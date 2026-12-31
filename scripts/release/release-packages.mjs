@@ -26,6 +26,7 @@ const CORE_PACKAGE_DIRS = [
   'packages/api',
   'packages/runtime',
   'components/behaviors',
+  'renderers/webview',
   'components/web',
   'components/skyline',
   'native/host-core-wasm',

@@ -5,6 +5,7 @@
 import type { RuntimeCompatibilityConfig } from './compatibility.js'
 import { TINY_ENGINE_NAMING } from './engine-naming.js'
 
+export * from './animation.js'
 export * from './compatibility.js'
 export * from './engine-naming.js'
 export * from './builtin.js'

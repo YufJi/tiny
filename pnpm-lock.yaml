@@ -263,6 +263,9 @@ importers:
         specifier: workspace:*
         version: link:../../packages/runtime
     devDependencies:
+      '@tiny-devkit/renderer-webview':
+        specifier: workspace:*
+        version: link:../../renderers/webview
       '@tiny-devkit/stylesheet-compiler':
         specifier: workspace:*
         version: link:../../packages/stylesheet-compiler
@@ -481,6 +484,34 @@ importers:
       vite:
         specifier: ^5.4.21
         version: 5.4.21(@types/node@22.20.1)
+      vitest:
+        specifier: ^1.6.1
+        version: 1.6.1(@types/node@22.20.1)
+
+  renderers/webview:
+    dependencies:
+      '@tiny-devkit/bridge':
+        specifier: workspace:*
+        version: link:../../packages/bridge
+      '@tiny-devkit/css-units':
+        specifier: workspace:*
+        version: link:../../packages/css-units
+      '@tiny-devkit/manifest':
+        specifier: workspace:*
+        version: link:../../packages/manifest
+      '@tiny-devkit/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      '@tiny-devkit/template-compiler':
+        specifier: workspace:*
+        version: link:../../packages/template-compiler
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.1
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
       vitest:
         specifier: ^1.6.1
         version: 1.6.1(@types/node@22.20.1)

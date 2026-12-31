@@ -1,6 +1,7 @@
 packages:
   - 'packages/*'
   - 'components/*'
+  - 'renderers/webview'
   - 'native/host-core-wasm'
   - 'native/skyline-css-wasm'
 verifyDepsBeforeRun: false

@@ -29,6 +29,7 @@ const CORE_JS_PACKAGE_DIRS = [
   'components/behaviors',
   'components/web',
   'components/skyline',
+  'renderers/webview',
   'native/host-core-wasm',
   'native/skyline-css-wasm',
 ]
@@ -43,8 +44,11 @@ const CORE_RUST_CRATE_DIRS = [
 ]
 
 const FORBIDDEN_PACKAGES = new Set([
+  '@tiny-devkit/host-kit',
+  '@tiny-devkit/host-native',
   '@tiny-devkit/host-web',
   '@tiny-devkit/host-ios',
+  '@tiny-devkit/host-android',
   '@tiny-devkit/web-sdk',
   '@tiny-devkit/cli',
   '@tiny-devkit/devtool-simulator',
@@ -57,6 +61,7 @@ const FORBIDDEN_PACKAGES = new Set([
 
 const FORBIDDEN_ROOT_PREFIXES = [
   'hosts/',
+  'host-native/',
   'sdks/',
   'apps/',
   'tools/',
@@ -228,6 +233,7 @@ if (fs.existsSync(path.join(rootDir, 'sdks/flutter'))) {
 // 4. Assert no host/tooling/site/test directories live in the pure core repository.
 for (const forbiddenDir of [
   'hosts',
+  'host-native',
   'sdks',
   'apps',
   'tools',
@@ -239,6 +245,41 @@ for (const forbiddenDir of [
 ]) {
   if (fs.existsSync(path.join(rootDir, forbiddenDir))) {
     violations.push(`${forbiddenDir}/ must not exist in the pure core repository tiny-devkit/tiny`)
+  }
+}
+
+// 5. Enforce renderer/component decoupling: `renderers/webview` is pure DOM rendering
+//    and must never depend on concrete component libraries or `@tiny-devkit/api`.
+const webviewRendererPkg = JSON.parse(
+  fs.readFileSync(path.join(rootDir, 'renderers/webview/package.json'), 'utf8'),
+)
+for (const section of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
+  for (const dep of Object.keys(webviewRendererPkg[section] ?? {})) {
+    if (
+      dep === '@tiny-devkit/components-web'
+      || dep === '@tiny-devkit/components-skyline'
+      || dep === '@tiny-devkit/api'
+    ) {
+      violations.push(
+        `renderers/webview/package.json: ${section} must not depend on "${dep}" (compose in host-native / host-web)`,
+      )
+    }
+  }
+}
+for (const file of collectSourceFiles(path.join(rootDir, 'renderers/webview/src'))) {
+  const relFile = toPosix(path.relative(rootDir, file))
+  const source = fs.readFileSync(file, 'utf8')
+  for (const specifier of readSpecifiers(source)) {
+    if (
+      specifier === '@tiny-devkit/components-web'
+      || specifier.startsWith('@tiny-devkit/components-web/')
+      || specifier === '@tiny-devkit/components-skyline'
+      || specifier.startsWith('@tiny-devkit/components-skyline/')
+      || specifier === '@tiny-devkit/api'
+      || specifier.startsWith('@tiny-devkit/api/')
+    ) {
+      violations.push(`${relFile}: renderers/webview must not import "${specifier}" (inject via WebViewBuiltinComponentProvider)`)
+    }
   }
 }
 

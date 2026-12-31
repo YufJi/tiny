@@ -1,0 +1,35 @@
+{
+  "name": "@tiny-devkit/renderer-webview",
+  "version": "0.0.1",
+  "description": "Shared WebView/DOM glass-easel render tree, event compositor, and page lifecycle bridge for Tiny",
+  "files": ["dist"],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "prebuild": "rm -rf dist",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@tiny-devkit/bridge": "workspace:*",
+    "@tiny-devkit/css-units": "workspace:*",
+    "@tiny-devkit/manifest": "workspace:*",
+    "@tiny-devkit/runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "@tiny-devkit/template-compiler": "workspace:*",
+    "@types/node": "^22.0.0",
+    "typescript": "^6.0.3",
+    "vitest": "^1.6.1"
+  }
+}

@@ -32,6 +32,7 @@
     "@tiny-devkit/runtime": "workspace:*"
   },
   "devDependencies": {
+    "@tiny-devkit/renderer-webview": "workspace:*",
     "@tiny-devkit/stylesheet-compiler": "workspace:*",
     "@tiny-devkit/template-compiler": "workspace:*",
     "@types/node": "^22.0.0",

@@ -12,4 +12,5 @@ export default defineWorkspace([
   'packages/wxs-runtime/vitest.config.ts',
   'components/web/vitest.config.ts',
   'components/skyline/vitest.config.ts',
+  'renderers/webview/vitest.config.ts',
 ])

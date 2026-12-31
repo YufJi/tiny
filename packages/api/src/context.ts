@@ -53,6 +53,8 @@ export type CanvasNodeHandle = {
   width: number
   height: number
   getContext: (type: string, options?: unknown) => unknown
+  'requestAnimationFrame': (callback: (timestamp: number) => void) => number
+  'cancelAnimationFrame': (handle: number) => void
   createImage?: () => unknown
   toDataURL?: (type?: string, quality?: number) => string
 }
