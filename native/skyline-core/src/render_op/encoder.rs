@@ -231,6 +231,11 @@ impl RenderOpEncoder {
                 max_lines,
                 color,
                 font_family,
+                padding_left,
+                padding_top,
+                padding_right,
+                padding_bottom,
+                text_decoration,
             } => {
                 self.u8(RenderOpCode::SetTextContent as u8);
                 self.u32(*node_id);
@@ -240,11 +245,17 @@ impl RenderOpEncoder {
                 self.u16(*font_weight);
                 self.u8(*font_style as u8);
                 self.u8(*text_align as u8);
-                let flags = (u8::from(*ellipsis)) | (u8::from(*nowrap) << 1);
+                let flags = (u8::from(*ellipsis))
+                    | (u8::from(*nowrap) << 1)
+                    | ((*text_decoration & 0x7) << 2);
                 self.u8(flags);
                 self.u32(*max_lines);
                 self.rgba(*color);
                 self.str(font_family);
+                self.f32(*padding_left);
+                self.f32(*padding_top);
+                self.f32(*padding_right);
+                self.f32(*padding_bottom);
             }
             RenderOp::SetRichTextContent {
                 node_id,
@@ -254,6 +265,10 @@ impl RenderOpEncoder {
                 ellipsis,
                 nowrap,
                 max_lines,
+                padding_left,
+                padding_top,
+                padding_right,
+                padding_bottom,
             } => {
                 self.u8(RenderOpCode::SetRichTextContent as u8);
                 self.u32(*node_id);
@@ -266,12 +281,17 @@ impl RenderOpEncoder {
                     self.u16(run.font_weight);
                     self.u8(run.font_style as u8);
                     self.str(&run.font_family);
+                    self.u8(run.text_decoration);
                 }
                 self.f32(*line_height);
                 self.u8(*text_align as u8);
                 let flags = (u8::from(*ellipsis)) | (u8::from(*nowrap) << 1);
                 self.u8(flags);
                 self.u32(*max_lines);
+                self.f32(*padding_left);
+                self.f32(*padding_top);
+                self.f32(*padding_right);
+                self.f32(*padding_bottom);
             }
             RenderOp::SetImageProps { node_id, src, mode } => {
                 self.u8(RenderOpCode::SetImageProps as u8);
@@ -287,8 +307,13 @@ impl RenderOpEncoder {
                 password,
                 disabled,
                 focused,
+                auto_height,
+                adjust_position,
+                input_type,
+                confirm_type,
                 max_length,
                 font_size,
+                line_height,
                 color,
                 placeholder_color,
                 padding_left,
@@ -303,10 +328,15 @@ impl RenderOpEncoder {
                 let flags = (u8::from(*multiline))
                     | (u8::from(*password) << 1)
                     | (u8::from(*disabled) << 2)
-                    | (u8::from(*focused) << 3);
+                    | (u8::from(*focused) << 3)
+                    | (u8::from(*auto_height) << 4)
+                    | (u8::from(*adjust_position) << 5);
                 self.u8(flags);
+                self.u8(*input_type);
+                self.u8(*confirm_type);
                 self.i32(*max_length);
                 self.f32(*font_size);
+                self.f32(*line_height);
                 self.rgba(*color);
                 self.rgba(*placeholder_color);
                 self.f32(*padding_left);

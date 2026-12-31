@@ -139,11 +139,18 @@ class RenderOpEncoder {
         _u16(op.fontWeight);
         _u8(op.fontStyle.code);
         _u8(op.textAlign.code);
-        final flags = (op.ellipsis ? 1 : 0) | (op.nowrap ? 2 : 0);
+        final flags =
+            (op.ellipsis ? 1 : 0) |
+            (op.nowrap ? 2 : 0) |
+            ((op.textDecoration & 0x7) << 2);
         _u8(flags);
         _u32(op.maxLines);
         _rgba(op.color);
         _str(op.fontFamily);
+        _f32(op.paddingLeft);
+        _f32(op.paddingTop);
+        _f32(op.paddingRight);
+        _f32(op.paddingBottom);
       case SetRichTextContentOp():
         _u8(RenderOpCode.setRichTextContent);
         _u32(op.nodeId);
@@ -155,12 +162,17 @@ class RenderOpEncoder {
           _u16(run.fontWeight);
           _u8(run.fontStyle.code);
           _str(run.fontFamily);
+          _u8(run.textDecoration);
         }
         _f32(op.lineHeight);
         _u8(op.textAlign.code);
         final flags = (op.ellipsis ? 1 : 0) | (op.nowrap ? 2 : 0);
         _u8(flags);
         _u32(op.maxLines);
+        _f32(op.paddingLeft);
+        _f32(op.paddingTop);
+        _f32(op.paddingRight);
+        _f32(op.paddingBottom);
       case SetImagePropsOp():
         _u8(RenderOpCode.setImageProps);
         _u32(op.nodeId);
@@ -175,10 +187,15 @@ class RenderOpEncoder {
             (op.multiline ? 1 : 0) |
             (op.password ? 2 : 0) |
             (op.disabled ? 4 : 0) |
-            (op.focused ? 8 : 0);
+            (op.focused ? 8 : 0) |
+            (op.autoHeight ? 16 : 0) |
+            (op.adjustPosition ? 32 : 0);
         _u8(flags);
+        _u8(op.inputType);
+        _u8(op.confirmType);
         _i32(op.maxLength);
         _f32(op.fontSize);
+        _f32(op.lineHeight);
         _rgba(op.color);
         _rgba(op.placeholderColor);
         _f32(op.paddingLeft);

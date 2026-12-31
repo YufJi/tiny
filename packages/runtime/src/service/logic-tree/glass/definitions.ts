@@ -38,7 +38,10 @@ export type BuiltinComponentProvider = {
   attach(
     componentSpace: glassEasel.ComponentSpace,
     using: Record<string, string | glassEasel.GeneralComponentDefinition>,
-    context: { renderer: 'webview' | 'skyline' },
+    context: {
+      renderer: 'webview' | 'skyline'
+      createSelectorQuery?: (component: glassEasel.GeneralComponent) => unknown
+    },
   ): void
   /** Optional default UA stylesheets prepended ahead of user `app.wxss`. */
   defaultStyles?(context: { renderer: 'webview' | 'skyline' }): SkylineStyleSheetPayload[]
@@ -53,6 +56,12 @@ export type BuiltinComponentProvider = {
     detail: unknown
     listenerReturn?: unknown
   }): void
+  /**
+   * Optional hook invoked for `worklet:*` template bindings on native elements
+   * (e.g. `<scroll-view worklet:onscrollupdate="handleScroll">`), where
+   * glass-easel's default `R.wl` only triggers `workletChange` on components.
+   */
+  onWorkletAttribute?(element: glassEasel.Element, name: string, value: unknown): void
 }
 import type { TemplateRegistry } from '../../../shared/template'
 import type { GlassStyleRegistry } from './styles'
@@ -300,9 +309,15 @@ export class GlassDefinitionRegistry {
       isSkyline,
     )
     if (isSkyline) {
-      this.host.builtinComponents?.attach(this.host.componentSpace, using, { renderer: 'skyline' })
+      this.host.builtinComponents?.attach(this.host.componentSpace, using, {
+        renderer: 'skyline',
+        createSelectorQuery: this.host.logicQueryFactory,
+      })
     } else {
-      this.host.builtinComponents?.attach(this.host.componentSpace, using, { renderer: 'webview' })
+      this.host.builtinComponents?.attach(this.host.componentSpace, using, {
+        renderer: 'webview',
+        createSelectorQuery: this.host.logicQueryFactory,
+      })
     }
     const pagePlaceholders = readComponentPlaceholders(effective)
     for (const tag of Object.values(pagePlaceholders)) {
@@ -318,7 +333,7 @@ export class GlassDefinitionRegistry {
       .defineWithMethodCaller(page.path)
       .template({
         groupList: this.host.templates.groupList,
-        content: (name = '') => this.host.templates.content(page.path, name),
+        content: this.createTemplateContent(page.path, isSkyline),
       })
       .data(() => adapter.pageInitialData.get(page.path) ?? {})
       .usingComponents(using as never)
@@ -390,9 +405,15 @@ export class GlassDefinitionRegistry {
       }),
     )
     if (isSkyline) {
-      this.host.builtinComponents?.attach(this.host.componentSpace, using, { renderer: 'skyline' })
+      this.host.builtinComponents?.attach(this.host.componentSpace, using, {
+        renderer: 'skyline',
+        createSelectorQuery: this.host.logicQueryFactory,
+      })
     } else {
-      this.host.builtinComponents?.attach(this.host.componentSpace, using, { renderer: 'webview' })
+      this.host.builtinComponents?.attach(this.host.componentSpace, using, {
+        renderer: 'webview',
+        createSelectorQuery: this.host.logicQueryFactory,
+      })
     }
     // Glass-easel owns the async-component lifecycle: a placeholder definition
     // is rendered until `defineComponent(path)` happens, then the placeholder
@@ -433,7 +454,7 @@ export class GlassDefinitionRegistry {
       })
       .template({
         groupList: this.host.templates.groupList,
-        content: (name = '') => this.host.templates.content(schema.path, name),
+        content: this.createTemplateContent(schema.path, isSkyline),
       })
       .data(() => cloneDataValue({
         ...(schema.data as Record<string, unknown>),
@@ -481,9 +502,8 @@ export class GlassDefinitionRegistry {
       })
     if (logicDefinition) {
       const methods = Object.fromEntries(
-        [...logicDefinition.methods].map(([name, method]) => [
-          name,
-          function (this: unknown, ...args: unknown[]) {
+        [...logicDefinition.methods].map(([name, method]) => {
+          const wrapped = function (this: unknown, ...args: unknown[]) {
             const event = args[0]
             const touch = adapter.host.logicTouchState?.()
             if (
@@ -497,8 +517,18 @@ export class GlassDefinitionRegistry {
               }
             }
             return (method as (...inner: unknown[]) => unknown).apply(this, args)
-          },
-        ]),
+          }
+          const src = method as unknown as Record<string, unknown>
+          if (src.__worklet) {
+            Object.assign(wrapped, {
+              __worklet: src.__worklet,
+              __workletHash: src.__workletHash,
+              asString: src.asString,
+              _closure: src._closure,
+            })
+          }
+          return [name, wrapped]
+        }),
       ) as Record<string, (...args: unknown[]) => unknown>
       const resolveSelf = (self: glassEasel.GeneralComponent): glassEasel.GeneralComponent => (
         adapter.host.resolveMethodCaller(self) ?? self
@@ -903,6 +933,33 @@ export class GlassDefinitionRegistry {
       fields[name] = value
     }
     return fields
+  }
+
+  private createTemplateContent(
+    path: string,
+    isSkyline: boolean,
+  ): (name?: string) => unknown {
+    const onWorkletAttribute = isSkyline ? this.host.builtinComponents?.onWorkletAttribute : undefined
+    if (!onWorkletAttribute) {
+      return (name = '') => this.host.templates.content(path, name)
+    }
+    return (name = '') => {
+      const procGen = this.host.templates.content(path, name)
+      if (typeof procGen !== 'function') return procGen
+      return (R: Record<string, unknown>, ...rest: unknown[]) => {
+        if (R && typeof R.wl === 'function' && !(R as { __tinyWlWrapped?: boolean }).__tinyWlWrapped) {
+          const origWl = R.wl as (node: unknown, attrName: string, value: unknown) => void
+          R.wl = (node: unknown, attrName: string, value: unknown) => {
+            origWl.call(R, node, attrName, value)
+            if (node && !(node instanceof glassEasel.Component)) {
+              onWorkletAttribute(node as glassEasel.Element, attrName, value)
+            }
+          }
+          ;(R as { __tinyWlWrapped?: boolean }).__tinyWlWrapped = true
+        }
+        return (procGen as (...args: unknown[]) => unknown)(R, ...rest)
+      }
+    }
   }
 
   private logicPageMethods(

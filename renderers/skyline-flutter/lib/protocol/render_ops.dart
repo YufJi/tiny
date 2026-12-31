@@ -162,6 +162,11 @@ final class SetTextContentOp extends RenderOp {
     required this.maxLines,
     required this.color,
     required this.fontFamily,
+    this.paddingLeft = 0,
+    this.paddingTop = 0,
+    this.paddingRight = 0,
+    this.paddingBottom = 0,
+    this.textDecoration = 0,
   });
   final int nodeId;
   final String text;
@@ -175,6 +180,11 @@ final class SetTextContentOp extends RenderOp {
   final int maxLines;
   final RgbaColor color;
   final String fontFamily;
+  final double paddingLeft;
+  final double paddingTop;
+  final double paddingRight;
+  final double paddingBottom;
+  final int textDecoration;
 }
 
 final class SetRichTextContentOp extends RenderOp {
@@ -186,6 +196,10 @@ final class SetRichTextContentOp extends RenderOp {
     required this.ellipsis,
     required this.nowrap,
     required this.maxLines,
+    this.paddingLeft = 0,
+    this.paddingTop = 0,
+    this.paddingRight = 0,
+    this.paddingBottom = 0,
   });
   final int nodeId;
   final List<RichTextRunOp> runs;
@@ -194,6 +208,10 @@ final class SetRichTextContentOp extends RenderOp {
   final bool ellipsis;
   final bool nowrap;
   final int maxLines;
+  final double paddingLeft;
+  final double paddingTop;
+  final double paddingRight;
+  final double paddingBottom;
 }
 
 final class SetImagePropsOp extends RenderOp {
@@ -212,8 +230,13 @@ final class SetInputPropsOp extends RenderOp {
     required this.password,
     required this.disabled,
     required this.focused,
+    this.autoHeight = false,
+    this.adjustPosition = true,
+    this.inputType = 0,
+    this.confirmType = 0,
     required this.maxLength,
     required this.fontSize,
+    this.lineHeight = 0.0,
     required this.color,
     this.placeholderColor = const RgbaColor(153, 153, 153, 255),
     this.paddingLeft = 0.0,
@@ -228,8 +251,13 @@ final class SetInputPropsOp extends RenderOp {
   final bool password;
   final bool disabled;
   final bool focused;
+  final bool autoHeight;
+  final bool adjustPosition;
+  final int inputType;
+  final int confirmType;
   final int maxLength;
   final double fontSize;
+  final double lineHeight;
   final RgbaColor color;
   final RgbaColor placeholderColor;
   final double paddingLeft;

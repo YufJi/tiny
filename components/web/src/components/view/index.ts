@@ -19,8 +19,8 @@ export function defineView(ctx: BuiltinContext): BuiltinDefinition {
     behaviors: [ctx.behaviors.base, ctx.behaviors.hover, ctx.behaviors.reload],
     properties: {
       inline: { type: Boolean, value: false },
-      hoverClass: { type: String, value: 'none' },
-      hover: { type: Boolean, value: false },
+      hoverClass: { type: String, value: 'none', observer: 'hoverClassChange' },
+      hover: { type: Boolean, value: false, observer: 'hoverChanged' },
       sessionFrom: { type: String, value: 'wxapp' },
     },
     options: ctx.hostOptions('view'),

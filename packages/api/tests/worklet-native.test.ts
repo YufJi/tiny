@@ -72,4 +72,25 @@ describe('Native UI-thread Worklet host bridge', () => {
     expect(setTimeoutSpy).not.toHaveBeenCalled()
     setTimeoutSpy.mockRestore()
   })
+
+  test('falls back to JS SharedValue driver when nativeHost.createShared returns 0 (e.g. WebView page)', () => {
+    const nativeHost: NativeWorkletHost = {
+      createShared: () => 0,
+      getShared: vi.fn(() => 999),
+      setShared: vi.fn(),
+      startAnimation: vi.fn(),
+      cancelAnimation: vi.fn(),
+      registerStyleMapper: vi.fn(() => 0),
+      unregisterStyleMapper: vi.fn(),
+    }
+    const { worklet } = createWorkletApi(nativeHost) as unknown as {
+      worklet: { shared<T>(init: T): { value: T; __tinySharedId?: number } }
+    }
+    const v = worklet.shared(5)
+    expect(v.__tinySharedId).toBeUndefined()
+    expect(v.value).toBe(5)
+    v.value = 42
+    expect(v.value).toBe(42)
+    expect(nativeHost.setShared).not.toHaveBeenCalled()
+  })
 })

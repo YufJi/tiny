@@ -82,7 +82,11 @@ class SkylineNodeRegistry {
       switch (op) {
         case CreateNodeOp():
           final existing = _nodes.remove(op.nodeId);
-          existing?.dispose();
+          if (existing != null) {
+            _detachFromParent(existing);
+            existing.removeAll();
+            existing.dispose();
+          }
           _nodes[op.nodeId] = RenderSkylineBox(
             nodeId: op.nodeId,
             kind: op.kind,
@@ -97,9 +101,10 @@ class SkylineNodeRegistry {
           _heroNodes.remove(op.nodeId);
           onNodeDisposed?.call(op.nodeId);
           if (removed != null) {
-            if (removed.parent is RenderSkylineBox) {
-              (removed.parent! as RenderSkylineBox).remove(removed);
-            }
+            _detachFromParent(removed);
+            // Detach all child RenderObjects before disposing so a subsequent
+            // DisposeNodeOp for a descendant never mutates a disposed parent.
+            removed.removeAll();
             if (_rootNodeId == op.nodeId) {
               _rootNodeId = null;
               onRootChanged?.call(null, null);
@@ -272,8 +277,17 @@ class SkylineNodeRegistry {
         case SetInputPropsOp():
           final node = _nodes[op.nodeId];
           if (node != null) {
-            final bool wasFocused = node.inputProps?.focused == true;
+            final prev = node.inputProps;
+            final bool wasFocused = prev?.focused == true;
             node.setInputProps(op);
+            if (op.multiline &&
+                op.autoHeight &&
+                (prev == null ||
+                    prev.value != op.value ||
+                    prev.placeholder != op.placeholder ||
+                    !prev.autoHeight)) {
+              needsLayout = true;
+            }
             if (op.focused != wasFocused) {
               onInputFocusRequested?.call(op.nodeId, op.focused);
             }
@@ -431,7 +445,7 @@ class SkylineNodeRegistry {
 
   void _detachFromParent(RenderSkylineBox child) {
     final parent = child.parent;
-    if (parent is RenderSkylineBox) {
+    if (parent is RenderSkylineBox && !parent.isDisposed) {
       parent.remove(child);
     }
   }
@@ -439,8 +453,9 @@ class SkylineNodeRegistry {
   void dispose() {
     onRootChanged?.call(null, null);
     for (final node in _nodes.values) {
-      if (!node.isDisposed && node.parent is RenderSkylineBox) {
-        (node.parent! as RenderSkylineBox).remove(node);
+      if (!node.isDisposed) {
+        _detachFromParent(node);
+        node.removeAll();
       }
     }
     for (final node in _nodes.values) {

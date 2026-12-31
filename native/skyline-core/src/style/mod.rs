@@ -184,6 +184,8 @@ pub struct ResolvedVisualStyle {
     pub text_align: String,
     pub ellipsis: bool,
     pub nowrap: bool,
+    pub line_clamp: u32,
+    pub text_decoration: u8,
 }
 
 impl Default for ResolvedVisualStyle {
@@ -222,6 +224,8 @@ impl Default for ResolvedVisualStyle {
             text_align: "left".into(),
             ellipsis: false,
             nowrap: false,
+            line_clamp: 0,
+            text_decoration: 0,
         }
     }
 }
@@ -337,14 +341,15 @@ impl StyleEngine {
                     };
                     let scope = sheet.scope_id.and_then(NonZeroUsize::new);
                     let resolved_content = css_vars::substitute_css_variables(&sheet.content, &css_vars);
+                    let normalized = bincode::normalize_skyline_css(&resolved_content);
                     // `float-pigment-css 0.10.5` treats `:host` in a `scope = None` (global) sheet
                     // as matching every node in the tree (e.g. WeUI's `:host { width: 100% }` in
                     // `app.wxss` stretches every inner element). Keep `:host` scoped to components only.
                     if scope.is_none() {
-                        let sanitized = bincode::sanitize_global_host_selector(&resolved_content);
+                        let sanitized = bincode::sanitize_global_host_selector(normalized.as_ref());
                         resource.add_source(&key, sanitized.as_ref());
                     } else {
-                        resource.add_source(&key, &resolved_content);
+                        resource.add_source(&key, normalized.as_ref());
                     }
                     group.append_from_resource(&resource, &key, scope);
                 }

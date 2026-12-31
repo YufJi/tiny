@@ -48,7 +48,15 @@ impl SkylinePage {
         for (id, node) in &self.nodes {
             let is_text_leaf = node.kind == ShadowNodeKind::Text;
             let is_rich_root = node.kind == ShadowNodeKind::Element && node.tag == "text";
-            if !(is_text_leaf || is_rich_root) {
+            let is_auto_height_textarea = node.kind == ShadowNodeKind::Element
+                && node.tag == "textarea"
+                && node
+                    .attributes
+                    .get("auto-height")
+                    .or_else(|| node.attributes.get("autoHeight"))
+                    .map(is_truthy_attr)
+                    .unwrap_or(false);
+            if !(is_text_leaf || is_rich_root || is_auto_height_textarea) {
                 continue;
             }
             if !full_remeasure && !node.text_measure_dirty {
@@ -58,8 +66,10 @@ impl SkylinePage {
                 continue;
             };
             let num_id = node.numeric_id;
-            let max_lines = attr_u64(&node.attributes, &["max-lines", "maxLines"], 0);
+            let attr_max = attr_u64(&node.attributes, &["max-lines", "maxLines"], 0);
+            let max_lines = if attr_max > 0 { attr_max } else { node.visual.line_clamp as u64 };
             let line_height = node.visual.line_height;
+            let allow_max_content_wrap = (is_text_leaf || is_rich_root) && !node.visual.nowrap;
             let m = std::rc::Rc::clone(&shared_measurer);
             let last_size = std::rc::Rc::new(std::cell::Cell::new((node.width, node.height)));
             let last_size_writer = std::rc::Rc::clone(&last_size);
@@ -72,7 +82,7 @@ impl SkylinePage {
                       h_mode,
                       _min_w,
                       _min_h,
-                      _max_cw,
+                      max_cw,
                       _max_ch| {
                     let limit_w = match w_mode {
                         MeasureMode::Undefined => None,
@@ -80,6 +90,16 @@ impl SkylinePage {
                             let w = max_w.to_f32();
                             if w.is_finite() && w >= 0.0 && w < 1e6 {
                                 Some(w)
+                            } else if allow_max_content_wrap && matches!(w_mode, MeasureMode::AtMost) {
+                                // `float-pigment-layout` passes the containing block's available
+                                // content width in `max_content_width` when `align-items: center`
+                                // or block flow measures a wrapping text node without `max-width`.
+                                let cw = max_cw.to_f32();
+                                if cw.is_finite() && cw > 0.0 && cw < 1e6 {
+                                    Some(cw)
+                                } else {
+                                    None
+                                }
                             } else {
                                 None
                             }

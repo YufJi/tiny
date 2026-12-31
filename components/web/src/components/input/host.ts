@@ -24,6 +24,7 @@ export type InputHostRuntime = {
   __unsubscribeActivation?: () => void
   __unregisterReturnTarget?: () => void
   _selection?: { start: number; end: number }
+  _recentInputs?: Array<{ value: string; ts: number }>
 }
 
 export type InputHostElement = HTMLElement & {

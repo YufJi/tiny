@@ -23,6 +23,7 @@ export type TextareaHostRuntime = {
   __unsubscribeOutsideTouch?: () => void
   __unsubscribeActivation?: () => void
   __unregisterReturnTarget?: () => void
+  _recentInputs?: Array<{ value: string; ts: number }>
 }
 
 export type TextareaHostElement = HTMLElement & {

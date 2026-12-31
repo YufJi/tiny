@@ -275,4 +275,76 @@ void main() {
 
     controller.dispose();
   });
+
+  testWidgets('Disposing parent before child detaches cleanly and still triggers relayout', (
+    WidgetTester tester,
+  ) async {
+    var collapsed = false;
+    final controller = SkylinePageController(
+      calculateLayout: (int rootId, double availW, double availH) => <SkylineLayoutRect>[
+        SkylineLayoutRect(nodeId: 1, left: 0, top: 0, width: availW, height: availH),
+        SkylineLayoutRect(nodeId: 2, left: 16, top: 16, width: availW - 32, height: collapsed ? 22 : 56),
+        if (!collapsed) ...<SkylineLayoutRect>[
+          SkylineLayoutRect(nodeId: 3, left: 0, top: 0, width: availW - 32, height: 56),
+          SkylineLayoutRect(nodeId: 4, left: 0, top: 0, width: availW - 32, height: 56),
+        ],
+        SkylineLayoutRect(
+          nodeId: 5,
+          left: 16,
+          top: collapsed ? 46 : 80,
+          width: 120,
+          height: 36,
+        ),
+      ],
+    );
+
+    controller.applyOps(const <RenderOp>[
+      CreateNodeOp(nodeId: 1, kind: RenderNodeKind.view),
+      CreateNodeOp(nodeId: 2, kind: RenderNodeKind.view),
+      CreateNodeOp(nodeId: 3, kind: RenderNodeKind.view),
+      CreateNodeOp(nodeId: 4, kind: RenderNodeKind.text),
+      CreateNodeOp(nodeId: 5, kind: RenderNodeKind.view),
+      AppendChildOp(parent: 1, child: 2),
+      AppendChildOp(parent: 2, child: 3),
+      AppendChildOp(parent: 3, child: 4),
+      AppendChildOp(parent: 1, child: 5),
+      SetRootOp(nodeId: 1),
+    ]);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SizedBox(
+            width: 375,
+            height: 400,
+            child: SkylinePageSurface(controller: controller),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(controller.registry[2]!.size, const Size(343, 56));
+    expect((controller.registry[5]!.parentData! as BoxParentData).offset, const Offset(16, 80));
+
+    // Deliberately dispose parent (3) before child (4) without an explicit RemoveChildOp(3, 4),
+    // verifying node_registry does not throw "A disposed RenderObject was mutated" and still
+    // delivers onLayoutDirty so sibling (5) moves up to match Rust layout.
+    collapsed = true;
+    controller.applyOps(const <RenderOp>[
+      RemoveChildOp(parent: 2, child: 3),
+      DisposeNodeOp(nodeId: 3),
+      DisposeNodeOp(nodeId: 4),
+      MarkLayoutDirtyOp(nodeId: 1),
+    ]);
+    await tester.pump();
+
+    expect(controller.registry[3], isNull);
+    expect(controller.registry[4], isNull);
+    expect(controller.registry[2]!.size, const Size(343, 22));
+    expect((controller.registry[5]!.parentData! as BoxParentData).offset, const Offset(16, 46));
+
+    controller.dispose();
+  });
 }

@@ -78,7 +78,7 @@ impl SkylinePage {
             .unwrap_or(false);
         let space = attr_string(&root.attributes, &["space"]);
         let mut runs = Vec::new();
-        self.collect_rich_runs_inner(text_root_id, decode, space.as_deref(), &mut runs);
+        self.collect_rich_runs_inner(text_root_id, decode, space.as_deref(), 0, &mut runs);
         if let Some(first) = runs.first_mut() {
             first.text = first.text.trim_start_matches(' ').to_string();
         }
@@ -94,24 +94,29 @@ impl SkylinePage {
         node_id: &str,
         decode: bool,
         space: Option<&str>,
+        inherited_decoration: u8,
         out: &mut Vec<RichTextRunOp>,
     ) {
         let Some(node) = self.nodes.get(node_id) else {
             return;
         };
+        let effective_decoration = inherited_decoration | node.visual.text_decoration;
         if node.kind == ShadowNodeKind::Text {
             let white_space = node
                 .computed_props
                 .as_ref()
                 .map(|p| p.white_space())
                 .unwrap_or(float_pigment_css::typing::WhiteSpace::Normal);
-            let mut text = collapse_inline_whitespace(&node.text, white_space);
-            if decode {
-                text = decode_wxml_entities(&text);
-            }
+            // Match WeChat `<text>` order: apply `space` and `decode` before whitespace
+            // collapsing so consecutive `nbsp`/`ensp`/`emsp` spaces are preserved.
+            let mut text = node.text.clone();
             if let Some(sp) = space {
                 text = apply_wxml_space(&text, sp);
             }
+            if decode {
+                text = decode_wxml_entities(&text);
+            }
+            text = collapse_inline_whitespace(&text, white_space);
             if !text.is_empty() {
                 out.push(RichTextRunOp {
                     text,
@@ -120,12 +125,13 @@ impl SkylinePage {
                     font_weight: parse_font_weight_u16(&node.visual.font_weight),
                     font_style: parse_font_style_enum(&node.visual.font_style),
                     font_family: node.visual.font_family.clone(),
+                    text_decoration: effective_decoration,
                 });
             }
             return;
         }
         for child_id in &node.children {
-            self.collect_rich_runs_inner(child_id, decode, space, out);
+            self.collect_rich_runs_inner(child_id, decode, space, effective_decoration, out);
         }
     }
 
@@ -317,7 +323,28 @@ impl SkylinePage {
             "justify" => TextAlignKind::Justify,
             _ => TextAlignKind::Left,
         };
-        let max_lines = attr_u64(&node.attributes, &["max-lines", "maxLines"], 0) as u32;
+        let attr_max_lines = attr_u64(&node.attributes, &["max-lines", "maxLines"], 0) as u32;
+        let max_lines = if attr_max_lines > 0 {
+            attr_max_lines
+        } else {
+            node.visual.line_clamp
+        };
+        let (text_pad_l, text_pad_t, text_pad_r, text_pad_b) = if is_text || is_rich_root || node.is_pseudo {
+            let mq = StyleEngine::media_query_status(&self.viewport);
+            let fs = node.visual.font_size;
+            if let Some(props) = node.computed_props.as_ref() {
+                (
+                    resolve_length_px(props.padding_left_ref(), &mq, fs).unwrap_or(0.0).max(0.0),
+                    resolve_length_px(props.padding_top_ref(), &mq, fs).unwrap_or(0.0).max(0.0),
+                    resolve_length_px(props.padding_right_ref(), &mq, fs).unwrap_or(0.0).max(0.0),
+                    resolve_length_px(props.padding_bottom_ref(), &mq, fs).unwrap_or(0.0).max(0.0),
+                )
+            } else {
+                (0.0, 0.0, 0.0, 0.0)
+            }
+        } else {
+            (0.0, 0.0, 0.0, 0.0)
+        };
 
         let text_content = if is_text {
             let white_space = node
@@ -337,6 +364,11 @@ impl SkylinePage {
                 max_lines,
                 color: node.visual.color,
                 font_family: node.visual.font_family.clone(),
+                padding_left: text_pad_l,
+                padding_top: text_pad_t,
+                padding_right: text_pad_r,
+                padding_bottom: text_pad_b,
+                text_decoration: node.visual.text_decoration,
             })
         } else if node.is_pseudo {
             node.visual
@@ -355,6 +387,11 @@ impl SkylinePage {
                     max_lines,
                     color: node.visual.color,
                     font_family: node.visual.font_family.clone(),
+                    padding_left: text_pad_l,
+                    padding_top: text_pad_t,
+                    padding_right: text_pad_r,
+                    padding_bottom: text_pad_b,
+                    text_decoration: node.visual.text_decoration,
                 })
         } else {
             None
@@ -368,6 +405,10 @@ impl SkylinePage {
                 ellipsis: node.visual.ellipsis,
                 nowrap: node.visual.nowrap,
                 max_lines,
+                padding_left: text_pad_l,
+                padding_top: text_pad_t,
+                padding_right: text_pad_r,
+                padding_bottom: text_pad_b,
             })
         } else {
             None
@@ -386,19 +427,56 @@ impl SkylinePage {
         };
 
         let input_props = if node.tag == "input" || node.tag == "textarea" {
-            let input_type =
+            let input_type_str =
                 attr_string(&node.attributes, &["type"]).unwrap_or_else(|| "text".to_string());
+            let input_type: u8 = match input_type_str.as_str() {
+                "number" => 1,
+                "digit" => 2,
+                "idcard" => 3,
+                "safe-password" => 4,
+                "nickname" => 5,
+                _ => 0,
+            };
+            let confirm_type_str = attr_string(&node.attributes, &["confirm-type", "confirmType"])
+                .unwrap_or_else(|| {
+                    if node.tag == "textarea" {
+                        "return".to_string()
+                    } else {
+                        "done".to_string()
+                    }
+                });
+            let confirm_type: u8 = match confirm_type_str.as_str() {
+                "send" => 1,
+                "search" => 2,
+                "next" => 3,
+                "go" => 4,
+                "return" => 5,
+                _ => 0,
+            };
             let password = node
                 .attributes
                 .get("password")
                 .map(is_truthy_attr)
                 .unwrap_or(false)
-                || input_type == "safe-password";
+                || input_type_str == "safe-password";
             let disabled = node
                 .attributes
                 .get("disabled")
                 .map(is_truthy_attr)
                 .unwrap_or(false);
+            let auto_height = node.tag == "textarea"
+                && node
+                    .attributes
+                    .get("auto-height")
+                    .or_else(|| node.attributes.get("autoHeight"))
+                    .map(is_truthy_attr)
+                    .unwrap_or(false);
+            let adjust_position = node
+                .attributes
+                .get("adjust-position")
+                .or_else(|| node.attributes.get("adjustPosition"))
+                .map(is_truthy_attr)
+                .unwrap_or(true);
             let max_length = attr_f32(&node.attributes, &["maxlength", "maxLength"])
                 .map(|v| v as i32)
                 .unwrap_or(140);
@@ -431,8 +509,13 @@ impl SkylinePage {
                 password,
                 disabled,
                 focused: self.focused_input_id.as_deref() == Some(node.id.as_str()),
+                auto_height,
+                adjust_position,
+                input_type,
+                confirm_type,
                 max_length,
                 font_size: node.visual.font_size,
+                line_height: node.visual.line_height,
                 color: node.visual.color,
                 placeholder_color,
                 padding_left: pad_l,

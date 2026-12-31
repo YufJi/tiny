@@ -167,17 +167,21 @@ class SkylineEngineEventBridge {
           'value': value,
         });
       },
-      onInputFocusChanged: (int? nodeId) {
+      onInputFocusChanged: (int? prevNodeId, int? nextNodeId, String prevValue, String nextValue) {
         final ffi = ffiProvider();
         final windowId = windowIdProvider();
         if (ffi == null || windowId <= 0) return;
-        ffi.setInputFocused(windowId, pageId, nodeId ?? invalidNodeId);
-        ffi.dispatchEvent(
-          windowId: windowId,
-          pageId: pageId,
-          nodeId: nodeId ?? invalidNodeId,
-          eventKind: nodeId != null ? tinySkylineEvtInputFocus : tinySkylineEvtInputBlur,
-        );
+        ffi.setInputFocused(windowId, pageId, nextNodeId ?? invalidNodeId);
+        if (prevNodeId != null) {
+          _dispatchJson(pageId, prevNodeId, tinySkylineEvtInputBlur, <String, String>{
+            'value': prevValue,
+          });
+        }
+        if (nextNodeId != null) {
+          _dispatchJson(pageId, nextNodeId, tinySkylineEvtInputFocus, <String, String>{
+            'value': nextValue,
+          });
+        }
       },
       onSliverMount: (int containerId, int index) {
         final ffi = ffiProvider();

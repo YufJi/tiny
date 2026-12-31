@@ -165,11 +165,26 @@ export function createDomTextareaHost(ctx: BuiltinContext): TextareaHostMethods 
     syncKeyboardValue(this: TextareaHostComponent, _cursorOverride?: number): void {
       // The native `<textarea>` displays its value property, not the `value`
       // attribute the template binds. Keep the property in sync for initial
-      // values, programmatic setData and resets.
+      // values, programmatic setData and resets while ignoring stale async
+      // echoes of recent user keystrokes.
       const element = this.textareaElement()
       if (!element) return
       const next = String(this.data.value ?? '')
-      if (element.value !== next) element.value = next
+      if (element.value === next) return
+      const instance = textareaRuntime(this)
+      if (!instance.__applyingHostKeyboardValue && this.isNativeFocused()) {
+        const recent = instance._recentInputs
+        if (recent && recent.length > 0) {
+          const now = Date.now()
+          const idx = recent.findIndex((entry) => entry.value === next && now - entry.ts < 1500)
+          if (idx >= 0) {
+            recent.splice(0, idx + 1)
+            return
+          }
+        }
+      }
+      instance._recentInputs = []
+      element.value = next
     },
 
     nativeViewSpec(this: TextareaHostComponent): null {
@@ -194,6 +209,10 @@ export function createDomTextareaHost(ctx: BuiltinContext): TextareaHostMethods 
       const native = this.textareaElement()
       const cursor = Number(detail.cursor ?? native?.selectionEnd ?? -1)
       const keyCode = Number(detail.keyCode ?? 0)
+      const instance = textareaRuntime(this)
+      const recent = (instance._recentInputs ??= [])
+      recent.push({ value, ts: Date.now() })
+      if (recent.length > 24) recent.splice(0, recent.length - 24)
       this.setData({ value })
       const text = String(value)
       const lineCount = text.split('\n').length
@@ -222,6 +241,7 @@ export function createDomTextareaHost(ctx: BuiltinContext): TextareaHostMethods 
 
     handleBlur(this: TextareaHostComponent, event: glassEasel.ShadowedEvent<unknown>): void {
       const value = String(valueFromEvent(event) ?? this.data.value ?? '')
+      textareaRuntime(this)._recentInputs = []
       this.setData({ value })
       const cursor = Number((event.detail as { cursor?: unknown } | undefined)?.cursor ?? -1)
       this.cancelScheduledFocus()

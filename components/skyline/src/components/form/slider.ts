@@ -1,10 +1,11 @@
 import type * as glassEasel from '@tiny-devkit/runtime/glass-easel'
 import { createSkylineTemplate, skylineBuiltinTag } from '../../runtime/template'
-import type { RegisterFn } from '../../runtime/types'
+import type { RegisterFn, SkylineComponentPorts } from '../../runtime/types'
 
 export function registerSkylineSliderComponent(
   space: glassEasel.ComponentSpace,
   register: RegisterFn,
+  ports?: SkylineComponentPorts,
 ): void {
   register(
     'slider',
@@ -27,7 +28,6 @@ export function registerSkylineSliderComponent(
             'view',
             {
               class: 'sky-slider-wrap',
-              style: disabled ? 'opacity: 0.45;' : '',
             },
             (wrap) => {
               wrap.el(
@@ -109,17 +109,19 @@ export function registerSkylineSliderComponent(
             _trackWidth?: number
             createSelectorQuery?: () => {
               select: (s: string) => {
-                boundingClientRect: (cb?: (r: { left?: number; width?: number } | null) => void) => {
-                  exec: (cb?: (res: Array<{ left?: number; width?: number } | null>) => void) => void
+                boundingClientRect: (cb?: (r: Record<string, unknown> | null) => void) => {
+                  exec: (cb?: (res: Array<Record<string, unknown> | null>) => void) => void
                 }
               }
             }
           }
-          if (typeof self.createSelectorQuery !== 'function') {
+          const query = ports?.getCreateSelectorQuery?.()?.(this)
+            ?? (typeof self.createSelectorQuery === 'function' ? self.createSelectorQuery() : undefined)
+          if (!query) {
             onMeasured?.(self._trackLeft ?? 0, self._trackWidth ?? 240)
             return
           }
-          self.createSelectorQuery().select('#sky-slider-touch').boundingClientRect().exec((res) => {
+          query.select('#sky-slider-touch').boundingClientRect().exec((res) => {
             const rect = Array.isArray(res) ? res[0] : null
             if (rect && Number(rect.width) > 1) {
               self._trackLeft = Number(rect.left ?? 0)

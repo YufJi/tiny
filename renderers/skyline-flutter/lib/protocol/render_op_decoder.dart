@@ -158,6 +158,10 @@ class RenderOpDecoder {
         final maxLines = _u32();
         final color = _rgba();
         final fontFamily = _str();
+        final paddingLeft = _f32();
+        final paddingTop = _f32();
+        final paddingRight = _f32();
+        final paddingBottom = _f32();
         return SetTextContentOp(
           nodeId: nodeId,
           text: text,
@@ -171,6 +175,11 @@ class RenderOpDecoder {
           maxLines: maxLines,
           color: color,
           fontFamily: fontFamily,
+          paddingLeft: paddingLeft,
+          paddingTop: paddingTop,
+          paddingRight: paddingRight,
+          paddingBottom: paddingBottom,
+          textDecoration: (flags >> 2) & 0x7,
         );
       case RenderOpCode.setRichTextContent:
         final nodeId = _u32();
@@ -187,6 +196,7 @@ class RenderOpDecoder {
             throw RenderOpFormatException('invalid font_style: $rawStyle');
           }
           final fontFamily = _str();
+          final textDecoration = _u8();
           runs.add(
             RichTextRunOp(
               text: text,
@@ -195,6 +205,7 @@ class RenderOpDecoder {
               fontWeight: fontWeight,
               fontStyle: fontStyle,
               fontFamily: fontFamily,
+              textDecoration: textDecoration,
             ),
           );
         }
@@ -206,6 +217,10 @@ class RenderOpDecoder {
         }
         final flags = _u8();
         final maxLines = _u32();
+        final paddingLeft = _f32();
+        final paddingTop = _f32();
+        final paddingRight = _f32();
+        final paddingBottom = _f32();
         return SetRichTextContentOp(
           nodeId: nodeId,
           runs: runs,
@@ -214,6 +229,10 @@ class RenderOpDecoder {
           ellipsis: (flags & 1) != 0,
           nowrap: (flags & 2) != 0,
           maxLines: maxLines,
+          paddingLeft: paddingLeft,
+          paddingTop: paddingTop,
+          paddingRight: paddingRight,
+          paddingBottom: paddingBottom,
         );
       case RenderOpCode.setImageProps:
         final nodeId = _u32();
@@ -229,8 +248,11 @@ class RenderOpDecoder {
         final value = _str();
         final placeholder = _str();
         final flags = _u8();
+        final inputType = _u8();
+        final confirmType = _u8();
         final maxLength = _i32();
         final fontSize = _f32();
+        final lineHeight = _f32();
         final color = _rgba();
         final placeholderColor = _rgba();
         final paddingLeft = _f32();
@@ -245,8 +267,13 @@ class RenderOpDecoder {
           password: (flags & 2) != 0,
           disabled: (flags & 4) != 0,
           focused: (flags & 8) != 0,
+          autoHeight: (flags & 16) != 0,
+          adjustPosition: (flags & 32) != 0,
+          inputType: inputType,
+          confirmType: confirmType,
           maxLength: maxLength,
           fontSize: fontSize,
+          lineHeight: lineHeight,
           color: color,
           placeholderColor: placeholderColor,
           paddingLeft: paddingLeft,

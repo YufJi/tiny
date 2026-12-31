@@ -146,7 +146,7 @@ describe('Skyline built-in component provider (host glue layer)', () => {
       (op) => (op.op === 'createText' || op.op === 'setText') && op.text === expected,
     )
     expect(hasText('65%')).toBe(true)
-    expect(hasText('✓')).toBe(true)
+    expect(hasText('\uEA08')).toBe(true)
     expect(hasText('Bold')).toBe(true)
     expect(hasText(' text')).toBe(true)
 
@@ -483,5 +483,367 @@ describe('Skyline built-in component provider (host glue layer)', () => {
     const loadingBeforeMatch = SKYLINE_BUILTIN_COMPONENT_STYLES.match(/button\.wx-button-loading::before\s*\{([^}]*)\}/)
     expect(loadingBeforeMatch?.[1]).toBeTruthy()
     expect(loadingBeforeMatch![1]).not.toContain('margin-right')
+  })
+
+  test('Skyline progress animates progressively when active and emits activeend', async () => {
+    const compiled = compileTemplates({
+      'pages/prog/prog': [
+        '<view>',
+        '  <progress id="p1" percent="{{pct}}" show-info="{{true}}" active="{{true}}" active-mode="forwards" duration="4" bindactiveend="onEnd" />',
+        '  <view id="btn-plus" bindtap="onPlus">plus</view>',
+        '  <view id="btn-minus" bindtap="onMinus">minus</view>',
+        '</view>',
+      ].join(''),
+    })
+
+    const manifest: Manifest = {
+      schemaVersion: 2,
+      runtimeCompatibility: WECHAT_RUNTIME_COMPATIBILITY,
+      entries: { service: 'service.js', templates: 'templates.js' },
+      app: {
+        path: 'app',
+        configuration: { path: 'app.json', sourcePath: 'app.json', effective: { renderer: 'skyline' } },
+      },
+      pages: [
+        {
+          path: 'pages/prog/prog',
+          configuration: { path: 'pages/prog/prog.json', sourcePath: 'pages/prog/prog.json', effective: { renderer: 'skyline' } },
+        },
+      ],
+      components: [],
+      styles: [],
+      assets: [],
+    }
+
+    const sent: TransportFrame[] = []
+    let onFrame: ((frame: TransportFrame) => void) | undefined
+    installHostBridge({
+      send(frame) { sent.push(frame) },
+      close() {},
+      onFrame(cb) { onFrame = cb; return () => { onFrame = undefined } },
+    })
+    const connection = connectHostBridge({ localRole: 'service', peerRole: 'host' })
+
+    const activeEnds: unknown[] = []
+    const runtime = bootServiceThread({
+      connection,
+      apiHost: {},
+      manifest,
+      initialPath: 'pages/prog/prog',
+      builtinComponents: createSkylineBuiltinComponentProvider(),
+      loadTemplates: () => ({ groupList: compiled.groupList, content: compiled.content }),
+      loadArtifacts: async () => {
+        ;(globalThis as Record<string, (o: unknown) => void>).App?.({})
+        ;(globalThis as Record<string, (o: unknown) => void>).Page?.({
+          data: { pct: 10 },
+          onEnd(e: { detail: unknown }) { activeEnds.push(e.detail) },
+          onPlus(this: { setData: (d: Record<string, unknown>) => void }) { this.setData({ pct: 20 }) },
+          onMinus(this: { setData: (d: Record<string, unknown>) => void }) { this.setData({ pct: 5 }) },
+        })
+      },
+    })
+
+    onFrame?.({
+      protocolVersion: 1,
+      messages: [
+        {
+          protocolVersion: 1,
+          messageId: 'm-boot-prog',
+          kind: 'control',
+          domain: 'runtime',
+          method: 'bootstrap',
+          source: 'host',
+          target: 'service',
+          payload: { initialPath: 'pages/prog/prog' },
+          timestamp: Date.now(),
+        },
+      ],
+    })
+
+    const collectPercentTexts = (): string[] => sent.flatMap((f) => (
+      f.messages
+        .filter((m) => m.domain === 'tree' && (m.method === 'flow' || m.method === 'patch'))
+        .flatMap((m) => {
+          const idx = (m.payload as { nodeOpsAttachment?: number } | undefined)?.nodeOpsAttachment
+          if (typeof idx !== 'number' || !f.attachments?.[idx]) return []
+          return (decodeTsno(f.attachments[idx]!) as Array<Record<string, unknown>>)
+            .filter((op) => (op.op === 'createText' || op.op === 'setText') && typeof op.text === 'string' && op.text.endsWith('%'))
+            .map((op) => String(op.text))
+        })
+    ))
+
+    await new Promise((r) => setTimeout(r, 120))
+    const initialTexts = collectPercentTexts()
+    expect(initialTexts[0]).toBe('0%')
+    expect(initialTexts).toContain('5%')
+    expect(initialTexts).toContain('10%')
+    expect(activeEnds).toEqual([{ curPercent: 10 }])
+
+    const flowMsg = sent.flatMap((f) => f.messages).find((m) => m.domain === 'tree' && m.method === 'flow')
+    const pageId = String((flowMsg?.payload as { pageId?: string })?.pageId ?? '')
+    const allOps = sent.flatMap((f) => (
+      f.messages
+        .filter((m) => m.domain === 'tree' && (m.method === 'flow' || m.method === 'patch'))
+        .flatMap((m) => {
+          const idx = (m.payload as { nodeOpsAttachment?: number } | undefined)?.nodeOpsAttachment
+          if (typeof idx !== 'number' || !f.attachments?.[idx]) return []
+          return decodeTsno(f.attachments[idx]!) as Array<Record<string, unknown>>
+        })
+    ))
+    const sendTap = (idValue: string) => {
+      const nodeId = String(allOps.find((op) => op.op === 'setId' && op.value === idValue)?.id ?? '')
+      onFrame?.({
+        protocolVersion: 1,
+        messages: [
+          {
+            protocolVersion: 1,
+            messageId: `tap-${Math.random()}`,
+            kind: 'event',
+            domain: 'tree',
+            method: 'event',
+            source: 'host',
+            target: 'service',
+            pageId,
+            payload: { id: nodeId, targetId: nodeId, name: 'tap', pageId, detail: {} },
+            timestamp: Date.now(),
+          },
+        ],
+      })
+    }
+
+    // Increase 10 -> 20 with active-mode="forwards" (must NOT restart at 0%)
+    const beforePlus = sent.length
+    sendTap('btn-plus')
+    await new Promise((r) => setTimeout(r, 120))
+    const plusTexts = sent.slice(beforePlus).flatMap((f) => (
+      f.messages
+        .filter((m) => m.domain === 'tree' && m.method === 'patch')
+        .flatMap((m) => {
+          const idx = (m.payload as { nodeOpsAttachment?: number } | undefined)?.nodeOpsAttachment
+          if (typeof idx !== 'number' || !f.attachments?.[idx]) return []
+          return (decodeTsno(f.attachments[idx]!) as Array<Record<string, unknown>>)
+            .filter((op) => op.op === 'setText' && typeof op.text === 'string' && op.text.endsWith('%'))
+            .map((op) => String(op.text))
+        })
+    ))
+    expect(plusTexts).not.toContain('0%')
+    expect(plusTexts).toContain('15%')
+    expect(plusTexts).toContain('20%')
+    expect(activeEnds).toEqual([{ curPercent: 10 }, { curPercent: 20 }])
+
+    // Decrease 20 -> 5 smoothly in reverse direction
+    const beforeMinus = sent.length
+    sendTap('btn-minus')
+    await new Promise((r) => setTimeout(r, 140))
+    const minusTexts = sent.slice(beforeMinus).flatMap((f) => (
+      f.messages
+        .filter((m) => m.domain === 'tree' && m.method === 'patch')
+        .flatMap((m) => {
+          const idx = (m.payload as { nodeOpsAttachment?: number } | undefined)?.nodeOpsAttachment
+          if (typeof idx !== 'number' || !f.attachments?.[idx]) return []
+          return (decodeTsno(f.attachments[idx]!) as Array<Record<string, unknown>>)
+            .filter((op) => op.op === 'setText' && typeof op.text === 'string' && op.text.endsWith('%'))
+            .map((op) => String(op.text))
+        })
+    ))
+    expect(minusTexts).toContain('12%')
+    expect(minusTexts).toContain('5%')
+    expect(activeEnds).toEqual([{ curPercent: 10 }, { curPercent: 20 }, { curPercent: 5 }])
+    void runtime
+  })
+
+  test('Skyline movable-view clamps 2x and 3x scaled bounds inside movable-area without overflow', async () => {
+    const compiled = compileTemplates({
+      'pages/mv/mv': [
+        '<view>',
+        '  <movable-area style="width: 346px; height: 130px;" scale-area="{{true}}">',
+        '    <movable-view id="mv" direction="all" scale="{{true}}" scale-min="0.5" scale-max="3" scale-value="{{scale}}" bindchange="onMove" bindscale="onScale"><text>BOX</text></movable-view>',
+        '  </movable-area>',
+        '  <view id="btn-2x" bindtap="onSet2x">2x</view>',
+        '  <view id="btn-3x" bindtap="onSet3x">3x</view>',
+        '</view>',
+      ].join(''),
+    })
+
+    const manifest: Manifest = {
+      schemaVersion: 2,
+      runtimeCompatibility: WECHAT_RUNTIME_COMPATIBILITY,
+      entries: { service: 'service.js', templates: 'templates.js' },
+      app: {
+        path: 'app',
+        configuration: { path: 'app.json', sourcePath: 'app.json', effective: { renderer: 'skyline' } },
+      },
+      pages: [
+        {
+          path: 'pages/mv/mv',
+          configuration: { path: 'pages/mv/mv.json', sourcePath: 'pages/mv/mv.json', effective: { renderer: 'skyline' } },
+        },
+      ],
+      components: [],
+      styles: [],
+      assets: [],
+    }
+
+    const sent: TransportFrame[] = []
+    let onFrame: ((frame: TransportFrame) => void) | undefined
+    const idToDomId = new Map<string, string>()
+
+    installHostBridge({
+      send(frame) {
+        sent.push(frame)
+        for (const msg of frame.messages) {
+          if (msg.domain === 'tree' && (msg.method === 'flow' || msg.method === 'patch')) {
+            const idx = (msg.payload as { nodeOpsAttachment?: number } | undefined)?.nodeOpsAttachment
+            if (typeof idx === 'number' && frame.attachments?.[idx]) {
+              const ops = decodeTsno(frame.attachments[idx]!) as Array<Record<string, unknown>>
+              for (const op of ops) {
+                if (op.op === 'setId') idToDomId.set(String(op.id), String(op.value))
+              }
+            }
+          }
+          if (msg.domain === 'tree' && msg.method === 'measure' && (msg.kind === 'call' || msg.kind === 'control')) {
+            const ids = ((msg.payload as { ids?: string[] } | undefined)?.ids ?? [])
+            const result: Record<string, { left: number; top: number; right: number; bottom: number; width: number; height: number }> = {}
+            for (const nid of ids) {
+              const domId = idToDomId.get(nid)
+              if (domId === 'sky-movable-area-box') {
+                result[nid] = { left: 0, top: 0, right: 346, bottom: 130, width: 346, height: 130 }
+              } else if (domId === 'sky-movable-pan') {
+                result[nid] = { left: 0, top: 0, right: 64, bottom: 48, width: 64, height: 48 }
+              }
+            }
+            queueMicrotask(() => {
+              onFrame?.({
+                protocolVersion: 1,
+                messages: [
+                  {
+                    protocolVersion: 1,
+                    messageId: `reply-${Math.random()}`,
+                    replyTo: msg.messageId,
+                    kind: 'reply',
+                    domain: 'tree',
+                    method: 'measure',
+                    source: 'host',
+                    target: 'service',
+                    payload: { ok: true, result },
+                    timestamp: Date.now(),
+                  },
+                ],
+              })
+            })
+          }
+        }
+      },
+      close() {},
+      onFrame(cb) { onFrame = cb; return () => { onFrame = undefined } },
+    })
+    const connection = connectHostBridge({ localRole: 'service', peerRole: 'host' })
+
+    const moveEvents: Array<{ x: number; y: number; source: string }> = []
+    const scaleEvents: Array<{ x: number; y: number; scale: number }> = []
+    const runtime = bootServiceThread({
+      connection,
+      apiHost: {},
+      manifest,
+      initialPath: 'pages/mv/mv',
+      builtinComponents: createSkylineBuiltinComponentProvider(),
+      loadTemplates: () => ({ groupList: compiled.groupList, content: compiled.content }),
+      loadArtifacts: async () => {
+        ;(globalThis as Record<string, (o: unknown) => void>).App?.({})
+        ;(globalThis as Record<string, (o: unknown) => void>).Page?.({
+          data: { scale: 1 },
+          onMove(e: { detail: { x: number; y: number; source: string } }) { moveEvents.push(e.detail) },
+          onScale(e: { detail: { x: number; y: number; scale: number } }) { scaleEvents.push(e.detail) },
+          onSet2x(this: { setData: (d: Record<string, unknown>) => void }) { this.setData({ scale: 2 }) },
+          onSet3x(this: { setData: (d: Record<string, unknown>) => void }) { this.setData({ scale: 3 }) },
+        })
+      },
+    })
+
+    onFrame?.({
+      protocolVersion: 1,
+      messages: [
+        {
+          protocolVersion: 1,
+          messageId: 'm-boot-mv',
+          kind: 'control',
+          domain: 'runtime',
+          method: 'bootstrap',
+          source: 'host',
+          target: 'service',
+          payload: { initialPath: 'pages/mv/mv' },
+          timestamp: Date.now(),
+        },
+      ],
+    })
+    await new Promise((r) => setTimeout(r, 50))
+
+    const allOps = () => sent.flatMap((f) => (
+      f.messages
+        .filter((m) => m.domain === 'tree' && (m.method === 'flow' || m.method === 'patch'))
+        .flatMap((m) => {
+          const idx = (m.payload as { nodeOpsAttachment?: number } | undefined)?.nodeOpsAttachment
+          if (typeof idx !== 'number' || !f.attachments?.[idx]) return []
+          return decodeTsno(f.attachments[idx]!) as Array<Record<string, unknown>>
+        })
+    ))
+    const latestTransform = () => {
+      const ops = allOps().filter((op) => op.op === 'setAnimatedStyle')
+      return String(ops[ops.length - 1]?.value ?? '')
+    }
+    const flowMsg = sent.flatMap((f) => f.messages).find((m) => m.domain === 'tree' && m.method === 'flow')
+    const pageId = String((flowMsg?.payload as { pageId?: string })?.pageId ?? '')
+    const sendEvent = (viewId: string, name: string, detail: Record<string, unknown> = {}) => {
+      onFrame?.({
+        protocolVersion: 1,
+        messages: [
+          {
+            protocolVersion: 1,
+            messageId: `ev-${Math.random()}`,
+            kind: 'event',
+            domain: 'tree',
+            method: 'event',
+            source: 'host',
+            target: 'service',
+            pageId,
+            payload: { id: viewId, targetId: viewId, name, pageId, detail },
+            timestamp: Date.now(),
+          },
+        ],
+      })
+    }
+
+    const ops = allOps()
+    const btn2xId = String(ops.find((op) => op.op === 'setId' && op.value === 'btn-2x')?.id ?? '')
+    const btn3xId = String(ops.find((op) => op.op === 'setId' && op.value === 'btn-3x')?.id ?? '')
+    const panId = String(ops.find((op) => op.op === 'setAttribute' && op.name === 'tag' && op.value === 'sky-movable-pan')?.id ?? '')
+
+    // Switching 1x -> 2x immediately shifts translate to (32, 24) so the 128x96 box starts at (0, 0) inside 346x130.
+    sendEvent(btn2xId, 'tap')
+    await new Promise((r) => setTimeout(r, 30))
+    expect(latestTransform()).toBe('transform: translate(32px, 24px) scale(2);')
+    expect(scaleEvents[scaleEvents.length - 1]).toEqual({ x: 0, y: 0, scale: 2 })
+
+    // Dragging far top-left must clamp flush with left=0, top=0 (tx=32, ty=24).
+    sendEvent(panId, 'ongesture', { state: 1, translationX: 0, translationY: 0 })
+    sendEvent(panId, 'ongesture', { state: 2, translationX: -500, translationY: -500 })
+    sendEvent(panId, 'ongesture', { state: 3, translationX: -500, translationY: -500 })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(latestTransform()).toBe('transform: translate(32px, 24px) scale(2);')
+    expect(moveEvents[moveEvents.length - 1]).toEqual({ x: 0, y: 0, source: 'touch' })
+
+    // Dragging far bottom-right must clamp flush with right=346, bottom=130 (tx=250, ty=58 -> user x=218, y=34).
+    sendEvent(panId, 'ongesture', { state: 1, translationX: 0, translationY: 0 })
+    sendEvent(panId, 'ongesture', { state: 2, translationX: 500, translationY: 500 })
+    sendEvent(panId, 'ongesture', { state: 3, translationX: 500, translationY: 500 })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(latestTransform()).toBe('transform: translate(250px, 58px) scale(2);')
+    expect(moveEvents[moveEvents.length - 1]).toEqual({ x: 218, y: 34, source: 'touch' })
+
+    // Switching to 3x (192x144 > height 130): ty clamps within [34, 48] so box covers viewport cleanly.
+    sendEvent(btn3xId, 'tap')
+    await new Promise((r) => setTimeout(r, 30))
+    expect(latestTransform()).toBe('transform: translate(218px, 48px) scale(3);')
+    void runtime
   })
 })

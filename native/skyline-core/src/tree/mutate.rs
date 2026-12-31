@@ -276,6 +276,16 @@ impl SkylinePage {
                         None
                     };
                     node.attributes.insert(name.clone(), value.clone());
+                    if node.tag == "textarea"
+                        && matches!(name.as_str(), "value" | "placeholder" | "auto-height" | "autoHeight")
+                    {
+                        node.text_measure_dirty = true;
+                        if let Some(forest) = &node.forest {
+                            unsafe {
+                                forest.as_ref().mark_dirty_propagate();
+                            }
+                        }
+                    }
                     if let Some(next_focus) = focus_change {
                         self.focused_input_id = next_focus;
                     }
@@ -549,6 +559,14 @@ impl SkylinePage {
         }
         node.attributes
             .insert("value".to_string(), Value::String(value.to_string()));
+        if node.tag == "textarea" {
+            node.text_measure_dirty = true;
+            if let Some(forest) = &node.forest {
+                unsafe {
+                    forest.as_ref().mark_dirty_propagate();
+                }
+            }
+        }
         self.dirty = true;
         true
     }

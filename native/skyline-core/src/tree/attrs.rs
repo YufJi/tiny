@@ -68,6 +68,7 @@ pub(super) fn collapse_text_for_whitespace(
 }
 
 /// Collapse internal whitespace runs for inline spans while keeping boundary spaces between runs.
+/// Inside WeChat `<text>`, explicit `\n` line breaks are preserved unless `white-space: nowrap`.
 pub(super) fn collapse_inline_whitespace(
     raw: &str,
     white_space: float_pigment_css::typing::WhiteSpace,
@@ -75,12 +76,37 @@ pub(super) fn collapse_inline_whitespace(
     use float_pigment_css::typing::WhiteSpace;
     match white_space {
         WhiteSpace::Pre | WhiteSpace::PreWrap | WhiteSpace::WxPreEdit => raw.to_string(),
-        WhiteSpace::PreLine => collapse_text_for_whitespace(raw, white_space),
-        WhiteSpace::Normal | WhiteSpace::NoWrap => {
+        WhiteSpace::NoWrap => {
             let mut out = String::with_capacity(raw.len());
             let mut prev_ws = false;
             for ch in raw.chars() {
                 if ch.is_whitespace() && ch != '\u{00A0}' && ch != '\u{2002}' && ch != '\u{2003}' {
+                    if !prev_ws {
+                        out.push(' ');
+                        prev_ws = true;
+                    }
+                } else {
+                    out.push(ch);
+                    prev_ws = false;
+                }
+            }
+            out
+        }
+        WhiteSpace::Normal | WhiteSpace::PreLine => {
+            let mut out = String::with_capacity(raw.len());
+            let mut prev_ws = false;
+            for ch in raw.chars() {
+                if ch == '\r' {
+                    continue;
+                }
+                if ch == '\n' {
+                    out.push('\n');
+                    prev_ws = false;
+                } else if ch.is_whitespace()
+                    && ch != '\u{00A0}'
+                    && ch != '\u{2002}'
+                    && ch != '\u{2003}'
+                {
                     if !prev_ws {
                         out.push(' ');
                         prev_ws = true;

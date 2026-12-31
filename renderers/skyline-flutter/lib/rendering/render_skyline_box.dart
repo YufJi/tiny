@@ -367,7 +367,40 @@ class RenderSkylineBox extends RenderBox
     return Size(maxRight, maxBottom);
   }
 
-  SkylineTextMeasureMetrics measureText(double? maxWidth) => paragraph.measure(maxWidth);
+  SkylineTextMeasureMetrics measureText(double? maxWidth) {
+    final inp = inputProps;
+    if (kind == RenderNodeKind.input && inp != null && inp.multiline) {
+      return _measureMultilineInput(inp, maxWidth);
+    }
+    return paragraph.measure(maxWidth);
+  }
+
+  SkylineTextMeasureMetrics _measureMultilineInput(SetInputPropsOp inp, double? maxWidth) {
+    final double fs = inp.fontSize > 0 ? inp.fontSize : 15.0;
+    final double? heightMult = inp.lineHeight > 0 ? inp.lineHeight / fs : null;
+    final String raw = inp.value.isEmpty
+        ? (inp.placeholder.isEmpty ? ' ' : inp.placeholder)
+        : inp.value;
+    final String measuredText = raw.endsWith('\n') ? '$raw ' : raw;
+    // `float-pigment-forest` passes the content-box maxWidth into `measure_func`
+    // and adds padding/border to the returned content-box size automatically.
+    final double contentMaxW =
+        maxWidth != null && maxWidth.isFinite ? math.max(1.0, maxWidth) : double.infinity;
+    final builder = ui.ParagraphBuilder(
+      ui.ParagraphStyle(
+        textDirection: ui.TextDirection.ltr,
+        fontSize: fs,
+        height: heightMult,
+      ),
+    )
+      ..pushStyle(ui.TextStyle(fontSize: fs, height: heightMult))
+      ..addText(measuredText);
+    final para = builder.build()..layout(ui.ParagraphConstraints(width: contentMaxW));
+    final double w = maxWidth != null && maxWidth.isFinite ? maxWidth : para.maxIntrinsicWidth;
+    final double h = para.height;
+    para.dispose();
+    return SkylineTextMeasureMetrics(width: w, height: h, baseline: h);
+  }
 
   @override
   void performLayout() {
@@ -452,26 +485,55 @@ class RenderSkylineBox extends RenderBox
     }
   }
 
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    if (sheetTranslateY.abs() > 0.01) {
+      transform.translate(0.0, sheetTranslateY);
+    }
+    if (_hasNonIdentityTransform) {
+      final m = _transformMatrix;
+      transform.multiply(Matrix4(
+        m[0], m[1], 0, 0,
+        m[2], m[3], 0, 0,
+        0, 0, 1, 0,
+        m[4], m[5], 0, 1,
+      ));
+    }
+    if (kind == RenderNodeKind.scrollView) {
+      final double pullY = refresherPullDistance;
+      if (scrollLeft.abs() > 0.01 || (scrollTop - pullY).abs() > 0.01) {
+        transform.translate(
+          -snapToPhysicalPixel(scrollLeft),
+          -snapToPhysicalPixel(scrollTop - pullY),
+        );
+      }
+    }
+    super.applyPaintTransform(child, transform);
+  }
+
   void _paintSelfAndChildren(PaintingContext context, Offset offset) {
     final Rect bounds = offset & size;
     final RRect rrect = buildSkylineRRect(bounds, borderRadius);
+    final bool circle = isSkylineCircle(bounds, borderRadius);
     final Canvas canvas = context.canvas;
 
     // 1. Outset box-shadows.
-    paintSkylineOutsetShadows(canvas, rrect, boxShadows);
+    paintSkylineOutsetShadows(canvas, rrect, boxShadows, isCircle: circle);
 
     // 2. Background fill, linear gradient, and background-image / inline SVG.
     if (backgroundColor.a > 0) {
-      canvas.drawRRect(
-        rrect,
-        Paint()
-          ..color = Color.fromARGB(
-            backgroundColor.a,
-            backgroundColor.r,
-            backgroundColor.g,
-            backgroundColor.b,
-          ),
-      );
+      final bgPaint = Paint()
+        ..color = Color.fromARGB(
+          backgroundColor.a,
+          backgroundColor.r,
+          backgroundColor.g,
+          backgroundColor.b,
+        );
+      if (circle) {
+        canvas.drawOval(bounds, bgPaint);
+      } else {
+        canvas.drawRRect(rrect, bgPaint);
+      }
     }
     if (gradientAngleDeg != null && gradientStops.length >= 2) {
       paintSkylineLinearGradient(canvas, bounds, rrect, gradientAngleDeg!, gradientStops);
@@ -519,7 +581,27 @@ class RenderSkylineBox extends RenderBox
       }
     }
     if (paragraph.hasContent) {
-      paragraph.paint(canvas, offset, size);
+      final double insetT = paragraph.paddingTop + borders[0].width;
+      final double insetR = paragraph.paddingRight + borders[1].width;
+      final double insetB = paragraph.paddingBottom + borders[2].width;
+      final double insetL = paragraph.paddingLeft + borders[3].width;
+      final Offset textOffset = Offset(offset.dx + insetL, offset.dy + insetT);
+      final Size textSize = Size(
+        math.max(0.0, size.width - insetL - insetR),
+        math.max(0.0, size.height - insetT - insetB),
+      );
+      if (clipOverflow) {
+        canvas.save();
+        if (hasNonZeroBorderRadius(borderRadius)) {
+          canvas.clipRRect(rrect);
+        } else {
+          canvas.clipRect(bounds);
+        }
+        paragraph.paint(canvas, textOffset, textSize);
+        canvas.restore();
+      } else {
+        paragraph.paint(canvas, textOffset, textSize);
+      }
     }
     if (inputProps != null && !inputProps!.focused) {
       _paintStaticInput(canvas, bounds, inputProps!);
@@ -557,7 +639,7 @@ class RenderSkylineBox extends RenderBox
     }
 
     // 5. Borders.
-    paintSkylineBorders(context.canvas, bounds, rrect, borders);
+    paintSkylineBorders(context.canvas, bounds, rrect, borders, isCircle: circle);
 
     // 6. DevTools inspector highlight overlay.
     if (inspectorHighlighted) {
@@ -738,15 +820,17 @@ class RenderSkylineBox extends RenderBox
             )
           : Color.fromARGB(inp.color.a, inp.color.r, inp.color.g, inp.color.b);
       final fs = inp.fontSize > 0 ? inp.fontSize : 15.0;
+      final double? heightMult = inp.lineHeight > 0 ? inp.lineHeight / fs : null;
       final builder = ui.ParagraphBuilder(
         ui.ParagraphStyle(
           textDirection: ui.TextDirection.ltr,
           maxLines: inp.multiline ? null : 1,
           ellipsis: inp.multiline ? null : '…',
           fontSize: fs,
+          height: heightMult,
         ),
       )
-        ..pushStyle(ui.TextStyle(color: color, fontSize: fs))
+        ..pushStyle(ui.TextStyle(color: color, fontSize: fs, height: heightMult))
         ..addText(display);
       para = builder.build()..layout(ui.ParagraphConstraints(width: contentW));
       _cachedInputParagraph = para;

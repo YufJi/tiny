@@ -1,1 +1,1 @@
-<audio id="player" preload="metadata"></audio>
+<audio id="player" class="wx-audio-player" preload="metadata"></audio>

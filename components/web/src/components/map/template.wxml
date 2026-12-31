@@ -1,4 +1,4 @@
-<div id="map">
-  <div id="markers"></div>
-  <div id="slot"><slot /></div>
+<div id="map" class="wx-map-surface">
+  <div id="markers" class="wx-map-markers"></div>
+  <div id="slot" class="wx-map-slot"><slot /></div>
 </div>

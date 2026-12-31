@@ -35,45 +35,47 @@ export function createShared<T = unknown>(
 ): SharedValue<T> {
   if (nativeHost) {
     const sharedId = nativeHost.createShared(initialValue)
-    const listeners = new Set<Listener>()
-    const notify = (value: unknown): void => {
-      for (const listener of [...listeners]) {
-        try {
-          listener(value)
-        } catch {
-          // Isolate subscriber errors.
-        }
-      }
-    }
-    const shared = {
-      __tinySharedId: sharedId,
-      get value(): T {
-        recordRead(shared as SharedValue)
-        return nativeHost.getShared(sharedId) as T
-      },
-      set value(next: T) {
-        if (isAnimationRunner(next)) {
-          const spec = next[WORKLET_SYMBOLS.nativeSpec]
-          if (spec) {
-            nativeHost.startAnimation(sharedId, spec)
-            notify(nativeHost.getShared(sharedId))
-            return
+    if (sharedId > 0) {
+      const listeners = new Set<Listener>()
+      const notify = (value: unknown): void => {
+        for (const listener of [...listeners]) {
+          try {
+            listener(value)
+          } catch {
+            // Isolate subscriber errors.
           }
         }
-        nativeHost.setShared(sharedId, next)
-        notify(next)
-      },
-      [WORKLET_SYMBOLS.subscribe](listener: Listener): () => void {
-        listeners.add(listener)
-        return () => {
-          listeners.delete(listener)
-        }
-      },
-      __cancelAnimation() {
-        nativeHost.cancelAnimation(sharedId)
-      },
-    } as SharedValue<T>
-    return shared
+      }
+      const shared = {
+        __tinySharedId: sharedId,
+        get value(): T {
+          recordRead(shared as SharedValue)
+          return nativeHost.getShared(sharedId) as T
+        },
+        set value(next: T) {
+          if (isAnimationRunner(next)) {
+            const spec = next[WORKLET_SYMBOLS.nativeSpec]
+            if (spec) {
+              nativeHost.startAnimation(sharedId, spec)
+              notify(nativeHost.getShared(sharedId))
+              return
+            }
+          }
+          nativeHost.setShared(sharedId, next)
+          notify(next)
+        },
+        [WORKLET_SYMBOLS.subscribe](listener: Listener): () => void {
+          listeners.add(listener)
+          return () => {
+            listeners.delete(listener)
+          }
+        },
+        __cancelAnimation() {
+          nativeHost.cancelAnimation(sharedId)
+        },
+      } as SharedValue<T>
+      return shared
+    }
   }
 
   let currentValue: T = initialValue

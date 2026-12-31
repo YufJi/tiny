@@ -2,6 +2,20 @@ import type * as glassEasel from '@tiny-devkit/runtime/glass-easel'
 import { BUILTIN_BEHAVIOR_IDS } from './ids'
 import type { HostEvent, HoverRuntime } from './types'
 
+const stoppedHoverEvents = new WeakSet<object>()
+
+function hoverPropagationKey(event: HostEvent): object {
+  const candidate = event as unknown as {
+    getOriginalEvent?: () => unknown
+    originalEvent?: unknown
+  }
+  const original = candidate.getOriginalEvent?.() ?? candidate.originalEvent
+  if (original && typeof original === 'object') return original
+  const proto = Object.getPrototypeOf(event)
+  if (proto && proto !== Object.prototype) return proto
+  return event
+}
+
 function hoverClassNames(instance: HoverRuntime): string[] {
   const hoverClass = String(instance.data.hoverClass ?? '').trim()
   if (hoverClass === '' || hoverClass === 'none') return []
@@ -17,19 +31,27 @@ function applyHoverClasses(
   const rawClassList = instance.getBackendElement?.()?.classList
   if (!classList && !rawClassList) return
   if (active) {
+    const resolved = instance._resolveHoverClasses ? instance._resolveHoverClasses(names) : names
     instance._hoverClasses = [...names]
+    instance._hoverRawClasses = [...resolved]
     for (const name of names) {
       // Scoped form matches page/component WXSS hover classes.
       classList?.toggle(name, true)
-      // Raw form matches the built-in global stylesheet (`button-hover`).
+    }
+    for (const name of resolved) {
+      // Raw form matches built-in global stylesheets (`button-hover`) and
+      // service-owned scoped rules when slotted across shadow roots.
       rawClassList?.add?.(name)
     }
   } else {
     for (const name of instance._hoverClasses ?? []) {
       classList?.toggle(name, false)
+    }
+    for (const name of instance._hoverRawClasses ?? []) {
       rawClassList?.remove?.(name)
     }
     instance._hoverClasses = []
+    instance._hoverRawClasses = []
   }
 }
 
@@ -53,6 +75,7 @@ export function createHoverBehavior(space: glassEasel.ComponentSpace) {
         instance._defaultHoverClass = ''
         instance._hoverClass = []
         instance._hoverClasses = []
+        instance._hoverRawClasses = []
         instance._hoverBound = false
         instance._hoverTouch = false
         instance._hovering = false
@@ -63,6 +86,8 @@ export function createHoverBehavior(space: glassEasel.ComponentSpace) {
         const defaultClass = instance._defaultHoverClass ?? ''
         if ((hoverClass || defaultClass) && hoverClass !== 'none') {
           (this as unknown as { hoverClassChange: () => void }).hoverClassChange()
+        } else if (instance.data.hoverStopPropagation) {
+          (this as unknown as { bindHover: () => void }).bindHover()
         }
       },
       detached() {
@@ -143,9 +168,10 @@ export function createHoverBehavior(space: glassEasel.ComponentSpace) {
       hoverTouchStart(event: HostEvent): void {
         const instance = this as unknown as HoverRuntime
         if ((this as unknown as { isScrolling: () => boolean }).isScrolling()) return
-        if ((event as unknown as { _hoverPropagationStopped?: boolean })._hoverPropagationStopped) return
+        const propagationKey = hoverPropagationKey(event)
+        if (stoppedHoverEvents.has(propagationKey)) return
         if (instance.data.hoverStopPropagation) {
-          ;(event as unknown as { _hoverPropagationStopped?: boolean })._hoverPropagationStopped = true
+          stoppedHoverEvents.add(propagationKey)
         }
         instance._hoverTouch = true
         const data = instance.data

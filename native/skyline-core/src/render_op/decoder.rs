@@ -258,6 +258,10 @@ impl<'a> RenderOpDecoder<'a> {
                 let max_lines = self.u32()?;
                 let color = self.rgba()?;
                 let font_family = self.str()?;
+                let padding_left = self.f32()?;
+                let padding_top = self.f32()?;
+                let padding_right = self.f32()?;
+                let padding_bottom = self.f32()?;
                 RenderOp::SetTextContent {
                     node_id,
                     text,
@@ -271,6 +275,11 @@ impl<'a> RenderOpDecoder<'a> {
                     max_lines,
                     color,
                     font_family,
+                    padding_left,
+                    padding_top,
+                    padding_right,
+                    padding_bottom,
+                    text_decoration: (flags >> 2) & 0x7,
                 }
             }
             RenderOpCode::SetRichTextContent => {
@@ -290,6 +299,7 @@ impl<'a> RenderOpDecoder<'a> {
                         },
                     )?;
                     let font_family = self.str()?;
+                    let text_decoration = self.u8()?;
                     runs.push(RichTextRunOp {
                         text,
                         color,
@@ -297,6 +307,7 @@ impl<'a> RenderOpDecoder<'a> {
                         font_weight,
                         font_style,
                         font_family,
+                        text_decoration,
                     });
                 }
                 let line_height = self.f32()?;
@@ -309,6 +320,10 @@ impl<'a> RenderOpDecoder<'a> {
                 )?;
                 let flags = self.u8()?;
                 let max_lines = self.u32()?;
+                let padding_left = self.f32()?;
+                let padding_top = self.f32()?;
+                let padding_right = self.f32()?;
+                let padding_bottom = self.f32()?;
                 RenderOp::SetRichTextContent {
                     node_id,
                     runs,
@@ -317,6 +332,10 @@ impl<'a> RenderOpDecoder<'a> {
                     ellipsis: (flags & 1) != 0,
                     nowrap: (flags & 2) != 0,
                     max_lines,
+                    padding_left,
+                    padding_top,
+                    padding_right,
+                    padding_bottom,
                 }
             }
             RenderOpCode::SetImageProps => {
@@ -336,8 +355,11 @@ impl<'a> RenderOpDecoder<'a> {
                 let value = self.str()?;
                 let placeholder = self.str()?;
                 let flags = self.u8()?;
+                let input_type = self.u8()?;
+                let confirm_type = self.u8()?;
                 let max_length = self.i32()?;
                 let font_size = self.f32()?;
+                let line_height = self.f32()?;
                 let color = self.rgba()?;
                 let placeholder_color = self.rgba()?;
                 let padding_left = self.f32()?;
@@ -352,8 +374,13 @@ impl<'a> RenderOpDecoder<'a> {
                     password: (flags & 2) != 0,
                     disabled: (flags & 4) != 0,
                     focused: (flags & 8) != 0,
+                    auto_height: (flags & 16) != 0,
+                    adjust_position: (flags & 32) != 0,
+                    input_type,
+                    confirm_type,
                     max_length,
                     font_size,
+                    line_height,
                     color,
                     placeholder_color,
                     padding_left,

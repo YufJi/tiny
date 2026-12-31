@@ -129,13 +129,15 @@ export function registerSkylinePickerViewComponents(
             createSelectorQuery?: () => {
               select: (s: string) => {
                 boundingClientRect: () => {
-                  exec: (done?: (res: Array<{ height?: number } | null>) => void) => void
+                  exec: (done?: (res: Array<Record<string, unknown> | null>) => void) => void
                 }
               }
             }
           }
-          if (typeof self.createSelectorQuery !== 'function') return
-          self.createSelectorQuery().select('#sky-pv-root').boundingClientRect().exec((res) => {
+          const query = ports.getCreateSelectorQuery?.()?.(this)
+            ?? (typeof self.createSelectorQuery === 'function' ? self.createSelectorQuery() : undefined)
+          if (!query) return
+          query.select('#sky-pv-root').boundingClientRect().exec((res) => {
             const rect = Array.isArray(res) ? res[0] : null
             const measuredH = Number(rect?.height ?? 0)
             const curH = Number((this.data as Record<string, unknown>)._containerHeight ?? 220)

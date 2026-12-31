@@ -32,6 +32,7 @@ type MovableViewRuntime = {
   _yMove: boolean
   _isTouching: boolean
   _isScaling: boolean
+  _positioned: boolean
   _firstMoveDirection: string | null
   _checkCanMove: boolean | null
   _baseX: number
@@ -134,6 +135,7 @@ export function defineMovableView(ctx: BuiltinContext): BuiltinDefinition {
         runtime._yMove = false
         runtime._isTouching = false
         runtime._isScaling = false
+        runtime._positioned = false
         runtime._firstMoveDirection = null
         runtime._checkCanMove = null
         runtime._baseX = 0
@@ -376,14 +378,22 @@ export function defineMovableView(ctx: BuiltinContext): BuiltinDefinition {
         ;(this as unknown as { _updateOffset: () => void })._updateOffset()
         ;(this as unknown as { _updateWH: (value?: number) => void })._updateWH(runtime._scale)
         ;(this as unknown as { _updateBoundary: () => void })._updateBoundary()
-        const x = numberValue(this.data.x) + runtime._scaleOffsetX
-        const y = numberValue(this.data.y) + runtime._scaleOffsetY
+        if (runtime._isTouching) return
+        const x = runtime._positioned
+          ? runtime._translateX
+          : numberValue(this.data.x) + runtime._scaleOffsetX
+        const y = runtime._positioned
+          ? runtime._translateY
+          : numberValue(this.data.y) + runtime._scaleOffsetY
         const limited = (this as unknown as {
           _getLimitXY: (x: number, y: number) => { x: number; y: number }
         })._getLimitXY(x, y)
         ;(this as unknown as {
           _setTransform: (x: number, y: number, scale: number, source?: string, animate?: boolean, emitScale?: boolean, silent?: boolean) => void
         })._setTransform(limited.x, limited.y, runtime._scale, '', false, false, true)
+        if (runtime._areaWidth > 0 && runtime._areaHeight > 0) {
+          runtime._positioned = true
+        }
         ;(this as unknown as { _updateOldScale: (value: number) => void })._updateOldScale(runtime._scale)
       },
       setScale(ratio: number) {
@@ -406,7 +416,9 @@ export function defineMovableView(ctx: BuiltinContext): BuiltinDefinition {
         if (!runtime._xMove) return
         ;(this as unknown as { measure: () => void }).measure()
         const x = numberValue(next) + runtime._scaleOffsetX
-        const y = numberValue(this.data.y) + runtime._scaleOffsetY
+        const y = runtime._positioned
+          ? runtime._translateY
+          : numberValue(this.data.y) + runtime._scaleOffsetY
         ;(this as unknown as { _updateTransform: (x: number, y: number) => void })
           ._updateTransform(x, y)
       },
@@ -414,7 +426,9 @@ export function defineMovableView(ctx: BuiltinContext): BuiltinDefinition {
         const runtime = this as unknown as MovableViewRuntime
         if (!runtime._yMove) return
         ;(this as unknown as { measure: () => void }).measure()
-        const x = numberValue(this.data.x) + runtime._scaleOffsetX
+        const x = runtime._positioned
+          ? runtime._translateX
+          : numberValue(this.data.x) + runtime._scaleOffsetX
         const y = numberValue(next) + runtime._scaleOffsetY
         ;(this as unknown as { _updateTransform: (x: number, y: number) => void })
           ._updateTransform(x, y)

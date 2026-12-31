@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../protocol/render_ops.dart';
@@ -70,11 +71,42 @@ class _SkylineInputOverlayState extends State<SkylineInputOverlay> {
     super.dispose();
   }
 
+  TextInputType _resolveKeyboardType(SetInputPropsOp p) {
+    if (p.multiline) return TextInputType.multiline;
+    switch (p.inputType) {
+      case 1: // number
+        return TextInputType.number;
+      case 2: // digit
+        return const TextInputType.numberWithOptions(decimal: true);
+      default:
+        return p.password ? TextInputType.visiblePassword : TextInputType.text;
+    }
+  }
+
+  TextInputAction _resolveTextInputAction(SetInputPropsOp p) {
+    if (p.multiline && p.confirmType == 5) return TextInputAction.newline;
+    switch (p.confirmType) {
+      case 1:
+        return TextInputAction.send;
+      case 2:
+        return TextInputAction.search;
+      case 3:
+        return TextInputAction.next;
+      case 4:
+        return TextInputAction.go;
+      case 5:
+        return TextInputAction.newline;
+      default:
+        return p.multiline ? TextInputAction.newline : TextInputAction.done;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = widget.props;
     final textColor = Color.fromARGB(p.color.a, p.color.r, p.color.g, p.color.b);
     final double fontSize = p.fontSize > 0 ? p.fontSize : 15.0;
+    final double? heightMult = p.lineHeight > 0 ? p.lineHeight / fontSize : null;
 
     return Positioned(
       left: widget.rect.left,
@@ -95,8 +127,12 @@ class _SkylineInputOverlayState extends State<SkylineInputOverlay> {
             focusNode: _focusNode,
             readOnly: p.disabled,
             obscureText: p.password,
+            autocorrect: !p.password,
+            enableSuggestions: !p.password,
+            keyboardType: _resolveKeyboardType(p),
+            textInputAction: _resolveTextInputAction(p),
             maxLines: p.multiline ? null : 1,
-            style: TextStyle(color: textColor, fontSize: fontSize),
+            style: TextStyle(color: textColor, fontSize: fontSize, height: heightMult),
             cursorColor: const Color(0xFF07C160),
             backgroundCursorColor: const Color(0xFFCCCCCC),
             onChanged: (String next) {

@@ -121,10 +121,10 @@ Frozen v1 opcodes (`u8`):
 | | `0x2A` | `SetBoxShadows` | `node_id: u32`, `count: u16`, shadows × (`inset: u8`, `ox: f32`, `oy: f32`, `blur: f32`, `spread: f32`, `rgba: [u8; 4]`) |
 | | `0x2B` | `SetBackgroundImage` | `node_id: u32`, `url: str` (`data:image/svg+xml,...` or image path/URL) |
 | | `0x2C` | `SetBackdropFilter` | `node_id: u32`, `blur_sigma: f32` |
-| Content | `0x30` | `SetTextContent` | `node_id: u32`, `text: str`, `font_size: f32`, `line_height: f32`, `font_weight: u16`, `font_style: u8`, `text_align: u8`, `flags: u8` (bit0=ellipsis, bit1=nowrap), `max_lines: u32` (`0`=unbounded), `rgba: [u8; 4]`, `font_family: str` |
+| Content | `0x30` | `SetTextContent` | `node_id: u32`, `text: str`, `font_size: f32`, `line_height: f32`, `font_weight: u16`, `font_style: u8`, `text_align: u8`, `flags: u8` (bit0=ellipsis, bit1=nowrap, bits2..4=text_decoration), `max_lines: u32` (`0`=unbounded), `rgba: [u8; 4]`, `font_family: str`, `padding[4]: f32` (L/T/R/B) |
 | | `0x31` | `SetImageProps` | `node_id: u32`, `src: str`, `mode: u8` |
-| | `0x32` | `SetInputProps` | `node_id: u32`, `value: str`, `placeholder: str`, `flags: u8` (bit0=multiline, bit1=password, bit2=disabled, bit3=focused), `max_length: i32`, `font_size: f32`, `rgba: [u8; 4]` |
-| | `0x33` | `SetRichTextContent` | `node_id: u32`, `run_count: u16`, runs × (`text: str`, `rgba: [u8; 4]`, `font_size: f32`, `font_weight: u16`, `font_style: u8`, `font_family: str`), `line_height: f32`, `text_align: u8`, `flags: u8`, `max_lines: u32` |
+| | `0x32` | `SetInputProps` | `node_id: u32`, `value: str`, `placeholder: str`, `flags: u8` (bit0=multiline, bit1=password, bit2=disabled, bit3=focused, bit4=autoHeight, bit5=adjustPosition), `input_type: u8`, `confirm_type: u8`, `max_length: i32`, `font_size: f32`, `line_height: f32`, `rgba: [u8; 4]`, `placeholder_rgba: [u8; 4]`, `padding[4]: f32` (L/T/R/B) |
+| | `0x33` | `SetRichTextContent` | `node_id: u32`, `run_count: u16`, runs × (`text: str`, `rgba: [u8; 4]`, `font_size: f32`, `font_weight: u16`, `font_style: u8`, `font_family: str`, `text_decoration: u8`), `line_height: f32`, `text_align: u8`, `flags: u8`, `max_lines: u32`, `padding[4]: f32` (L/T/R/B) |
 | Scroll / Sliver | `0x40` | `SetScrollProps` | `node_id: u32`, `flags: u8` (bit0=scrollX, bit1=scrollY, bit2=bounces, bit3=showScrollbar, bit4=refresherEnabled), `scroll_left: f32`, `scroll_top: f32`, `cache_extent: f32` |
 | | `0x41` | `SetListBuilderProps` | `node_id: u32`, `child_count: u32`, `default_item_extent: f32` |
 | | `0x42` | `SetGridProps` | `node_id: u32`, `grid_type: u8` (0=aligned, 1=masonry), `cross_axis_count: u32`, `main_axis_gap: f32`, `cross_axis_gap: f32` |
@@ -237,11 +237,11 @@ loads `.fpcssb` ahead of source WXSS when present.
   - Host-independent `SkylineNativeBackend` wired into `@tiny-devkit/runtime`
     `bootServiceThread` / `ServiceRenderBridge` (bypassing JSON `nodeOps` patches on
     Skyline pages) and iOS JSCore (`ServiceEngine.swift` with pre-mount op queueing).
-  - `native/skyline-core/src/worklet.rs` (`ShareableValue`, native VSync
+  - `native/skyline-core/src/worklet/` (`ShareableValue`, native VSync
     `Timing`/`Spring`/`Decay`/`Delay`/`Repeat`/`Sequence`, `MapperRegistry`, sync UI
     `worklet:onscrollupdate`/`worklet:ongesture` dispatch + C ABI `tiny_skyline_worklet_register/unregister_event_binding`), `NativeWorkletHost` in
-    `@tiny-devkit/api`, `@tiny-devkit/components-skyline` `workletChange` native event registration, iOS UI-thread `SkylineWorkletJSCoreEngine` and desktop `node:vm`
-    Worklet evaluator (both supporting reactive `__tinySharedId` `.value` setter proxies returning `{ sharedUpdates }`).
+    `@tiny-devkit/api`, `@tiny-devkit/components-skyline` `workletChange` + native element `onWorkletAttribute` (`R.wl`) event registration, iOS UI-thread `SkylineWorkletJSCoreEngine`, Android UI-thread `SkylineWorkletV8Engine` (`tiny_v8_worklet.cpp`, dedicated `v8::Isolate` + `v8::Locker` + pure C ABI trampoline `tiny_v8_worklet_eval_trampoline` with zero per-frame JNI overhead), and desktop `node:vm`
+    Worklet evaluator (all supporting reactive `__tinySharedId` `.value` setter proxies returning `{ sharedUpdates }` and exact `pageId -> (windowId, numericPageId)` route resolution).
   - Compile-time `.fpcssb` emission integrated into `@tiny-devkit/cli` and `@tiny-devkit/manifest`.
 - **Phase 4 — Desktop Electron DevTools & Headless Flutter Embedder**:
   - `@tiny-devkit/desktop-skyline-embedder` (`native/desktop-skyline-embedder`): official

@@ -4,11 +4,42 @@ import {
   findAncestorBuiltin,
   skylineBuiltinTag,
 } from '../../runtime/template'
-import type { RegisterFn } from '../../runtime/types'
+import type { RegisterFn, SkylineComponentPorts } from '../../runtime/types'
+
+type MovableViewState = {
+  _mvAttached?: boolean
+  _panning?: boolean
+  _areaW?: number
+  _areaH?: number
+  _selfW?: number
+  _selfH?: number
+  _scaleOffsetX?: number
+  _scaleOffsetY?: number
+  _minX?: number
+  _maxX?: number
+  _minY?: number
+  _maxY?: number
+  createSelectorQuery?: () => {
+    select: (s: string) => {
+      boundingClientRect: () => {
+        exec: (done?: (res: Array<{ width?: number; height?: number } | null>) => void) => void
+      }
+    }
+  }
+}
+
+type MovableViewCaller = {
+  _measureBounds?: (onReady?: () => void) => void
+  _recomputeBounds?: (scaleOverride?: number) => boolean
+  _clampTranslate?: (tx: number, ty: number) => [number, number]
+  _toUserCoords?: (tx: number, ty: number) => [number, number]
+  _applyTransform?: () => void
+}
 
 export function registerSkylineMovableComponents(
   space: glassEasel.ComponentSpace,
   register: RegisterFn,
+  ports?: SkylineComponentPorts,
 ): void {
   register(
     'movable-area',
@@ -38,11 +69,13 @@ export function registerSkylineMovableComponents(
               }
             }
           }
-          if (typeof self.createSelectorQuery !== 'function') {
+          const query = ports?.getCreateSelectorQuery?.()?.(this)
+            ?? (typeof self.createSelectorQuery === 'function' ? self.createSelectorQuery() : undefined)
+          if (!query) {
             cb(self._areaW ?? 0, self._areaH ?? 0)
             return
           }
-          self.createSelectorQuery().select('#sky-movable-area-box').boundingClientRect().exec((res) => {
+          query.select('#sky-movable-area-box').boundingClientRect().exec((res) => {
             const rect = Array.isArray(res) ? res[0] : null
             if (rect && Number(rect.width) > 1 && Number(rect.height) > 1) {
               self._areaW = Number(rect.width)
@@ -86,14 +119,23 @@ export function registerSkylineMovableComponents(
         value: 1,
         observer(this: glassEasel.GeneralComponent, v: number) {
           const d = this.data as Record<string, unknown>
-          const minS = Number(d.scaleMin ?? 0.5)
-          const maxS = Number(d.scaleMax ?? 10)
-          const clamped = Math.max(minS, Math.min(maxS, Number(v) || 1))
-          const prev = Number(d._scale ?? 1)
-          this.setData({ _scale: clamped })
-          ;(this.getMethodCaller?.() as unknown as { _applyTransform?: () => void })?._applyTransform?.()
-          if ((this as unknown as { _mvAttached?: boolean })._mvAttached && Math.abs(clamped - prev) > 0.001) {
-            this.triggerEvent('scale', { x: Number(d._x ?? 0), y: Number(d._y ?? 0), scale: clamped })
+          const minS = Math.max(0.1, Number(d.scaleMin ?? 0.5))
+          const maxS = Math.max(minS, Number(d.scaleMax ?? 10))
+          const clampedScale = Math.max(minS, Math.min(maxS, Number(v) || 1))
+          const prevScale = Number(d._scale ?? 1)
+          const caller = this.getMethodCaller?.() as unknown as MovableViewCaller | undefined
+          const hasBounds = caller?._recomputeBounds?.(clampedScale) ?? false
+          const [nextTx, nextTy] = hasBounds
+            ? (caller?._clampTranslate?.(Number(d._x ?? 0), Number(d._y ?? 0)) ?? [Number(d._x ?? 0), Number(d._y ?? 0)])
+            : [Number(d._x ?? 0), Number(d._y ?? 0)]
+          this.setData({ _scale: clampedScale, _x: nextTx, _y: nextTy })
+          caller?._applyTransform?.()
+          if (!hasBounds && (this as unknown as MovableViewState)._mvAttached) {
+            caller?._measureBounds?.()
+          }
+          if ((this as unknown as MovableViewState)._mvAttached && Math.abs(clampedScale - prevScale) > 0.001) {
+            const [ux, uy] = caller?._toUserCoords?.(nextTx, nextTy) ?? [nextTx, nextTy]
+            this.triggerEvent('scale', { x: ux, y: uy, scale: clampedScale })
           }
         },
       })
@@ -101,17 +143,18 @@ export function registerSkylineMovableComponents(
         type: Number,
         value: 0,
         observer(this: glassEasel.GeneralComponent, v: number) {
-          const caller = this.getMethodCaller?.() as unknown as {
-            _clampCoords?: (x: number, y: number) => [number, number]
-            _applyTransform?: () => void
-          }
+          const caller = this.getMethodCaller?.() as unknown as MovableViewCaller | undefined
+          const state = this as unknown as MovableViewState
           const d = this.data as Record<string, unknown>
-          const [next] = caller?._clampCoords?.(Number(v) || 0, Number(d._y ?? 0)) ?? [Number(v) || 0, Number(d._y ?? 0)]
-          const prev = Number(d._x ?? 0)
-          this.setData({ _x: next })
+          const scaleOffX = state._scaleOffsetX ?? 0
+          const targetTx = (Number(v) || 0) + scaleOffX
+          const [nextTx] = caller?._clampTranslate?.(targetTx, Number(d._y ?? 0)) ?? [Math.round(targetTx), Number(d._y ?? 0)]
+          const prevTx = Number(d._x ?? 0)
+          this.setData({ _x: nextTx })
           caller?._applyTransform?.()
-          if ((this as unknown as { _mvAttached?: boolean })._mvAttached && Math.abs(next - prev) > 0.01) {
-            this.triggerEvent('change', { x: next, y: Number(d._y ?? 0), source: '' })
+          if (state._mvAttached && Math.abs(nextTx - prevTx) > 0.01) {
+            const [ux, uy] = caller?._toUserCoords?.(nextTx, Number(d._y ?? 0)) ?? [nextTx, Number(d._y ?? 0)]
+            this.triggerEvent('change', { x: ux, y: uy, source: '' })
           }
         },
       })
@@ -119,76 +162,124 @@ export function registerSkylineMovableComponents(
         type: Number,
         value: 0,
         observer(this: glassEasel.GeneralComponent, v: number) {
-          const caller = this.getMethodCaller?.() as unknown as {
-            _clampCoords?: (x: number, y: number) => [number, number]
-            _applyTransform?: () => void
-          }
+          const caller = this.getMethodCaller?.() as unknown as MovableViewCaller | undefined
+          const state = this as unknown as MovableViewState
           const d = this.data as Record<string, unknown>
-          const [, next] = caller?._clampCoords?.(Number(d._x ?? 0), Number(v) || 0) ?? [Number(d._x ?? 0), Number(v) || 0]
-          const prev = Number(d._y ?? 0)
-          this.setData({ _y: next })
+          const scaleOffY = state._scaleOffsetY ?? 0
+          const targetTy = (Number(v) || 0) + scaleOffY
+          const [, nextTy] = caller?._clampTranslate?.(Number(d._x ?? 0), targetTy) ?? [Number(d._x ?? 0), Math.round(targetTy)]
+          const prevTy = Number(d._y ?? 0)
+          this.setData({ _y: nextTy })
           caller?._applyTransform?.()
-          if ((this as unknown as { _mvAttached?: boolean })._mvAttached && Math.abs(next - prev) > 0.01) {
-            this.triggerEvent('change', { x: Number(d._x ?? 0), y: next, source: '' })
+          if (state._mvAttached && Math.abs(nextTy - prevTy) > 0.01) {
+            const [ux, uy] = caller?._toUserCoords?.(Number(d._x ?? 0), nextTy) ?? [Number(d._x ?? 0), nextTy]
+            this.triggerEvent('change', { x: ux, y: uy, source: '' })
           }
         },
       })
       .lifetime('attached', function (this: glassEasel.GeneralComponent) {
-        ;(this as unknown as { _mvAttached?: boolean })._mvAttached = true
+        ;(this as unknown as MovableViewState)._mvAttached = true
         const d = this.data as Record<string, unknown>
+        const minS = Math.max(0.1, Number(d.scaleMin ?? 0.5))
+        const maxS = Math.max(minS, Number(d.scaleMax ?? 10))
+        const initScale = Math.max(minS, Math.min(maxS, Number(d.scaleValue ?? 1) || 1))
         this.setData({
           _x: Number(d.x ?? 0),
           _y: Number(d.y ?? 0),
-          _scale: Number(d.scaleValue ?? 1) || 1,
+          _scale: initScale,
         })
-        const caller = this.getMethodCaller?.() as unknown as {
-          _applyTransform?: () => void
-          _measureBounds?: () => void
-        }
+        const caller = this.getMethodCaller?.() as unknown as MovableViewCaller | undefined
         caller?._applyTransform?.()
         caller?._measureBounds?.()
       })
       .methods({
-        _measureBounds(this: glassEasel.GeneralComponent) {
-          const self = this as unknown as {
-            _maxX?: number
-            _maxY?: number
-            _selfW?: number
-            _selfH?: number
-            createSelectorQuery?: () => {
-              select: (s: string) => {
-                boundingClientRect: () => {
-                  exec: (done?: (res: Array<{ width?: number; height?: number } | null>) => void) => void
-                }
-              }
-            }
+        _recomputeBounds(this: glassEasel.GeneralComponent, scaleOverride?: number): boolean {
+          const self = this as unknown as MovableViewState
+          const areaW = self._areaW ?? 0
+          const areaH = self._areaH ?? 0
+          const selfW = self._selfW ?? 0
+          const selfH = self._selfH ?? 0
+          if (!(areaW > 1 && areaH > 1 && selfW > 1 && selfH > 1)) {
+            return false
           }
+          const d = this.data as Record<string, unknown>
+          const scale = scaleOverride ?? (Number(d._scale ?? 1) || 1)
+          // Transform origin defaults to 50% 50% (box center), so scaling expands/contracts
+          // symmetrically around the center by `scaleOffset = (size * scale - size) / 2`.
+          const scaleOffsetX = (selfW * scale - selfW) / 2
+          const scaleOffsetY = (selfH * scale - selfH) / 2
+          const rawMinX = scaleOffsetX
+          const rawMaxX = areaW - selfW - scaleOffsetX
+          const rawMinY = scaleOffsetY
+          const rawMaxY = areaH - selfH - scaleOffsetY
+          self._scaleOffsetX = scaleOffsetX
+          self._scaleOffsetY = scaleOffsetY
+          self._minX = Math.min(rawMinX, rawMaxX)
+          self._maxX = Math.max(rawMinX, rawMaxX)
+          self._minY = Math.min(rawMinY, rawMaxY)
+          self._maxY = Math.max(rawMinY, rawMaxY)
+          return true
+        },
+        _measureBounds(this: glassEasel.GeneralComponent, onReady?: () => void) {
+          const self = this as unknown as MovableViewState
           const area = findAncestorBuiltin(this, 'movable-area')
           const areaCaller = area?.getMethodCaller?.() as unknown as {
             _measureArea?: (cb: (w: number, h: number) => void) => void
           } | undefined
-          if (typeof self.createSelectorQuery !== 'function' || !areaCaller?._measureArea) return
-          self.createSelectorQuery().select('#sky-movable-pan').boundingClientRect().exec((res) => {
+          const query = ports?.getCreateSelectorQuery?.()?.(this)
+            ?? (typeof self.createSelectorQuery === 'function' ? self.createSelectorQuery() : undefined)
+          if (!query || !areaCaller?._measureArea) return
+          const caller = this.getMethodCaller?.() as unknown as MovableViewCaller | undefined
+          query.select('#sky-movable-pan').boundingClientRect().exec((res) => {
             const rect = Array.isArray(res) ? res[0] : null
             if (rect && Number(rect.width) > 1 && Number(rect.height) > 1) {
               self._selfW = Number(rect.width)
               self._selfH = Number(rect.height)
             }
             areaCaller._measureArea?.((areaW, areaH) => {
-              if (areaW > 1 && areaH > 1 && (self._selfW ?? 0) > 1 && (self._selfH ?? 0) > 1) {
-                self._maxX = Math.max(0, Math.round(areaW - self._selfW!))
-                self._maxY = Math.max(0, Math.round(areaH - self._selfH!))
+              if (areaW > 1 && areaH > 1) {
+                self._areaW = areaW
+                self._areaH = areaH
               }
+              const hadBounds = typeof self._minX === 'number'
+              if (caller?._recomputeBounds?.()) {
+                // Re-clamp current position when bounds first resolve or scale changed so a
+                // scaled box (e.g. 2x) never remains clipped outside movable-area edges.
+                if (!self._panning) {
+                  const d = this.data as Record<string, unknown>
+                  const curX = hadBounds
+                    ? Number(d._x ?? 0)
+                    : Number(d._x ?? 0) + (self._scaleOffsetX ?? 0)
+                  const curY = hadBounds
+                    ? Number(d._y ?? 0)
+                    : Number(d._y ?? 0) + (self._scaleOffsetY ?? 0)
+                  const [clampedX, clampedY] = caller._clampTranslate?.(curX, curY) ?? [curX, curY]
+                  if (Math.abs(clampedX - Number(d._x ?? 0)) > 0.01 || Math.abs(clampedY - Number(d._y ?? 0)) > 0.01) {
+                    this.setData({ _x: clampedX, _y: clampedY })
+                    caller._applyTransform?.()
+                  }
+                }
+              }
+              onReady?.()
             })
           })
         },
-        _clampCoords(this: glassEasel.GeneralComponent, x: number, y: number): [number, number] {
-          const self = this as unknown as { _maxX?: number; _maxY?: number }
+        _clampTranslate(this: glassEasel.GeneralComponent, tx: number, ty: number): [number, number] {
+          const self = this as unknown as MovableViewState
+          const minX = typeof self._minX === 'number' ? self._minX : 0
           const maxX = typeof self._maxX === 'number' ? self._maxX : Infinity
+          const minY = typeof self._minY === 'number' ? self._minY : 0
           const maxY = typeof self._maxY === 'number' ? self._maxY : Infinity
           return [
-            Math.max(0, Math.min(maxX, Math.round(x))),
-            Math.max(0, Math.min(maxY, Math.round(y))),
+            Math.max(minX, Math.min(maxX, Math.round(tx))),
+            Math.max(minY, Math.min(maxY, Math.round(ty))),
+          ]
+        },
+        _toUserCoords(this: glassEasel.GeneralComponent, tx: number, ty: number): [number, number] {
+          const self = this as unknown as MovableViewState
+          return [
+            Math.round(tx - (self._scaleOffsetX ?? 0)),
+            Math.round(ty - (self._scaleOffsetY ?? 0)),
           ]
         },
         _applyTransform(this: glassEasel.GeneralComponent) {
@@ -211,50 +302,51 @@ export function registerSkylineMovableComponents(
           const d = this.data as Record<string, unknown>
           const dir = String(d.direction || 'none')
           if (d.disabled || dir === 'none') return
-          const caller = this.getMethodCaller?.() as unknown as {
-            _measureBounds?: () => void
-            _clampCoords?: (x: number, y: number) => [number, number]
-            _applyTransform?: () => void
-          }
+          const self = this as unknown as MovableViewState
+          const caller = this.getMethodCaller?.() as unknown as MovableViewCaller | undefined
           if (detail?.state === 1) {
+            self._panning = true
             this.setData({ _startX: Number(d._x ?? 0), _startY: Number(d._y ?? 0) })
-            caller._measureBounds?.()
+            caller?._measureBounds?.()
             return
           }
           const allowX = dir === 'all' || dir === 'horizontal'
           const allowY = dir === 'all' || dir === 'vertical'
           const rawX = allowX ? Number(d._startX ?? 0) + Number(detail?.translationX ?? 0) : Number(d._x ?? 0)
           const rawY = allowY ? Number(d._startY ?? 0) + Number(detail?.translationY ?? 0) : Number(d._y ?? 0)
-          const self = this as unknown as { _maxX?: number; _maxY?: number }
+          const minX = typeof self._minX === 'number' ? self._minX : 0
           const maxX = typeof self._maxX === 'number' ? self._maxX : Infinity
+          const minY = typeof self._minY === 'number' ? self._minY : 0
           const maxY = typeof self._maxY === 'number' ? self._maxY : Infinity
           const outOfBounds = Boolean(d.outOfBounds)
 
-          const dampAxis = (val: number, maxVal: number): number => {
-            if (val < 0) return Math.max(-36, Math.round(val * 0.35))
+          const dampAxis = (val: number, minVal: number, maxVal: number): number => {
+            if (val < minVal) return Math.max(minVal - 36, Math.round(minVal + (val - minVal) * 0.35))
             if (Number.isFinite(maxVal) && val > maxVal) {
               return Math.min(maxVal + 36, Math.round(maxVal + (val - maxVal) * 0.35))
             }
             return Math.round(val)
           }
 
-          let nextX: number
-          let nextY: number
+          let nextTx: number
+          let nextTy: number
           let source = 'touch'
-          if (detail?.state === 3) {
-            ;[nextX, nextY] = caller._clampCoords?.(rawX, rawY) ?? [Math.max(0, Math.round(rawX)), Math.max(0, Math.round(rawY))]
-            if (outOfBounds && (nextX !== Math.round(rawX) || nextY !== Math.round(rawY))) {
+          if (detail?.state === 3 || detail?.state === 4) {
+            self._panning = false
+            ;[nextTx, nextTy] = caller?._clampTranslate?.(rawX, rawY) ?? [Math.max(minX, Math.round(rawX)), Math.max(minY, Math.round(rawY))]
+            if (outOfBounds && (nextTx !== Math.round(rawX) || nextTy !== Math.round(rawY))) {
               source = 'touch-out-of-bounds'
             }
           } else if (outOfBounds) {
-            nextX = allowX ? dampAxis(rawX, maxX) : Number(d._x ?? 0)
-            nextY = allowY ? dampAxis(rawY, maxY) : Number(d._y ?? 0)
+            nextTx = allowX ? dampAxis(rawX, minX, maxX) : Number(d._x ?? 0)
+            nextTy = allowY ? dampAxis(rawY, minY, maxY) : Number(d._y ?? 0)
           } else {
-            ;[nextX, nextY] = caller._clampCoords?.(rawX, rawY) ?? [Math.max(0, Math.round(rawX)), Math.max(0, Math.round(rawY))]
+            ;[nextTx, nextTy] = caller?._clampTranslate?.(rawX, rawY) ?? [Math.max(minX, Math.round(rawX)), Math.max(minY, Math.round(rawY))]
           }
-          this.setData({ _x: nextX, _y: nextY })
-          caller._applyTransform?.()
-          this.triggerEvent('change', { x: nextX, y: nextY, source })
+          this.setData({ _x: nextTx, _y: nextTy })
+          caller?._applyTransform?.()
+          const [ux, uy] = caller?._toUserCoords?.(nextTx, nextTy) ?? [nextTx, nextTy]
+          this.triggerEvent('change', { x: ux, y: uy, source })
         },
       })
       .registerComponent(),

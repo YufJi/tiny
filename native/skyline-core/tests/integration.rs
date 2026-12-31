@@ -1670,3 +1670,234 @@ fn picker_view_initial_scroll_top_survives_unstyled_first_commit() {
         committed_scroll
     );
 }
+
+#[test]
+fn text_preserves_newlines_nbsp_spaces_webkit_line_clamp_and_padding() {
+    let mut page = SkylinePage::new(SkylineViewport::default(), SkylineFeatureFlags::default());
+    let compiled = tiny_skyline_core::compile_stylesheet_bincode(
+        "case.wxss",
+        ".nl { padding: 8px 10px; font-size: 13px; line-height: 20px; }
+         .c2 { font-size: 14px; line-height: 20px; overflow: hidden; text-overflow: ellipsis; -webkit-line-clamp: 2; }",
+        false,
+    );
+    page.append_style_sheet_bincode(tiny_skyline_core::BincodeStyleSheetInput {
+        path: "case.wxss".into(),
+        bincode: compiled.bincode,
+        scope_id: None,
+    });
+    page.apply_ops(&[
+        SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+        SkylineOp::SetRoot { id: "root".into() },
+        SkylineOp::CreateElement { id: "nl".into(), tag: "text".into(), styling_name: Some("text".into()) },
+        SkylineOp::AddClass { id: "nl".into(), value: "nl".into(), scope: None },
+        SkylineOp::CreateText { id: "nl_t".into(), text: "第一行\n第二行".into() },
+        SkylineOp::AppendChild { parent: "nl".into(), child: "nl_t".into() },
+        SkylineOp::CreateElement { id: "c2".into(), tag: "text".into(), styling_name: Some("text".into()) },
+        SkylineOp::AddClass { id: "c2".into(), value: "c2".into(), scope: None },
+        SkylineOp::CreateText { id: "c2_t".into(), text: "long clamp2 text".into() },
+        SkylineOp::AppendChild { parent: "c2".into(), child: "c2_t".into() },
+        SkylineOp::CreateElement { id: "sp".into(), tag: "text".into(), styling_name: Some("text".into()) },
+        SkylineOp::SetAttribute { id: "sp".into(), name: "space".into(), value: json!("nbsp") },
+        SkylineOp::CreateText { id: "sp_t".into(), text: "A   B   C".into() },
+        SkylineOp::AppendChild { parent: "sp".into(), child: "sp_t".into() },
+        SkylineOp::AppendChild { parent: "root".into(), child: "nl".into() },
+        SkylineOp::AppendChild { parent: "root".into(), child: "c2".into() },
+        SkylineOp::AppendChild { parent: "root".into(), child: "sp".into() },
+    ]);
+    let ops = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("decode ops");
+
+    let nl_id = page.numeric_id("nl").unwrap();
+    let c2_id = page.numeric_id("c2").unwrap();
+    let sp_id = page.numeric_id("sp").unwrap();
+
+    let nl_op = ops.iter().find_map(|op| match op {
+        RenderOp::SetRichTextContent { node_id, runs, padding_left, padding_top, padding_right, padding_bottom, .. }
+            if *node_id == nl_id => Some((runs.clone(), (*padding_left, *padding_top, *padding_right, *padding_bottom))),
+        _ => None,
+    }).expect("nl rich text op");
+    assert_eq!(nl_op.0[0].text, "第一行\n第二行");
+    assert_eq!(nl_op.1, (10.0, 8.0, 10.0, 8.0));
+
+    let c2_max = ops.iter().find_map(|op| match op {
+        RenderOp::SetRichTextContent { node_id, max_lines, ellipsis, .. } if *node_id == c2_id => Some((*max_lines, *ellipsis)),
+        _ => None,
+    }).expect("c2 rich text op");
+    assert_eq!(c2_max, (2, true));
+
+    let sp_text = ops.iter().find_map(|op| match op {
+        RenderOp::SetRichTextContent { node_id, runs, .. } if *node_id == sp_id => Some(runs[0].text.clone()),
+        _ => None,
+    }).expect("sp rich text op");
+    assert_eq!(sp_text, "A\u{00A0}\u{00A0}\u{00A0}B\u{00A0}\u{00A0}\u{00A0}C");
+
+    // Verify nested `<text style="text-decoration: underline">` propagates `text_decoration = 1`
+    page.apply_ops(&[
+        SkylineOp::CreateElement { id: "rt".into(), tag: "text".into(), styling_name: Some("text".into()) },
+        SkylineOp::CreateElement { id: "rt_u".into(), tag: "text".into(), styling_name: Some("text".into()) },
+        SkylineOp::SetStyle { id: "rt_u".into(), value: "color: #fa5151; text-decoration: underline;".into() },
+        SkylineOp::CreateText { id: "rt_ut".into(), text: "下划线警告".into() },
+        SkylineOp::AppendChild { parent: "rt_u".into(), child: "rt_ut".into() },
+        SkylineOp::AppendChild { parent: "rt".into(), child: "rt_u".into() },
+        SkylineOp::AppendChild { parent: "root".into(), child: "rt".into() },
+    ]);
+    let ops2 = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("decode ops2");
+    let rt_id = page.numeric_id("rt").unwrap();
+    let deco = ops2.iter().find_map(|op| match op {
+        RenderOp::SetRichTextContent { node_id, runs, .. } if *node_id == rt_id => Some(runs[0].text_decoration),
+        _ => None,
+    }).expect("rt rich text op");
+    assert_eq!(deco, 1, "underline span must emit text_decoration=1");
+}
+
+#[test]
+fn textarea_auto_height_measures_and_input_type_confirm_type_flags() {
+    let mut page = SkylinePage::new(SkylineViewport::default(), SkylineFeatureFlags::default());
+    page.append_style_sheet(StyleSheetInput {
+        path: "case.wxss".into(),
+        content: ".ta { width: 300px; min-height: 44px; padding: 10px 12px; font-size: 14px; line-height: 20px; box-sizing: border-box; }".into(),
+        scope_id: None,
+    });
+    page.apply_ops(&[
+        SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+        SkylineOp::SetRoot { id: "root".into() },
+        SkylineOp::CreateElement { id: "ta".into(), tag: "textarea".into(), styling_name: Some("textarea".into()) },
+        SkylineOp::AddClass { id: "ta".into(), value: "ta".into(), scope: None },
+        SkylineOp::SetAttribute { id: "ta".into(), name: "auto-height".into(), value: json!(true) },
+        SkylineOp::SetAttribute { id: "ta".into(), name: "value".into(), value: json!("Line1") },
+        SkylineOp::CreateElement { id: "num".into(), tag: "input".into(), styling_name: Some("input".into()) },
+        SkylineOp::SetAttribute { id: "num".into(), name: "type".into(), value: json!("digit") },
+        SkylineOp::SetAttribute { id: "num".into(), name: "confirm-type".into(), value: json!("search") },
+        SkylineOp::SetAttribute { id: "num".into(), name: "adjust-position".into(), value: json!(false) },
+        SkylineOp::AppendChild { parent: "root".into(), child: "ta".into() },
+        SkylineOp::AppendChild { parent: "root".into(), child: "num".into() },
+    ]);
+    let ops = RenderOpDecoder::decode_all(&page.commit_render_ops()).expect("decode ops");
+    let ta_id = page.numeric_id("ta").unwrap();
+    let num_id = page.numeric_id("num").unwrap();
+
+    assert!(ops.iter().any(|op| matches!(
+        op,
+        RenderOp::SetInputProps { node_id, multiline: true, auto_height: true, adjust_position: true, line_height, .. }
+            if *node_id == ta_id && (*line_height - 20.0).abs() < 0.5
+    )));
+    assert!(ops.iter().any(|op| matches!(
+        op,
+        RenderOp::SetInputProps { node_id, input_type: 2, confirm_type: 2, adjust_position: false, .. }
+            if *node_id == num_id
+    )));
+
+    // `measure_node` returns content-box height; float-pigment adds 20px vertical padding.
+    // 1 line (20px content + 20px pad = 40px) -> clamped to min-height 44px;
+    // 3 lines (60px content + 20px pad = 80px) -> grows to 80px.
+    let r1 = page.calculate_layout_for_dart(375.0, 667.0, move |nid, mw, _| {
+        if nid == ta_id { (mw.unwrap_or(276.0), 20.0) } else { (0.0, 0.0) }
+    });
+    let h1 = r1.iter().find(|r| r.node_id == ta_id).unwrap().height;
+    assert!((h1 - 44.0).abs() < 0.5, "1-line height should respect min-height 44, got {}", h1);
+
+    assert!(page.set_input_value("ta", "Line1\nLine2\nLine3"));
+    let _ = page.commit_render_ops();
+    let r3 = page.calculate_layout_for_dart(375.0, 667.0, move |nid, mw, _| {
+        if nid == ta_id { (mw.unwrap_or(276.0), 60.0) } else { (0.0, 0.0) }
+    });
+    let h3 = r3.iter().find(|r| r.node_id == ta_id).unwrap().height;
+    assert!((h3 - 80.0).abs() < 0.5, "3-line auto-height textarea should grow to 80, got {}", h3);
+}
+
+#[test]
+fn text_wraps_inside_centered_and_padded_flex_containers() {
+    let mut page = SkylinePage::new(SkylineViewport::default(), SkylineFeatureFlags::default());
+    page.append_style_sheet(StyleSheetInput {
+        path: "case.wxss".into(),
+        content: ".dialog { width: 270px; padding: 20px; display: flex; flex-direction: column; align-items: center; } \
+                  .desc { font-size: 13px; text-align: center; } \
+                  .mm-box { padding: 12px 14px; } \
+                  .mm-text { font-size: 13px; } \
+                  .chip-row { display: flex; flex-direction: row; } \
+                  .chip { padding: 6px 12px; display: flex; flex-direction: row; align-items: center; } \
+                  .chip-text { font-size: 12px; }".into(),
+        scope_id: None,
+    });
+    page.apply_ops(&[
+        SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+        SkylineOp::SetRoot { id: "root".into() },
+        SkylineOp::CreateElement { id: "dlg".into(), tag: "view".into(), styling_name: Some("view".into()) },
+        SkylineOp::AddClass { id: "dlg".into(), value: "dialog".into(), scope: None },
+        SkylineOp::CreateElement { id: "desc".into(), tag: "text".into(), styling_name: Some("text".into()) },
+        SkylineOp::AddClass { id: "desc".into(), value: "desc".into(), scope: None },
+        SkylineOp::CreateText { id: "t1".into(), text: "enable=true · 声明在 overflow:hidden 内，挂载于根层。".into() },
+        SkylineOp::AppendChild { parent: "desc".into(), child: "t1".into() },
+        SkylineOp::AppendChild { parent: "dlg".into(), child: "desc".into() },
+        SkylineOp::AppendChild { parent: "root".into(), child: "dlg".into() },
+        SkylineOp::CreateElement { id: "mm".into(), tag: "view".into(), styling_name: Some("view".into()) },
+        SkylineOp::AddClass { id: "mm".into(), value: "mm-box".into(), scope: None },
+        SkylineOp::CreateElement { id: "mmt".into(), tag: "text".into(), styling_name: Some("text".into()) },
+        SkylineOp::AddClass { id: "mmt".into(), value: "mm-text".into(), scope: None },
+        SkylineOp::CreateText { id: "t2".into(), text: "命中：height >= 150px 且 orientation=\"portrait\"（竖屏）".into() },
+        SkylineOp::AppendChild { parent: "mmt".into(), child: "t2".into() },
+        SkylineOp::AppendChild { parent: "mm".into(), child: "mmt".into() },
+        SkylineOp::AppendChild { parent: "root".into(), child: "mm".into() },
+        SkylineOp::CreateElement { id: "crow".into(), tag: "view".into(), styling_name: Some("view".into()) },
+        SkylineOp::AddClass { id: "crow".into(), value: "chip-row".into(), scope: None },
+        SkylineOp::CreateElement { id: "chip".into(), tag: "view".into(), styling_name: Some("view".into()) },
+        SkylineOp::AddClass { id: "chip".into(), value: "chip".into(), scope: None },
+        SkylineOp::CreateElement { id: "ct".into(), tag: "text".into(), styling_name: Some("text".into()) },
+        SkylineOp::AddClass { id: "ct".into(), value: "chip-text".into(), scope: None },
+        SkylineOp::CreateText { id: "t3".into(), text: "Submit".into() },
+        SkylineOp::AppendChild { parent: "ct".into(), child: "t3".into() },
+        SkylineOp::AppendChild { parent: "chip".into(), child: "ct".into() },
+        SkylineOp::AppendChild { parent: "crow".into(), child: "chip".into() },
+        SkylineOp::AppendChild { parent: "root".into(), child: "crow".into() },
+    ]);
+    let _ = page.commit_render_ops();
+    let desc_id = page.numeric_id("desc").unwrap();
+    let mmt_id = page.numeric_id("mmt").unwrap();
+    let chip_id = page.numeric_id("chip").unwrap();
+    let ct_id = page.numeric_id("ct").unwrap();
+    let rects = page.calculate_layout_for_dart(350.0, 667.0, move |nid, mw, _| {
+        let natural = if nid == ct_id { 50.0_f32 } else { 340.0_f32 };
+        if let Some(cap) = mw {
+            if natural > cap {
+                (cap, 40.0)
+            } else {
+                (natural, 20.0)
+            }
+        } else {
+            (natural, 20.0)
+        }
+    });
+    let r_desc = rects.iter().find(|r| r.node_id == desc_id).unwrap();
+    let r_mmt = rects.iter().find(|r| r.node_id == mmt_id).unwrap();
+    let r_chip = rects.iter().find(|r| r.node_id == chip_id).unwrap();
+    let r_ct = rects.iter().find(|r| r.node_id == ct_id).unwrap();
+    assert!(r_desc.width <= 231.0, "centered flex column <text> must wrap within 230px content width, got {}", r_desc.width);
+    assert!((r_desc.height - 40.0).abs() < 0.5, "wrapped centered <text> height should be 40, got {}", r_desc.height);
+    assert!(r_mmt.width <= 323.0, "padded flex column <text> must wrap within 322px content width, got {}", r_mmt.width);
+    assert!((r_ct.width - 50.0).abs() < 0.5, "intrinsic chip <text> must keep natural 50px width, got {}", r_ct.width);
+    assert!((r_chip.width - 74.0).abs() < 0.5, "intrinsic chip container must stay 50+24=74px, got {}", r_chip.width);
+
+    // Zero-width parent + padded <text> (e.g. inside root-portal / collapsing wrapper) must never panic.
+    let mut zero_page = SkylinePage::new(
+        SkylineViewport::default(),
+        SkylineFeatureFlags { default_display_block: true, default_content_box: true, ..SkylineFeatureFlags::default() },
+    );
+    zero_page.append_style_sheet(StyleSheetInput {
+        path: "zero.wxss".into(),
+        content: ".zero { width: 0; height: 0; } .pad-text { padding: 0 12px; }".into(),
+        scope_id: None,
+    });
+    zero_page.apply_ops(&[
+        SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+        SkylineOp::SetRoot { id: "root".into() },
+        SkylineOp::CreateElement { id: "z".into(), tag: "view".into(), styling_name: Some("view".into()) },
+        SkylineOp::AddClass { id: "z".into(), value: "zero".into(), scope: None },
+        SkylineOp::CreateElement { id: "pt".into(), tag: "text".into(), styling_name: Some("text".into()) },
+        SkylineOp::AddClass { id: "pt".into(), value: "pad-text".into(), scope: None },
+        SkylineOp::CreateText { id: "t".into(), text: "Hello".into() },
+        SkylineOp::AppendChild { parent: "pt".into(), child: "t".into() },
+        SkylineOp::AppendChild { parent: "z".into(), child: "pt".into() },
+        SkylineOp::AppendChild { parent: "root".into(), child: "z".into() },
+    ]);
+    let _ = zero_page.commit_render_ops();
+    let _ = zero_page.calculate_layout_for_dart(375.0, 667.0, |_, _, _| (40.0, 20.0));
+}

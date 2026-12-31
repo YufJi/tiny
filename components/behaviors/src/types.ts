@@ -52,6 +52,8 @@ export type HoverRuntime = {
   _defaultHoverClass?: string
   _hoverClass?: string[]
   _hoverClasses?: string[]
+  _hoverRawClasses?: string[]
+  _resolveHoverClasses?: (names: string[]) => string[]
   __debouncers?: Record<string, HoverTimer | undefined>
   data: Record<string, unknown>
   setData: (data: Record<string, unknown>) => void
