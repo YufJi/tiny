@@ -825,11 +825,48 @@ fn emit_changed_props(
     if prev.text_content != next.text_content {
         if let Some(t) = &next.text_content {
             emit_text_op(enc, next.node_id, t);
+            let style_changed = prev.text_content.as_ref().map_or(true, |p| {
+                (p.font_size - t.font_size).abs() > 1e-3
+                    || (p.line_height - t.line_height).abs() > 1e-3
+                    || p.font_weight != t.font_weight
+                    || p.font_style != t.font_style
+                    || p.font_family != t.font_family
+                    || p.nowrap != t.nowrap
+                    || p.ellipsis != t.ellipsis
+                    || p.max_lines != t.max_lines
+                    || (p.padding_left - t.padding_left).abs() > 1e-3
+                    || (p.padding_top - t.padding_top).abs() > 1e-3
+                    || (p.padding_right - t.padding_right).abs() > 1e-3
+                    || (p.padding_bottom - t.padding_bottom).abs() > 1e-3
+            });
+            if style_changed {
+                layout_dirty = true;
+            }
         }
     }
     if prev.rich_text_content != next.rich_text_content {
         if let Some(rt) = &next.rich_text_content {
             emit_rich_text_op(enc, next.node_id, rt);
+            let style_changed = prev.rich_text_content.as_ref().map_or(true, |p| {
+                (p.line_height - rt.line_height).abs() > 1e-3
+                    || p.nowrap != rt.nowrap
+                    || p.ellipsis != rt.ellipsis
+                    || p.max_lines != rt.max_lines
+                    || (p.padding_left - rt.padding_left).abs() > 1e-3
+                    || (p.padding_top - rt.padding_top).abs() > 1e-3
+                    || (p.padding_right - rt.padding_right).abs() > 1e-3
+                    || (p.padding_bottom - rt.padding_bottom).abs() > 1e-3
+                    || p.runs.len() != rt.runs.len()
+                    || p.runs.iter().zip(rt.runs.iter()).any(|(a, b)| {
+                        (a.font_size - b.font_size).abs() > 1e-3
+                            || a.font_weight != b.font_weight
+                            || a.font_style != b.font_style
+                            || a.font_family != b.font_family
+                    })
+            });
+            if style_changed {
+                layout_dirty = true;
+            }
         }
     }
     if prev.image_props != next.image_props {

@@ -119,8 +119,11 @@ property installation.
   pages/components, resolves events and lifetimes, and drives template updates.
   Component `ready` follows WeChat glass-easel's creation walk (host, shadow descendants,
   light/slot descendants) and is emitted once per new instance after the
-  corresponding update is acknowledged. It is not a public dependency for other
-  packages.
+  corresponding update is acknowledged. For Skyline pages (`isSkyline === true`),
+  custom component definitions disable `reflectToAttributes` in `definitions.ts`
+  (matching WeChat Skyline), keeping JS properties in service data without
+  emitting redundant TSNO `SetAttribute` ops. It is not a public dependency for
+  other packages.
 - **Service render bridge**: `ServiceRenderBridge` in `service/render-bridge/`,
   the façade of the only service layer that knows `service/logic-tree/` and
   `tree-protocol/`.

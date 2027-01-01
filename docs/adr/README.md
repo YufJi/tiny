@@ -33,6 +33,7 @@
 | [0013](./0013-concrete-host-sync-facts.md) | Concrete hosts own synchronous system/storage facts | Amended | Refines 0011, 0012; amended by 0016 |
 | [0016](./0016-pure-js-bridge-host-handle.md) | Pure JS bridge with a host-injected communication handle | Extended | Consolidates former 0014 & 0015; extended by 0037 |
 | [0038](./0038-renderer-component-decoupling-and-host-composition.md) | Renderer/component decoupling and standalone host composition layer (`tiny-host`) | Active | Extends 0012, 0035 |
+| [0039](./0039-desktop-companion-ide-and-hybrid-host.md) | Desktop Companion IDE, hybrid Electron host, and dual-track debugger | Active | Extends 0009, 0036, 0037, 0038; supersedes desktop surface/compiler clauses of 0036 |
 
 ## 运行时语义、事件、WXS 与兼容面
 
@@ -55,7 +56,7 @@
 
 | ADR | 标题 | 状态 | 演进 / 替代关系 |
 | --- | --- | --- | --- |
-| [0036](./0036-skyline-render-object-and-ffi.md) | Skyline persistent RenderObject tree, binary RenderOp, and C FFI contract | Amended | Amended by 0037 & multi-repo split (`#68`) |
+| [0036](./0036-skyline-render-object-and-ffi.md) | Skyline persistent RenderObject tree, binary RenderOp, and C FFI contract | Amended | Amended by 0037, 0039 & multi-repo split (`#68`) |
 
 ## 已取代（历史参考）
 

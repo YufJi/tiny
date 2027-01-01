@@ -2112,3 +2112,82 @@ fn incremental_set_style_padding_top_updates_navbar_height_and_emits_layout_dirt
     assert!((nav_r2.height - 107.0).abs() < 0.5, "updated nav height expected 107, got {}", nav_r2.height);
     assert!((sv_r2.top - 107.0).abs() < 0.5, "updated sv top expected 107, got {}", sv_r2.top);
 }
+
+#[test]
+fn custom_component_scroll_attrs_skip_subtree_restyle_while_selector_attrs_still_restyle() {
+    let mut page = SkylinePage::new(SkylineViewport::default(), SkylineFeatureFlags::default());
+    page.append_style_sheet(StyleSheetInput {
+        path: "page.wxss".into(),
+        content: r#"
+            .card { background-color: #ffffff; padding: 12px; }
+            .label { font-size: 14px; color: #333333; }
+            .card[data-active="1"] .label { color: #07c160; }
+        "#
+        .into(),
+        scope_id: None,
+    });
+    let mut ops = vec![
+        SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+        SkylineOp::SetRoot { id: "root".into() },
+        SkylineOp::CreateElement { id: "case".into(), tag: "case-view".into(), styling_name: Some("case-view".into()) },
+        SkylineOp::AppendChild { parent: "root".into(), child: "case".into() },
+    ];
+    for i in 0..40 {
+        let card = format!("card-{i}");
+        let txt = format!("txt-{i}");
+        let leaf = format!("leaf-{i}");
+        ops.push(SkylineOp::CreateElement { id: card.clone(), tag: "view".into(), styling_name: Some("view".into()) });
+        ops.push(SkylineOp::AddClass { id: card.clone(), value: "card".into(), scope: None });
+        ops.push(SkylineOp::CreateElement { id: txt.clone(), tag: "text".into(), styling_name: Some("text".into()) });
+        ops.push(SkylineOp::AddClass { id: txt.clone(), value: "label".into(), scope: None });
+        ops.push(SkylineOp::CreateText { id: leaf.clone(), text: format!("item {i}") });
+        ops.push(SkylineOp::AppendChild { parent: txt.clone(), child: leaf });
+        ops.push(SkylineOp::AppendChild { parent: card.clone(), child: txt });
+        ops.push(SkylineOp::AppendChild { parent: "case".into(), child: card });
+    }
+    page.apply_ops(&ops);
+    let _ = page.commit_render_ops();
+    let _ = page.calculate_layout_for_dart(375.0, 812.0, |_, _, _| (80.0, 20.0));
+    let stats_init = page.commit_stats();
+
+    // Simulate Page.onPageScroll -> setData({ scrollTop, scrollCount }) reflected onto <case-view>
+    // plus two leaf text mutations. Must NOT restyle the 40-card subtree or run full layout.
+    page.apply_ops(&[
+        SkylineOp::SetAttribute { id: "case".into(), name: "scrollTop".into(), value: json!(240) },
+        SkylineOp::SetAttribute { id: "case".into(), name: "scrollCount".into(), value: json!(12) },
+        SkylineOp::SetText { id: "leaf-0".into(), text: "240 px".into() },
+        SkylineOp::SetText { id: "leaf-1".into(), text: "12".into() },
+    ]);
+    let patch = page.commit_render_ops();
+    let stats = page.commit_stats();
+    assert_eq!(stats.last_restyled_nodes, 0, "custom component props must not trigger CSS cascade");
+    assert_eq!(stats.last_materialized_nodes, 2, "only the 2 mutated <text> nodes should materialize");
+    assert_eq!(stats.full_commits, stats_init.full_commits, "must stay on O(K) incremental commit path");
+    let decoded = RenderOpDecoder::decode_all(&patch).expect("decode scroll patch");
+    assert!(
+        !decoded.iter().any(|op| matches!(op, RenderOp::MarkLayoutDirty { .. })),
+        "pure text + custom attr update must not mark root layout dirty: {:?}",
+        decoded
+    );
+
+    // Setting an attribute referenced by a CSS selector (`[data-active="1"]`) MUST restyle descendants.
+    page.apply_ops(&[SkylineOp::SetAttribute {
+        id: "card-0".into(),
+        name: "data-active".into(),
+        value: json!("1"),
+    }]);
+    let selector_patch = page.commit_render_ops();
+    assert!(
+        page.commit_stats().last_restyled_nodes >= 2,
+        "attribute matching a CSS selector must restyle matching subtree"
+    );
+    let selector_ops = RenderOpDecoder::decode_all(&selector_patch).expect("decode selector patch");
+    assert!(
+        selector_ops.iter().any(|op| matches!(
+            op,
+            RenderOp::SetRichTextContent { runs, .. } if runs.iter().any(|r| r.color == [7, 193, 96, 255])
+        )),
+        "expected descendant text color to update to #07c160, got: {:?}",
+        selector_ops
+    );
+}

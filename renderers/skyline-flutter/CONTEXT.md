@@ -20,3 +20,4 @@ Enforced by `pnpm check:skyline-layers`:
 - `lib/skyline_flutter.dart`: pure Flutter/Dart surface (layers 1–5, zero `dart:ffi`).
 - `lib/ffi.dart`: native host surface (layers 1–6).
 - `lib/main.dart`: `skylineLiveMain()` entrypoint invoked by iOS, Android, and Desktop Embedder hosts.
+- Host asset & font conventions: `SkylineEngineApp` (`lib/ffi/skyline_engine_app.dart`) resolves local project image roots from launch route query params (`appRoot`/`appId`) or `TINY_SKYLINE_APP_ROOT`; `render_skyline_text.dart` configures macOS font fallbacks (`Helvetica Neue` + `PingFang SC`) so desktop embedder text metrics match WeChat on macOS.

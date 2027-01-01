@@ -188,9 +188,18 @@ impl SkylinePage {
         // Dart `isolateLocal` trampoline off-isolate crashes with `EXC_BAD_ACCESS` in
         // `Dart_HandleFromWeakPersistent`. Replace each node's measure func with a
         // pure-Rust closure returning the exact Dart-measured size cached above.
+        //
+        // If `commit_dirty` is still true, Rust has uncommitted style/text mutations
+        // that Dart has not yet received via `begin_frame`, so the measurements just
+        // returned by Dart reflected stale text styles. Keep `text_measure_dirty` and
+        // `full_dart_layout_needed` set so the layout pass after the next commit
+        // re-measures every text node with its real styles.
+        let keep_text_dirty = self.commit_dirty;
         for (id, last_size) in dart_measured_nodes {
             if let Some(node) = self.nodes.get_mut(&id) {
-                node.text_measure_dirty = false;
+                if !keep_text_dirty {
+                    node.text_measure_dirty = false;
+                }
                 if let Some(forest) = &node.forest {
                 let (cached_w, cached_h) = last_size.get();
                 forest.as_ref().set_measure_func(Some(Box::new(
@@ -237,8 +246,10 @@ impl SkylinePage {
 
         self.dirty = false;
         self.paint_dirty = false;
-        self.full_dart_layout_needed = false;
-        self.last_dart_layout_viewport = Some((vw, vh));
+        if !keep_text_dirty {
+            self.full_dart_layout_needed = false;
+            self.last_dart_layout_viewport = Some((vw, vh));
+        }
         let mut hoisted_fixed = Vec::new();
         let mut hit_tree = self.collect_layout_and_hit_tree(
             &root_id,

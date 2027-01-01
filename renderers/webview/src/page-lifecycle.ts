@@ -179,28 +179,100 @@ export function installPageLifecycleBridge(
       : window.setTimeout(flush, 16)
   }
 
-  // A pull-down gesture is the browser host's visual affordance for
-  // onPullDownRefresh. Native hosts own pull-down refresh directly and set
+  // A pull-down gesture is the browser/desktop host's visual affordance for
+  // onPullDownRefresh. Native mobile hosts own pull-down refresh directly and set
   // `nativePullDownRefresh: true` so the gesture never double-fires.
+  const canStartPullDown = (target: EventTarget | null): boolean => {
+    const behavior = getBehavior()
+    if (behavior.nativePullDownRefresh === true) return false
+    if (behavior.enablePullDownRefresh !== true || behavior.disableScroll === true) return false
+    if (readScroll().scrollTop > 0) return false
+    if (target instanceof HTMLElement) {
+      const tag = target.tagName.toLowerCase()
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable) {
+        return false
+      }
+    }
+    return true
+  }
+
+  const applyPullOffset = (dy: number) => {
+    if (typeof document === 'undefined' || !document.body) return
+    if (dy > 0) {
+      document.body.style.transition = 'none'
+      document.body.style.transform = `translate3d(0, ${Math.round(dy)}px, 0)`
+    } else {
+      document.body.style.transition = 'transform 180ms ease-out'
+      document.body.style.transform = ''
+    }
+  }
+
+  let mousePullActive = false
+  let mousePullDy = 0
+
   const onTouchStart = (event: TouchEvent) => {
     cancelScrollAnim()
     pulledDown = false
     pullStartY = undefined
-    const behavior = getBehavior()
-    if (behavior.nativePullDownRefresh === true) return
-    if (behavior.enablePullDownRefresh !== true || behavior.disableScroll === true) return
-    if (readScroll().scrollTop > 0 || event.touches.length !== 1) return
+    if (event.touches.length !== 1 || !canStartPullDown(event.target)) return
     pullStartY = event.touches[0]!.clientY
   }
   const onTouchMove = (event: TouchEvent) => {
-    if (pulledDown || pullStartY === undefined || event.touches.length !== 1) return
+    if (pullStartY === undefined || event.touches.length !== 1) return
     const delta = event.touches[0]!.clientY - pullStartY
-    if (delta < pullThreshold || readScroll().scrollTop > 0) return
-    pulledDown = true
-    connection.sendEvent('page', 'pullDownRefresh', { distance: delta })
+    if (delta <= 0 || readScroll().scrollTop > 0) {
+      applyPullOffset(0)
+      return
+    }
+    applyPullOffset(Math.min(72, delta * 0.45))
+    if (!pulledDown && delta >= pullThreshold) {
+      pulledDown = true
+      connection.sendEvent('page', 'pullDownRefresh', { distance: delta })
+    }
   }
   const onTouchEnd = () => {
+    if (pullStartY !== undefined) applyPullOffset(0)
     pullStartY = undefined
+  }
+
+  const onMouseDown = (event: MouseEvent) => {
+    if (event.button !== 0) return
+    cancelScrollAnim()
+    pulledDown = false
+    mousePullActive = false
+    mousePullDy = 0
+    if (!canStartPullDown(event.target)) return
+    pullStartY = event.clientY
+    mousePullActive = true
+  }
+  const onMouseMove = (event: MouseEvent) => {
+    if (!mousePullActive || pullStartY === undefined) return
+    if ((event.buttons & 1) === 0) {
+      onMouseUp()
+      return
+    }
+    const delta = event.clientY - pullStartY
+    if (delta <= 0 || readScroll().scrollTop > 0) {
+      if (mousePullDy > 0) {
+        mousePullDy = 0
+        applyPullOffset(0)
+      }
+      return
+    }
+    mousePullDy = Math.min(72, delta * 0.45)
+    applyPullOffset(mousePullDy)
+  }
+  const onMouseUp = () => {
+    if (!mousePullActive) return
+    const delta = mousePullDy / 0.45
+    mousePullActive = false
+    mousePullDy = 0
+    pullStartY = undefined
+    applyPullOffset(0)
+    if (!pulledDown && delta >= pullThreshold && readScroll().scrollTop <= 0) {
+      pulledDown = true
+      connection.sendEvent('page', 'pullDownRefresh', { distance: delta })
+    }
   }
 
   const unsubHostEvents: Array<() => void> = []
@@ -227,14 +299,23 @@ export function installPageLifecycleBridge(
   window.addEventListener('touchmove', onTouchMove, { passive: true })
   window.addEventListener('touchend', onTouchEnd, { passive: true })
   window.addEventListener('touchcancel', onTouchEnd, { passive: true })
+  window.addEventListener('mousedown', onMouseDown, { passive: true })
+  window.addEventListener('mousemove', onMouseMove, { passive: true })
+  window.addEventListener('mouseup', onMouseUp, { passive: true })
+  window.addEventListener('mouseleave', onMouseUp, { passive: true })
   return () => {
     cancelScrollAnim()
+    applyPullOffset(0)
     for (const unsub of unsubHostEvents) unsub()
     window.removeEventListener('scroll', onScroll)
     window.removeEventListener('touchstart', onTouchStart)
     window.removeEventListener('touchmove', onTouchMove)
     window.removeEventListener('touchend', onTouchEnd)
     window.removeEventListener('touchcancel', onTouchEnd)
+    window.removeEventListener('mousedown', onMouseDown)
+    window.removeEventListener('mousemove', onMouseMove)
+    window.removeEventListener('mouseup', onMouseUp)
+    window.removeEventListener('mouseleave', onMouseUp)
     if (frame) {
       if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame)
       else clearTimeout(frame)

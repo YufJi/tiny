@@ -8,7 +8,7 @@ pub mod computed;
 pub mod css_vars;
 pub mod resolve;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::num::NonZeroUsize;
 use std::rc::Rc;
 
@@ -241,6 +241,8 @@ pub struct StyleEngine {
     group: StyleSheetGroup,
     sheets: Vec<StyleSheetEntry>,
     feature_flags: SkylineFeatureFlags,
+    attr_selector_names: HashSet<String>,
+    has_bincode_sheets: bool,
 }
 
 impl StyleEngine {
@@ -250,9 +252,35 @@ impl StyleEngine {
             group: StyleSheetGroup::new(),
             sheets: Vec::new(),
             feature_flags,
+            attr_selector_names: HashSet::new(),
+            has_bincode_sheets: false,
         };
         engine.rebuild_group();
         engine
+    }
+
+    /// Returns `true` if any loaded stylesheet may contain a CSS attribute selector
+    /// referencing `name` (e.g. `[disabled]` or `[data-active="1"]`).
+    pub fn has_attribute_selector(&self, name: &str) -> bool {
+        if self.attr_selector_names.contains(name) {
+            return true;
+        }
+        if name.bytes().any(|b| b.is_ascii_uppercase())
+            && self.attr_selector_names.contains(&name.to_ascii_lowercase())
+        {
+            return true;
+        }
+        if self.has_bincode_sheets && !name.is_empty() {
+            let needle = name.as_bytes();
+            for sheet in &self.sheets {
+                if let StyleSheetEntry::Bincode(bin) = sheet {
+                    if bin.bincode.windows(needle.len()).any(|w| w == needle) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
     }
 
     pub fn set_feature_flags(&mut self, flags: SkylineFeatureFlags) {
@@ -329,9 +357,13 @@ impl StyleEngine {
         resource.add_source(UA_SHEET_PATH, &self.ua_stylesheet());
         group.append_from_resource(&resource, UA_SHEET_PATH, None);
 
+        let mut attr_selector_names = HashSet::new();
+        let mut has_bincode_sheets = false;
+
         for (index, sheet) in self.sheets.iter().enumerate() {
             match sheet {
                 StyleSheetEntry::Source(sheet) => {
+                    extract_css_attribute_selectors(&sheet.content, &mut attr_selector_names);
                     // Make each appended sheet path unique inside the resource so two sheets
                     // with identical source path in different scopes do not collide.
                     let key = if sheet.path.is_empty() {
@@ -354,6 +386,7 @@ impl StyleEngine {
                     group.append_from_resource(&resource, &key, scope);
                 }
                 StyleSheetEntry::Bincode(sheet) => {
+                    has_bincode_sheets = true;
                     let key = if sheet.path.is_empty() {
                         format!("__bincode_sheet_{index}__")
                     } else {
@@ -368,6 +401,8 @@ impl StyleEngine {
 
         self.resource = resource;
         self.group = group;
+        self.attr_selector_names = attr_selector_names;
+        self.has_bincode_sheets = has_bincode_sheets;
     }
 
     pub fn media_query_status(viewport: &SkylineViewport) -> MediaQueryStatus<f32> {
@@ -494,6 +529,60 @@ impl StyleEngine {
         self.group
             .search_keyframes(style_scope, name, &mq)
             .or_else(|| self.group.search_keyframes(None, name, &mq))
+    }
+}
+
+/// Extract attribute names referenced by CSS attribute selectors (e.g. `[disabled]`,
+/// `[data-state="active"]`) while skipping comments and quoted strings.
+fn extract_css_attribute_selectors(source: &str, out: &mut HashSet<String>) {
+    let bytes = source.as_bytes();
+    let len = bytes.len();
+    let mut i = 0;
+    while i < len {
+        match bytes[i] {
+            b'/' if i + 1 < len && bytes[i + 1] == b'*' => {
+                i += 2;
+                while i + 1 < len && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                    i += 1;
+                }
+                i = (i + 2).min(len);
+            }
+            b'"' | b'\'' => {
+                let quote = bytes[i];
+                i += 1;
+                while i < len {
+                    if bytes[i] == b'\\' {
+                        i = (i + 2).min(len);
+                    } else if bytes[i] == quote {
+                        i += 1;
+                        break;
+                    } else {
+                        i += 1;
+                    }
+                }
+            }
+            b'[' => {
+                i += 1;
+                while i < len && bytes[i].is_ascii_whitespace() {
+                    i += 1;
+                }
+                let start = i;
+                while i < len
+                    && (bytes[i].is_ascii_alphanumeric() || matches!(bytes[i], b'-' | b'_'))
+                {
+                    i += 1;
+                }
+                if i > start {
+                    if let Ok(ident) = std::str::from_utf8(&bytes[start..i]) {
+                        out.insert(ident.to_owned());
+                        if ident.bytes().any(|b| b.is_ascii_uppercase()) {
+                            out.insert(ident.to_ascii_lowercase());
+                        }
+                    }
+                }
+            }
+            _ => i += 1,
+        }
     }
 }
 

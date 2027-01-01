@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted and implemented (Phases 0–4 & P0/P1 complete) — Amended by [ADR-0037](./0037-perf-dx-pipeline-and-binary-protocol.md) and the multi-repository split (`#68`).
+Accepted and implemented (Phases 0–4 & P0/P1 complete) — Amended by [ADR-0037](./0037-perf-dx-pipeline-and-binary-protocol.md), [ADR-0039](./0039-desktop-companion-ide-and-hybrid-host.md), and the multi-repository split (`#68`).
 
 > **Post-split & ADR-0037 updates:**
 > - **Repository paths:** `sdks/flutter/skyline_flutter` → `renderers/skyline-flutter`; `native/desktop-skyline-embedder` → `tiny-devkit/tiny-devtool/embedder`; `apps/devtool-desktop` → `tiny-devkit/tiny-devtool/desktop`; `ios/TinyKit` → `tiny-devkit/tiny-ios`. `native/Cargo.toml` now holds the 6 core crates (`host-core`, `host-core-ffi`, `host-core-wasm`, `skyline-core`, `skyline-css-wasm`, `skyline-ffi`).

@@ -472,6 +472,10 @@ export class GlassDefinitionRegistry {
         virtualHost: false,
         writeIdToDOM: true,
         useMethodCallerListeners: true,
+        // Match WeChat Skyline's glass-easel default: custom component JS properties
+        // stay in service data instead of reflecting into TSNO ShadowNode attributes
+        // (prevents redundant wire ops and subtree style invalidation on setData).
+        ...(isSkyline ? { reflectToAttributes: false } : {}),
         styleScope: styleScopeId,
         extraStyleScope,
         ...(pureDataPattern ? { pureDataPattern } : {}),

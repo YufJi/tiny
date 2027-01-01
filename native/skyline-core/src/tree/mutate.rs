@@ -14,6 +14,75 @@ use super::attrs::{attr_f32, attr_string, attr_u64, is_truthy_attr, parse_scroll
 use super::node::{ShadowNode, ShadowNodeKind};
 use super::SkylinePage;
 
+/// Native Skyline primitive tags whose attributes are read during materialization or layout.
+/// Custom component hosts (`<case-view>`, `<nav-bar>`, etc.) never consume attributes directly
+/// in `skyline-core` unless referenced by a CSS attribute selector.
+fn is_native_skyline_primitive(tag: &str) -> bool {
+    matches!(
+        tag,
+        "scroll-view"
+            | "image"
+            | "text"
+            | "input"
+            | "textarea"
+            | "swiper"
+            | "grid-view"
+            | "list-view"
+            | "list-builder"
+            | "sticky-header"
+            | "draggable-sheet"
+            | "share-element"
+            | "root-portal"
+    )
+}
+
+/// Pointer/gesture-only attributes consumed on hit-test / hover activation, never during commit.
+fn is_pointer_only_attr(attr: &str) -> bool {
+    matches!(
+        attr,
+        "hover-class"
+            | "hoverClass"
+            | "hover-stop-propagation"
+            | "hoverStopPropagation"
+            | "hover-start-time"
+            | "hoverStartTime"
+            | "hover-stay-time"
+            | "hoverStayTime"
+            | "native-view"
+            | "nativeView"
+            | "simultaneous-handlers"
+            | "simultaneousHandlers"
+            | "wait-for"
+            | "waitFor"
+            | "max-duration"
+            | "maxDuration"
+            | "min-distance"
+            | "minDistance"
+            | "pointers"
+    )
+}
+
+fn primitive_attr_affects_layout(tag: &str, attr: &str) -> bool {
+    match tag {
+        "image" => matches!(attr, "src" | "mode"),
+        "text" => matches!(attr, "space" | "decode" | "max-lines" | "maxLines"),
+        "textarea" => matches!(attr, "value" | "placeholder" | "auto-height" | "autoHeight"),
+        "input" => matches!(attr, "auto-height" | "autoHeight"),
+        "swiper" => matches!(
+            attr,
+            "vertical"
+                | "previous-margin"
+                | "previousMargin"
+                | "next-margin"
+                | "nextMargin"
+                | "display-multiple-items"
+                | "displayMultipleItems"
+        ),
+        "grid-view" | "list-view" | "list-builder" | "sticky-header" => true,
+        _ => false,
+    }
+}
+
 impl SkylinePage {
     pub fn apply_ops(&mut self, ops: &[SkylineOp]) {
         if ops.is_empty() {
@@ -51,34 +120,63 @@ impl SkylinePage {
                     dirty_style.push((id.clone(), true));
                 }
                 SkylineOp::SetAttribute { id, name, .. }
-                | SkylineOp::RemoveAttribute { id, name } => match name.as_str() {
-                    "hidden" | "slot" | "enable" => {
+                | SkylineOp::RemoveAttribute { id, name } => {
+                    let tag = self.nodes.get(id).map(|n| n.tag.as_str()).unwrap_or("");
+                    let attr = name.as_str();
+                    if matches!(attr, "hidden" | "slot" | "enable" | "data-portal-content") {
                         dirty_style.push((id.clone(), true));
                         needs_full_commit = true;
                         needs_layout_epoch = true;
-                    }
-                    "scroll-top" | "scrollTop" | "scroll-left" | "scrollLeft"
-                    | "scroll-into-view" | "scrollIntoView" => {
-                        self.has_pending_programmatic_scroll = true;
+                    } else if self.style_engine.has_attribute_selector(attr) {
+                        dirty_style.push((id.clone(), true));
+                    } else if is_native_skyline_primitive(tag) && !is_pointer_only_attr(attr) {
                         dirty_commit.push(id.clone());
-                    }
-                    "refresher-triggered" | "refresherTriggered" | "current" => {
-                        dirty_commit.push(id.clone());
-                    }
-                    "value" | "placeholder" | "focus" => {
-                        dirty_commit.push(id.clone());
-                        if self.nodes.get(id).map_or(false, |n| n.tag == "textarea") {
+                        if tag == "scroll-view"
+                            && matches!(
+                                attr,
+                                "scroll-top"
+                                    | "scrollTop"
+                                    | "scroll-left"
+                                    | "scrollLeft"
+                                    | "scroll-into-view"
+                                    | "scrollIntoView"
+                            )
+                        {
+                            self.has_pending_programmatic_scroll = true;
+                        }
+                        if matches!(tag, "input" | "textarea")
+                            && matches!(
+                                attr,
+                                "placeholder-style"
+                                    | "placeholderStyle"
+                                    | "placeholder-class"
+                                    | "placeholderClass"
+                                    | "auto-height"
+                                    | "autoHeight"
+                            )
+                        {
+                            dirty_style.push((id.clone(), false));
+                        }
+                        if matches!(tag, "grid-view" | "list-view")
+                            && matches!(
+                                attr,
+                                "type"
+                                    | "cross-axis-count"
+                                    | "crossAxisCount"
+                                    | "cross-axis-gap"
+                                    | "crossAxisGap"
+                                    | "main-axis-gap"
+                                    | "mainAxisGap"
+                                    | "padding"
+                            )
+                        {
+                            dirty_style.push((id.clone(), false));
+                        }
+                        if primitive_attr_affects_layout(tag, attr) {
                             needs_layout_epoch = true;
                         }
                     }
-                    "auto-height" | "autoHeight" => {
-                        dirty_style.push((id.clone(), false));
-                        needs_layout_epoch = true;
-                    }
-                    _ => {
-                        dirty_style.push((id.clone(), true));
-                    }
-                },
+                }
                 SkylineOp::SetText { id, .. } => {
                     self.dirty = true;
                     dirty_commit.push(id.clone());
@@ -302,24 +400,24 @@ impl SkylinePage {
                                 })
                                 .unwrap_or_default();
                         }
-                        "scroll-top" | "scrollTop" => {
+                        "scroll-top" | "scrollTop" if node.tag == "scroll-view" => {
                             if let Some(px) = parse_scroll_attr_px(value, self.viewport.width) {
                                 node.pending_scroll_top = Some(px);
                             }
                         }
-                        "scroll-left" | "scrollLeft" => {
+                        "scroll-left" | "scrollLeft" if node.tag == "scroll-view" => {
                             if let Some(px) = parse_scroll_attr_px(value, self.viewport.width) {
                                 node.pending_scroll_left = Some(px);
                             }
                         }
-                        "scroll-into-view" | "scrollIntoView" => {
+                        "scroll-into-view" | "scrollIntoView" if node.tag == "scroll-view" => {
                             if let Some(target) = value.as_str() {
                                 if !target.trim().is_empty() {
                                     node.pending_scroll_into_view = Some(target.trim().to_string());
                                 }
                             }
                         }
-                        "refresher-triggered" | "refresherTriggered" => {
+                        "refresher-triggered" | "refresherTriggered" if node.tag == "scroll-view" => {
                             node.refresher_triggered_seq =
                                 node.refresher_triggered_seq.wrapping_add(1);
                         }

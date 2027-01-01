@@ -382,6 +382,8 @@ impl SkylinePage {
                 if layout_changed_here && is_text_or_rich {
                     node.text_measure_dirty = true;
                 }
+            } else if is_text || is_rich_text_root {
+                node.text_measure_dirty = true;
             }
             if layout_changed_here {
                 if let Some(forest) = &node.forest {

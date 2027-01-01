@@ -1,3 +1,4 @@
+import 'dart:io' show Platform;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -78,6 +79,18 @@ class _SkylineEngineAppState extends State<SkylineEngineApp> {
     if (uri != null) {
       _appRootPath = uri.queryParameters['appRoot'];
       _appId = uri.queryParameters['appId'];
+    }
+    if (_appRootPath == null || _appRootPath!.isEmpty) {
+      final envRoot = Platform.environment['TINY_SKYLINE_APP_ROOT'];
+      if (envRoot != null && envRoot.isNotEmpty) {
+        _appRootPath = envRoot;
+      }
+    }
+    if (_appId == null || _appId!.isEmpty) {
+      final envId = Platform.environment['TINY_SKYLINE_APP_ID'];
+      if (envId != null && envId.isNotEmpty) {
+        _appId = envId;
+      }
     }
   }
 

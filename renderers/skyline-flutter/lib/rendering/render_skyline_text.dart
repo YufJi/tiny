@@ -173,6 +173,7 @@ class SkylineParagraphHolder {
               ? ui.FontStyle.italic
               : ui.FontStyle.normal,
           fontFamily: _resolveFontFamily(p.fontFamily),
+          fontFamilyFallback: _resolveFontFamilyFallback(p.fontFamily),
           decoration: _mapTextDecoration(p.textDecoration),
           decorationColor: ui.Color.fromARGB(p.color.a, p.color.r, p.color.g, p.color.b),
           height: heightFactor,
@@ -213,6 +214,7 @@ class SkylineParagraphHolder {
               ? ui.FontStyle.italic
               : ui.FontStyle.normal,
           fontFamily: _resolveFontFamily(run.fontFamily),
+          fontFamilyFallback: _resolveFontFamilyFallback(run.fontFamily),
           decoration: _mapTextDecoration(run.textDecoration),
           decorationColor: ui.Color.fromARGB(run.color.a, run.color.r, run.color.g, run.color.b),
           height: r.lineHeight > 0 ? (r.lineHeight / fs) : 1.35,
@@ -253,9 +255,20 @@ class SkylineParagraphHolder {
     return list.isEmpty ? ui.TextDecoration.none : ui.TextDecoration.combine(list);
   }
 
+  static const List<String> _systemFontFamilyFallback = <String>[
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Noto Sans CJK SC',
+    'sans-serif',
+  ];
+
   static String? _resolveFontFamily(String raw) {
-    if (raw.isEmpty) return null;
     if (raw.toLowerCase().contains('weui')) return 'weui';
-    return null;
+    return 'Helvetica Neue';
+  }
+
+  static List<String>? _resolveFontFamilyFallback(String raw) {
+    if (raw.toLowerCase().contains('weui')) return null;
+    return _systemFontFamilyFallback;
   }
 }
