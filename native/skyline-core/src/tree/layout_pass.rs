@@ -293,8 +293,8 @@ impl SkylinePage {
 
     /// Ensure styles and layout geometry are fresh for hit-testing / `SelectorQuery`.
     pub fn ensure_layout(&mut self) {
+        self.ensure_styles();
         if self.dirty {
-            self.ensure_styles();
             let Some(root_id) = self.root_id.clone() else {
                 self.last_hit_tree = None;
                 self.dirty = false;

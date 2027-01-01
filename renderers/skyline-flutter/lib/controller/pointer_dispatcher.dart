@@ -243,7 +243,7 @@ class SkylinePointerDispatcher implements SkylinePageSurfaceDelegate {
               scrollController.applyAxisScrollDelta(sv, lockedAxis, axisDelta);
           _engagedScrollBox = movedBox;
           _engagedScrollAxis = lockedAxis;
-          if (nowMs - _lastDraggingDispatchMs >= 32) {
+          if (nowMs - _lastDraggingDispatchMs >= 50) {
             _lastDraggingDispatchMs = nowMs;
             pageController.onScrollLifecycleEvent?.call(
               movedBox.nodeId,

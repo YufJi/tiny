@@ -16,29 +16,98 @@ use super::SkylinePage;
 
 impl SkylinePage {
     pub fn apply_ops(&mut self, ops: &[SkylineOp]) {
-        let mut needs_style_recalc = false;
+        if ops.is_empty() {
+            return;
+        }
+        let mut needs_full_dirty = false;
+        let mut dirty_style: Vec<(String, bool)> = Vec::new();
+        let mut dirty_commit: Vec<String> = Vec::new();
+        let mut needs_layout_epoch = false;
+        let mut needs_full_commit = false;
+
         for op in ops {
-            if !matches!(
-                op,
-                SkylineOp::SetText { .. }
-                    | SkylineOp::SetDataset { .. }
-                    | SkylineOp::SetListenerStats { .. }
-            ) {
-                needs_style_recalc = true;
+            match op {
+                SkylineOp::CreateElement { .. }
+                | SkylineOp::CreateText { .. }
+                | SkylineOp::CreateFragment { .. }
+                | SkylineOp::SetRoot { .. }
+                | SkylineOp::AppendChild { .. }
+                | SkylineOp::InsertBefore { .. }
+                | SkylineOp::RemoveChild { .. }
+                | SkylineOp::ReplaceChild { .. }
+                | SkylineOp::SpliceChildren { .. }
+                | SkylineOp::Release { .. } => {
+                    needs_full_dirty = true;
+                }
+                SkylineOp::SetStyle { id, .. }
+                | SkylineOp::SetAnimatedStyle { id, .. }
+                | SkylineOp::ClearAnimatedStyle { id, .. } => {
+                    dirty_style.push((id.clone(), false));
+                }
+                SkylineOp::AddClass { id, .. }
+                | SkylineOp::RemoveClass { id, .. }
+                | SkylineOp::SetId { id, .. }
+                | SkylineOp::SetStyleScope { id, .. } => {
+                    dirty_style.push((id.clone(), true));
+                }
+                SkylineOp::SetAttribute { id, name, .. }
+                | SkylineOp::RemoveAttribute { id, name } => match name.as_str() {
+                    "hidden" | "slot" | "enable" => {
+                        dirty_style.push((id.clone(), true));
+                        needs_full_commit = true;
+                        needs_layout_epoch = true;
+                    }
+                    "scroll-top" | "scrollTop" | "scroll-left" | "scrollLeft"
+                    | "scroll-into-view" | "scrollIntoView" => {
+                        self.has_pending_programmatic_scroll = true;
+                        dirty_commit.push(id.clone());
+                    }
+                    "refresher-triggered" | "refresherTriggered" | "current" => {
+                        dirty_commit.push(id.clone());
+                    }
+                    "value" | "placeholder" | "focus" => {
+                        dirty_commit.push(id.clone());
+                        if self.nodes.get(id).map_or(false, |n| n.tag == "textarea") {
+                            needs_layout_epoch = true;
+                        }
+                    }
+                    "auto-height" | "autoHeight" => {
+                        dirty_style.push((id.clone(), false));
+                        needs_layout_epoch = true;
+                    }
+                    _ => {
+                        dirty_style.push((id.clone(), true));
+                    }
+                },
+                SkylineOp::SetText { id, .. } => {
+                    self.dirty = true;
+                    dirty_commit.push(id.clone());
+                }
+                SkylineOp::SetDataset { .. } | SkylineOp::SetListenerStats { .. } => {}
             }
             self.apply_op(op);
         }
-        if !ops.is_empty() {
-            if needs_style_recalc {
-                self.mark_dirty();
-            } else {
+
+        if needs_full_dirty {
+            self.mark_dirty();
+        } else {
+            for (id, include_descendants) in dirty_style {
+                self.mark_node_style_dirty(&id, include_descendants);
+            }
+            for id in dirty_commit {
+                self.mark_node_commit_dirty(&id);
+            }
+            if needs_full_commit {
+                self.full_commit_needed = true;
+                self.full_dart_layout_needed = true;
+            }
+            if needs_layout_epoch {
                 self.dirty = true;
-                self.paint_dirty = true;
                 self.layout_epoch = self.layout_epoch.wrapping_add(1);
             }
-            if !self.pending_view_animations.is_empty() {
-                self.flush_pending_view_animations();
-            }
+        }
+        if !self.pending_view_animations.is_empty() {
+            self.flush_pending_view_animations();
         }
     }
 
@@ -118,10 +187,14 @@ impl SkylinePage {
                     .unwrap_or_default();
                 for pid in pseudos {
                     self.nodes.remove(&pid);
+                    self.animated_keyframe_nodes.remove(&pid);
+                    self.last_visual_state.remove(&pid);
                     if let Some(num) = self.str_to_num.remove(&pid) {
                         self.num_to_str.remove(&num);
                     }
                 }
+                self.animated_keyframe_nodes.remove(id);
+                self.last_visual_state.remove(id);
                 if let Some(node) = self.nodes.remove(id) {
                     for child_id in node.children {
                         if let Some(child) = self.nodes.get_mut(&child_id) {
@@ -319,11 +392,15 @@ impl SkylinePage {
                 // Propagate text measurement dirtiness to any enclosing `<text>` rich-text root
                 // (whose child text nodes have `display: none` and are measured via the `<text>` root).
                 while let Some(pid) = parent_cursor {
+                    let mut mark_rich_root = false;
                     let next_parent = if let Some(pnode) = self.nodes.get_mut(&pid) {
                         if pnode.kind == ShadowNodeKind::Fragment
                             || (pnode.kind == ShadowNodeKind::Element && pnode.tag == "text")
                         {
                             pnode.text_measure_dirty = true;
+                            if pnode.kind == ShadowNodeKind::Element && pnode.tag == "text" {
+                                mark_rich_root = true;
+                            }
                             if let Some(forest) = &pnode.forest {
                                 unsafe {
                                     forest.as_ref().mark_dirty_propagate();
@@ -336,6 +413,9 @@ impl SkylinePage {
                     } else {
                         None
                     };
+                    if mark_rich_root {
+                        self.mark_node_commit_dirty(&pid);
+                    }
                     parent_cursor = next_parent;
                 }
             }
@@ -344,8 +424,14 @@ impl SkylinePage {
                     node.dataset.insert(name.clone(), value.clone());
                 }
             }
-            SkylineOp::SetListenerStats { .. } => {
-                // Recorded for event default-prevention parity if needed later.
+            SkylineOp::SetListenerStats { id, event, .. } => {
+                self.has_listener_stats = true;
+                let bit = super::node::listener_bit_for_event(event);
+                if bit != 0 {
+                    if let Some(node) = self.nodes.get_mut(id) {
+                        node.listener_mask |= bit;
+                    }
+                }
             }
         }
     }
@@ -355,7 +441,7 @@ impl SkylinePage {
         if let Some(node) = self.nodes.get_mut(id) {
             if !node.hover_classes.is_empty() && node.hover_active != active {
                 node.hover_active = active;
-                self.mark_dirty();
+                self.mark_node_style_dirty(id, true);
                 return true;
             }
         }
@@ -397,6 +483,8 @@ impl SkylinePage {
             }
         }
         self.dirty = true;
+        self.layout_epoch = self.layout_epoch.wrapping_add(1);
+        self.mark_node_style_dirty(id, false);
         true
     }
 
@@ -438,7 +526,9 @@ impl SkylinePage {
         scroll_left: Option<f32>,
         scroll_top: Option<f32>,
     ) -> (Option<ScrollChangeEvent>, bool) {
-        self.ensure_layout();
+        if self.styles_dirty || self.full_dart_layout_needed || self.last_hit_tree.is_none() {
+            self.ensure_layout();
+        }
         let Some(node) = self.nodes.get_mut(id) else {
             return (None, false);
         };
@@ -524,8 +614,14 @@ impl SkylinePage {
     pub fn set_input_focused(&mut self, id: Option<&str>) {
         let next = id.map(|s| s.to_string());
         if self.focused_input_id != next {
-            self.focused_input_id = next;
-            self.dirty = true;
+            let prev = self.focused_input_id.clone();
+            self.focused_input_id = next.clone();
+            if let Some(old_id) = prev {
+                self.mark_node_commit_dirty(&old_id);
+            }
+            if let Some(new_id) = next {
+                self.mark_node_commit_dirty(&new_id);
+            }
         }
     }
 
@@ -559,7 +655,8 @@ impl SkylinePage {
         }
         node.attributes
             .insert("value".to_string(), Value::String(value.to_string()));
-        if node.tag == "textarea" {
+        let is_textarea = node.tag == "textarea";
+        if is_textarea {
             node.text_measure_dirty = true;
             if let Some(forest) = &node.forest {
                 unsafe {
@@ -567,7 +664,11 @@ impl SkylinePage {
                 }
             }
         }
-        self.dirty = true;
+        if is_textarea {
+            self.dirty = true;
+            self.layout_epoch = self.layout_epoch.wrapping_add(1);
+        }
+        self.mark_node_commit_dirty(id);
         true
     }
 
@@ -598,7 +699,7 @@ impl SkylinePage {
             return false;
         }
         node.texture_id = texture_id;
-        self.dirty = true;
+        self.mark_node_commit_dirty(&key);
         true
     }
 

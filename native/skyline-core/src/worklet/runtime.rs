@@ -197,6 +197,12 @@ impl WorkletRuntime {
 
     /// Synchronously invoke matching UI-thread Worklet event handlers and apply any
     /// returned `{"sharedUpdates": {"<id>": <value>}}` straight into `SharedValue`s.
+    pub fn has_event_binding(&self, page_id: u32, node_id: NodeId, event_name: &str) -> bool {
+        self.event_bindings.iter().any(|b| {
+            b.page_id == page_id && b.node_id == node_id && b.event_name == event_name
+        })
+    }
+
     pub fn dispatch_ui_event(
         &mut self,
         page_id: u32,

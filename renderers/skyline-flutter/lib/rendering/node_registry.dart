@@ -225,6 +225,9 @@ class SkylineNodeRegistry {
           final node = _nodes[op.nodeId];
           if (node != null) {
             node.clipOverflow = op.clipOverflow;
+            if (op.clipOverflow && node.scrollLayerRole == SkylineScrollLayerRole.flowWrapper) {
+              node.setScrollLayerRole(SkylineScrollLayerRole.itemBoundary);
+            }
             node.markNeedsPaint();
           }
 
@@ -253,6 +256,9 @@ class SkylineNodeRegistry {
           final node = _nodes[op.nodeId];
           if (node != null) {
             node.backdropBlurSigma = op.blurSigma;
+            if (op.blurSigma > 0.05 && node.scrollLayerRole == SkylineScrollLayerRole.flowWrapper) {
+              node.setScrollLayerRole(SkylineScrollLayerRole.itemBoundary);
+            }
             node.markNeedsCompositingBitsUpdate();
             node.markNeedsPaint();
           }
@@ -260,17 +266,47 @@ class SkylineNodeRegistry {
         case SetTextContentOp():
           final node = _nodes[op.nodeId];
           if (node != null) {
+            final bool hadSize = node.hasSize && node.paragraph.hasMeasured;
+            final double prevW = node.paragraph.cachedWidth;
+            final double prevH = node.paragraph.cachedHeight;
+            final double? prevMaxW = node.paragraph.cachedMaxWidth;
             node.paragraph.setPlain(op);
             node.markNeedsPaint();
-            needsLayout = true;
+            if (hadSize && prevH > 0.0) {
+              final nextMetrics = node.paragraph.measure(prevMaxW);
+              final bool sameHeight = (nextMetrics.height - prevH).abs() < 0.5;
+              final bool widthUnchanged = (nextMetrics.width - prevW).abs() < 0.5 ||
+                  (node.computedSize.width >= nextMetrics.width - 0.5 &&
+                      node.computedSize.width > prevW + 1.0);
+              if (!sameHeight || !widthUnchanged) {
+                needsLayout = true;
+              }
+            } else {
+              needsLayout = true;
+            }
           }
 
         case SetRichTextContentOp():
           final node = _nodes[op.nodeId];
           if (node != null) {
+            final bool hadSize = node.hasSize && node.paragraph.hasMeasured;
+            final double prevW = node.paragraph.cachedWidth;
+            final double prevH = node.paragraph.cachedHeight;
+            final double? prevMaxW = node.paragraph.cachedMaxWidth;
             node.paragraph.setRich(op);
             node.markNeedsPaint();
-            needsLayout = true;
+            if (hadSize && prevH > 0.0) {
+              final nextMetrics = node.paragraph.measure(prevMaxW);
+              final bool sameHeight = (nextMetrics.height - prevH).abs() < 0.5;
+              final bool widthUnchanged = (nextMetrics.width - prevW).abs() < 0.5 ||
+                  (node.computedSize.width >= nextMetrics.width - 0.5 &&
+                      node.computedSize.width > prevW + 1.0);
+              if (!sameHeight || !widthUnchanged) {
+                needsLayout = true;
+              }
+            } else {
+              needsLayout = true;
+            }
           }
 
         case SetImagePropsOp():
@@ -300,7 +336,12 @@ class SkylineNodeRegistry {
           final node = _nodes[op.nodeId];
           if (node != null) {
             final prev = node.scrollProps;
+            final bool snapModeChanged =
+                prev == null || (prev.snapInterval <= 1.0) != (op.snapInterval <= 1.0);
             node.scrollProps = op;
+            if (snapModeChanged) {
+              node.refreshScrollLayerRoles();
+            }
             if (prev == null) {
               node.lastProgrammaticScrollSeq = op.programmaticScrollSeq;
               node.lastRefresherTriggeredSeq = op.refresherTriggeredSeq;

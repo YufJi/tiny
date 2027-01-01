@@ -15,6 +15,39 @@ use super::attrs::{
     attr_f32, attr_string, attr_string_list, gesture_kind_for_tag, is_truthy_attr,
 };
 
+pub const LISTENER_SCROLL: u32 = 1 << 0;
+pub const LISTENER_SCROLL_UPPER: u32 = 1 << 1;
+pub const LISTENER_SCROLL_LOWER: u32 = 1 << 2;
+pub const LISTENER_DRAG_START: u32 = 1 << 3;
+pub const LISTENER_DRAGGING: u32 = 1 << 4;
+pub const LISTENER_DRAG_END: u32 = 1 << 5;
+pub const LISTENER_SCROLL_START: u32 = 1 << 6;
+pub const LISTENER_SCROLL_END: u32 = 1 << 7;
+pub const LISTENER_REFRESHER_PULLING: u32 = 1 << 8;
+pub const LISTENER_REFRESHER_REFRESH: u32 = 1 << 9;
+pub const LISTENER_REFRESHER_RESTORE: u32 = 1 << 10;
+pub const LISTENER_REFRESHER_ABORT: u32 = 1 << 11;
+pub const LISTENER_TOUCH_MOVE: u32 = 1 << 12;
+
+pub fn listener_bit_for_event(event: &str) -> u32 {
+    match event {
+        "scroll" => LISTENER_SCROLL,
+        "scrolltoupper" => LISTENER_SCROLL_UPPER,
+        "scrolltolower" => LISTENER_SCROLL_LOWER,
+        "dragstart" => LISTENER_DRAG_START,
+        "dragging" => LISTENER_DRAGGING,
+        "dragend" => LISTENER_DRAG_END,
+        "scrollstart" => LISTENER_SCROLL_START,
+        "scrollend" => LISTENER_SCROLL_END,
+        "refresherpulling" => LISTENER_REFRESHER_PULLING,
+        "refresherrefresh" => LISTENER_REFRESHER_REFRESH,
+        "refresherrestore" => LISTENER_REFRESHER_RESTORE,
+        "refresherabort" => LISTENER_REFRESHER_ABORT,
+        "touchmove" => LISTENER_TOUCH_MOVE,
+        _ => 0,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShadowNodeKind {
     Element,
@@ -84,6 +117,8 @@ pub(super) struct ShadowNode {
     pub(super) texture_id: Option<i64>,
     /// Whether this text/`<text>` node needs a fresh Dart `measure_text` pass.
     pub(super) text_measure_dirty: bool,
+    /// Bitmask of high-frequency listeners registered via `SetListenerStats`.
+    pub(super) listener_mask: u32,
 }
 
 
@@ -152,6 +187,7 @@ impl ShadowNode {
             swiper_current_seq: 0,
             texture_id: None,
             text_measure_dirty: true,
+            listener_mask: 0,
         }
     }
 

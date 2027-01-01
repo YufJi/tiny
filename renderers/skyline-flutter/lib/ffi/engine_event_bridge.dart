@@ -25,7 +25,7 @@ class SkylineEngineEventBridge {
   final Map<int, int> _lastScrollEventDispatchMs = <int, int>{};
   final Map<int, String> _pendingScrollEventPayload = <int, String>{};
 
-  static const int _scrollEventThrottleMs = 32;
+  static const int _scrollEventThrottleMs = 50;
 
   void _flushPendingScrollEvent(int pageId, int nodeId) {
     final pending = _pendingScrollEventPayload.remove(nodeId);

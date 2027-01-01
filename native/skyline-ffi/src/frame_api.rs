@@ -214,19 +214,13 @@ pub unsafe extern "C" fn tiny_skyline_dispatch_event(
     let Ok(payload) = slice_from_raw(payload_ptr, payload_len) else {
         return TINY_SKYLINE_ERR_INVALID_ARG;
     };
-    let (host_cb, worklet_mutated) = {
+    let (host_cb, worklet_mutated, should_notify_host) = {
         let Ok(win_arc) = crate::registry::get_window(window_id) else {
             return TINY_SKYLINE_ERR_NOT_FOUND;
         };
         let Ok(mut win) = win_arc.lock() else {
             return TINY_SKYLINE_ERR_LOCK;
         };
-        win.events.push(DispatchedHostEvent {
-            page_id,
-            node_id,
-            event_kind,
-            payload: payload.to_vec(),
-        });
         if event_kind == TINY_SKYLINE_EVT_SWIPER_CHANGE && node_id > 0 {
             if let Ok(text) = std::str::from_utf8(payload) {
                 if let Ok(v) = serde_json::from_str::<serde_json::Value>(text) {
@@ -252,21 +246,55 @@ pub unsafe extern "C" fn tiny_skyline_dispatch_event(
         } else {
             false
         };
-        (win.host_callback, mutated)
+        let listener_mask = match event_kind {
+            TINY_SKYLINE_EVT_SCROLL => {
+                tiny_skyline_core::LISTENER_SCROLL
+                    | tiny_skyline_core::LISTENER_SCROLL_UPPER
+                    | tiny_skyline_core::LISTENER_SCROLL_LOWER
+            }
+            TINY_SKYLINE_EVT_DRAG_START => tiny_skyline_core::LISTENER_DRAG_START,
+            TINY_SKYLINE_EVT_DRAGGING => tiny_skyline_core::LISTENER_DRAGGING,
+            TINY_SKYLINE_EVT_DRAG_END => tiny_skyline_core::LISTENER_DRAG_END,
+            TINY_SKYLINE_EVT_SCROLL_START => tiny_skyline_core::LISTENER_SCROLL_START,
+            TINY_SKYLINE_EVT_SCROLL_END => tiny_skyline_core::LISTENER_SCROLL_END,
+            TINY_SKYLINE_EVT_REFRESHER_PULLING => tiny_skyline_core::LISTENER_REFRESHER_PULLING,
+            TINY_SKYLINE_EVT_REFRESHER_REFRESH => tiny_skyline_core::LISTENER_REFRESHER_REFRESH,
+            TINY_SKYLINE_EVT_REFRESHER_RESTORE => tiny_skyline_core::LISTENER_REFRESHER_RESTORE,
+            TINY_SKYLINE_EVT_REFRESHER_ABORT => tiny_skyline_core::LISTENER_REFRESHER_ABORT,
+            _ => 0,
+        };
+        let notify_host = if listener_mask != 0 && node_id > 0 {
+            win.pages
+                .get(&page_id)
+                .map_or(true, |entry| entry.page.should_dispatch_node_event(node_id, listener_mask))
+        } else {
+            true
+        };
+        if notify_host && win.host_callback.is_none() {
+            win.events.push(DispatchedHostEvent {
+                page_id,
+                node_id,
+                event_kind,
+                payload: payload.to_vec(),
+            });
+        }
+        (win.host_callback, mutated, notify_host)
     };
     if worklet_mutated {
         schedule_frame_if_registered(window_id);
     }
-    if let Some(hc) = host_cb {
-        (hc.cb)(
-            window_id,
-            page_id,
-            node_id,
-            event_kind,
-            payload.as_ptr(),
-            payload.len(),
-            hc.user_data,
-        );
+    if should_notify_host {
+        if let Some(hc) = host_cb {
+            (hc.cb)(
+                window_id,
+                page_id,
+                node_id,
+                event_kind,
+                payload.as_ptr(),
+                payload.len(),
+                hc.user_data,
+            );
+        }
     }
     TINY_SKYLINE_OK
 }

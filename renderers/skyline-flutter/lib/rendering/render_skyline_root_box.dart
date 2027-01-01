@@ -180,6 +180,7 @@ class RenderSkylineRootBox extends RenderBox
       });
     }
 
+    rootChild.refreshScrollLayerRoles();
     _contentBoundary.layout(BoxConstraints.tight(rootChild.computedSize), parentUsesSize: true);
     final maxScroll = maxPageScrollTop;
     if (_pageScrollTop > maxScroll) {

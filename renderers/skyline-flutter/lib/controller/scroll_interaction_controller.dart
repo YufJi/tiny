@@ -77,6 +77,8 @@ class SkylineScrollInteractionController {
   int _lastPageScrollSyncMs = -1000;
   final Map<int, ({double left, double top})> _pendingScrollSyncs =
       <int, ({double left, double top})>{};
+  final Map<int, ({double left, double top})> _lastSyncedScrollOffsets =
+      <int, ({double left, double top})>{};
   bool _scrollSyncFlushScheduled = false;
   int _lastScrollViewSyncMs = -1000;
 
@@ -276,9 +278,21 @@ class SkylineScrollInteractionController {
     double top, {
     bool force = false,
   }) {
+    final prevSynced = _lastSyncedScrollOffsets[sv.nodeId];
     if (force) {
       _pendingScrollSyncs.remove(sv.nodeId);
+      if (prevSynced != null &&
+          (prevSynced.left - left).abs() < 1e-4 &&
+          (prevSynced.top - top).abs() < 1e-4) {
+        return;
+      }
+      _lastSyncedScrollOffsets[sv.nodeId] = (left: left, top: top);
       pageController.onScrollChanged?.call(sv.nodeId, left, top);
+      return;
+    }
+    if (prevSynced != null &&
+        (prevSynced.left - left).abs() < 0.5 &&
+        (prevSynced.top - top).abs() < 0.5) {
       return;
     }
     _pendingScrollSyncs[sv.nodeId] = (left: left, top: top);
@@ -295,6 +309,7 @@ class SkylineScrollInteractionController {
       final batch = Map<int, ({double left, double top})>.from(_pendingScrollSyncs);
       _pendingScrollSyncs.clear();
       for (final entry in batch.entries) {
+        _lastSyncedScrollOffsets[entry.key] = entry.value;
         pageController.onScrollChanged?.call(entry.key, entry.value.left, entry.value.top);
       }
     });
@@ -353,6 +368,7 @@ class SkylineScrollInteractionController {
     _scrollbarFadeTimers.remove(nodeId)?.cancel();
     _scrollActiveNodeIds.remove(nodeId);
     _pendingScrollSyncs.remove(nodeId);
+    _lastSyncedScrollOffsets.remove(nodeId);
     _programmaticAnims.remove(nodeId);
     if (_programmaticAnims.isEmpty && _progTicker.isActive) {
       _progTicker.stop();
@@ -849,6 +865,7 @@ class SkylineScrollInteractionController {
     _scrollbarFadeTimers.clear();
     _scrollActiveNodeIds.clear();
     _pendingScrollSyncs.clear();
+    _lastSyncedScrollOffsets.clear();
     _programmaticAnims.clear();
     _pageProgrammaticAnim = null;
     _progTicker.dispose();

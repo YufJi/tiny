@@ -21,6 +21,10 @@ class SkylineParagraphHolder {
   double _cachedBaseline = 0;
 
   bool get hasContent => _plain != null || (_rich != null && _rich!.runs.isNotEmpty);
+  bool get hasMeasured => _cachedParagraph != null;
+  double get cachedWidth => _cachedWidth;
+  double get cachedHeight => _cachedHeight;
+  double? get cachedMaxWidth => _cachedMaxWidth;
   double get paddingLeft => _plain?.paddingLeft ?? _rich?.paddingLeft ?? 0.0;
   double get paddingTop => _plain?.paddingTop ?? _rich?.paddingTop ?? 0.0;
   double get paddingRight => _plain?.paddingRight ?? _rich?.paddingRight ?? 0.0;

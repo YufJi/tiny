@@ -121,6 +121,7 @@ pub unsafe extern "C" fn tiny_skyline_page_scroll_node_to(
         let Ok(mut win) = win_arc.lock() else {
             return TINY_SKYLINE_ERR_LOCK;
         };
+        let has_worklet_scroll = win.worklet.has_event_binding(page_id, node_id, "onscrollupdate");
         let Some(entry) = win.pages.get_mut(&page_id) else {
             return TINY_SKYLINE_ERR_NOT_FOUND;
         };
@@ -130,7 +131,17 @@ pub unsafe extern "C" fn tiny_skyline_page_scroll_node_to(
         let left_opt = (scroll_left.is_finite() && scroll_left >= 0.0).then_some(scroll_left);
         let top_opt = (scroll_top.is_finite() && scroll_top >= 0.0).then_some(scroll_top);
         let (ev, anim_mutated) = entry.page.scroll_node_to_ex(&str_id, left_opt, top_opt);
-        (serde_json::to_vec(&ev).unwrap_or_else(|_| b"null".to_vec()), anim_mutated)
+        let emit_ev = ev.filter(|e| {
+            has_worklet_scroll
+                || entry
+                    .page
+                    .should_dispatch_scroll_change(node_id, e.hit_upper, e.hit_lower)
+        });
+        let json = match emit_ev {
+            Some(e) => serde_json::to_vec(&e).unwrap_or_else(|_| b"null".to_vec()),
+            None => b"null".to_vec(),
+        };
+        (json, anim_mutated)
     };
     if needs_frame {
         schedule_frame_if_registered(window_id);

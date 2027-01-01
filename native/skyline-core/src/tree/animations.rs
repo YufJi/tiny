@@ -66,8 +66,7 @@ impl SkylinePage {
         }
         node.animated_style_raw = css;
         node.animated_styles = parse_style_declarations(&node.animated_style_raw);
-        self.styles_dirty = true;
-        self.paint_dirty = true;
+        self.mark_node_style_dirty(target_id, false);
         true
     }
 
@@ -223,8 +222,16 @@ impl SkylinePage {
 
 
     pub(super) fn update_implicit_transitions(&mut self) {
+        let ids: Vec<String> = self.nodes.keys().cloned().collect();
+        self.update_implicit_transitions_for_nodes(&ids);
+    }
+
+    pub(super) fn update_implicit_transitions_for_nodes(&mut self, ids: &[String]) {
         let now = self.last_tick_us;
-        for (id, node) in &self.nodes {
+        for id in ids {
+            let Some(node) = self.nodes.get(id) else {
+                continue;
+            };
             if let Some((prop, dur_ms, curve)) = parse_transition_spec(&node.inline_style_raw) {
                 let cur_op = node.visual.opacity;
                 let cur_bg = node.visual.background_color;
@@ -257,9 +264,9 @@ impl SkylinePage {
                         });
                     }
                 }
+                self.last_visual_state
+                    .insert(id.clone(), (cur_op, cur_bg));
             }
-            self.last_visual_state
-                .insert(id.clone(), (node.visual.opacity, node.visual.background_color));
         }
     }
     /// Advance active CSS `@keyframes` animations at VSync `now_us` and emit fast-path
@@ -267,15 +274,16 @@ impl SkylinePage {
     pub fn tick_animations(&mut self, now_us: u64) -> (Option<Vec<u8>>, bool) {
         self.ensure_styles();
         self.last_tick_us = now_us;
+        if self.animated_keyframe_nodes.is_empty()
+            && self.transitions.is_empty()
+            && self.timed_view_animations.is_empty()
+        {
+            return (None, false);
+        }
         let mut enc = RenderOpEncoder::new();
         let mut any_running = false;
 
-        let animated_ids: Vec<String> = self
-            .nodes
-            .values()
-            .filter(|n| n.visual.animation.is_some())
-            .map(|n| n.id.clone())
-            .collect();
+        let animated_ids: Vec<String> = self.animated_keyframe_nodes.iter().cloned().collect();
 
         for id in animated_ids {
             let (num_id, spec, base_props, box_w, box_h, origin, start_us) = {

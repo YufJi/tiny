@@ -448,3 +448,98 @@ fn phase2_3_texture_sliver_and_worklet_event_closure() {
 
     assert_eq!(tiny_skyline_window_destroy(win_id), TINY_SKYLINE_OK);
 }
+
+#[test]
+fn set_listener_stats_filters_unheard_scroll_and_dragging_events() {
+    let win_id = tiny_skyline_window_create(375.0, 667.0, 2.0);
+    assert!(win_id > 0);
+    assert_eq!(tiny_skyline_page_create(win_id, 1, 375.0, 667.0, 2.0), TINY_SKYLINE_OK);
+    let table = SkylineDartFfiTable {
+        abi_version: TINY_SKYLINE_FFI_ABI_VERSION,
+        apply_render_ops: Some(test_apply_render_ops),
+        measure_text: Some(test_measure_text),
+        schedule_frame: Some(test_schedule_frame),
+        ..Default::default()
+    };
+    assert_eq!(unsafe { tiny_skyline_register_dart_table(win_id, &table) }, TINY_SKYLINE_OK);
+    assert_eq!(
+        unsafe { tiny_skyline_register_host_event_callback(win_id, Some(test_host_event), ptr::null_mut()) },
+        TINY_SKYLINE_OK
+    );
+
+    let css = b".sv{width:375px;height:200px;} .item{width:375px;height:600px;}";
+    assert_eq!(
+        unsafe {
+            tiny_skyline_page_append_source_stylesheet(
+                win_id, 1, b"s.wxss".as_ptr(), 6, css.as_ptr(), css.len(), 0,
+            )
+        },
+        TINY_SKYLINE_OK
+    );
+    let tsno = encode_tsno_skyline_ops(&[
+        SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+        SkylineOp::SetRoot { id: "root".into() },
+        SkylineOp::CreateElement { id: "sv".into(), tag: "scroll-view".into(), styling_name: Some("scroll-view".into()) },
+        SkylineOp::AddClass { id: "sv".into(), value: "sv".into(), scope: None },
+        SkylineOp::SetAttribute { id: "sv".into(), name: "scroll-y".into(), value: serde_json::json!(true) },
+        SkylineOp::SetAttribute { id: "sv".into(), name: "lower-threshold".into(), value: serde_json::json!(50) },
+        // Only bind scrolltolower (NOT scroll, NOT dragging, NOT dragstart/scrollend).
+        SkylineOp::SetListenerStats { id: "sv".into(), event: "scrolltolower".into(), capture: false, mut_level: 0 },
+        SkylineOp::CreateElement { id: "item".into(), tag: "view".into(), styling_name: Some("view".into()) },
+        SkylineOp::AddClass { id: "item".into(), value: "item".into(), scope: None },
+        SkylineOp::AppendChild { parent: "sv".into(), child: "item".into() },
+        SkylineOp::AppendChild { parent: "root".into(), child: "sv".into() },
+    ]);
+    assert_eq!(
+        unsafe { tiny_skyline_page_apply_ops_binary(win_id, 1, tsno.as_ptr(), tsno.len()) },
+        TINY_SKYLINE_OK
+    );
+    assert_eq!(unsafe { tiny_skyline_begin_frame(win_id, 1000) }, TINY_SKYLINE_OK);
+    let root_id = tiny_skyline_page_root_node_id(win_id, 1);
+    let mut rects = [SkylineLayoutRect::default(); 8];
+    let count = unsafe { tiny_skyline_calculate_layout(win_id, 1, root_id, 375.0, 667.0, rects.as_mut_ptr(), rects.len()) };
+    assert_eq!(count, 3);
+    let sv_num = rects[1].node_id;
+
+    // 1. Mid-list scroll (scrollTop=100, max=400): neither scroll nor lower threshold -> returns "null"!
+    let mut json_ptr = ptr::null_mut();
+    let mut json_len = 0usize;
+    assert_eq!(
+        unsafe { tiny_skyline_page_scroll_node_to(win_id, 1, sv_num, 0.0, 100.0, &mut json_ptr, &mut json_len) },
+        TINY_SKYLINE_OK
+    );
+    let mid_json = unsafe { std::str::from_utf8(slice::from_raw_parts(json_ptr, json_len)).unwrap() };
+    assert_eq!(mid_json, "null", "mid-list scroll without bindscroll must skip JSON emission");
+    unsafe { tiny_skyline_free_buffer(json_ptr, json_len) };
+
+    // 2. Unheard dragging/dragstart/scrollend events MUST be dropped before host_callback!
+    let hits_before = HOST_EVT_HITS.load(Ordering::SeqCst);
+    let drag_payload = br#"{"scrollLeft":0,"scrollTop":100,"deltaX":0,"deltaY":-10}"#;
+    for kind in [TINY_SKYLINE_EVT_DRAG_START, TINY_SKYLINE_EVT_DRAGGING, TINY_SKYLINE_EVT_DRAG_END, TINY_SKYLINE_EVT_SCROLL_START, TINY_SKYLINE_EVT_SCROLL_END] {
+        assert_eq!(
+            unsafe { tiny_skyline_dispatch_event(win_id, 1, sv_num, kind, drag_payload.as_ptr(), drag_payload.len()) },
+            TINY_SKYLINE_OK
+        );
+    }
+    assert_eq!(HOST_EVT_HITS.load(Ordering::SeqCst), hits_before, "unheard scroll lifecycle events must not wake host");
+
+    // 3. Scroll into lower-threshold (scrollTop=380 >= 400-50): hitLower=true -> emits JSON & dispatches!
+    json_ptr = ptr::null_mut();
+    json_len = 0;
+    assert_eq!(
+        unsafe { tiny_skyline_page_scroll_node_to(win_id, 1, sv_num, 0.0, 380.0, &mut json_ptr, &mut json_len) },
+        TINY_SKYLINE_OK
+    );
+    let low_json = unsafe { std::str::from_utf8(slice::from_raw_parts(json_ptr, json_len)).unwrap().to_owned() };
+    unsafe { tiny_skyline_free_buffer(json_ptr, json_len) };
+    assert!(low_json.contains("\"hitLower\":true"), "crossing lower threshold must emit hitLower: {low_json}");
+
+    let hits_before_low = HOST_EVT_HITS.load(Ordering::SeqCst);
+    assert_eq!(
+        unsafe { tiny_skyline_dispatch_event(win_id, 1, sv_num, TINY_SKYLINE_EVT_SCROLL, low_json.as_ptr(), low_json.len()) },
+        TINY_SKYLINE_OK
+    );
+    assert_eq!(HOST_EVT_HITS.load(Ordering::SeqCst), hits_before_low + 1, "bound scrolltolower must reach host");
+
+    assert_eq!(tiny_skyline_window_destroy(win_id), TINY_SKYLINE_OK);
+}

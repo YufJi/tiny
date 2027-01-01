@@ -27,24 +27,88 @@ use super::SkylinePage;
 
 impl SkylinePage {
     pub fn commit_render_ops(&mut self) -> Vec<u8> {
+        if !self.commit_dirty && !self.styles_dirty {
+            return Vec::new();
+        }
         self.ensure_styles();
-        let force_layout = self.dirty;
-        let has_pending_programmatic_scroll = self.nodes.values().any(|n| {
-            n.tag == "scroll-view"
-                && (n.pending_scroll_top.is_some()
-                    || n.pending_scroll_left.is_some()
-                    || n.pending_scroll_into_view.is_some())
-        });
-        if has_pending_programmatic_scroll {
+        let force_layout = self.full_dart_layout_needed;
+        if self.has_pending_programmatic_scroll {
             self.ensure_layout();
+            self.has_pending_programmatic_scroll = self.nodes.values().any(|n| {
+                n.tag == "scroll-view"
+                    && (n.pending_scroll_top.is_some()
+                        || n.pending_scroll_left.is_some()
+                        || n.pending_scroll_into_view.is_some())
+            });
         }
         let Some(root_str) = self.root_id.clone() else {
+            self.commit_dirty = false;
+            self.full_commit_needed = false;
+            self.dirty_commit_nodes.clear();
+            self.commit_stats.total_commits += 1;
+            self.commit_stats.full_commits += 1;
+            self.commit_stats.last_materialized_nodes = 0;
             return self.commit_tracker.diff_and_encode(None, HashMap::new(), force_layout);
         };
         if !self.nodes.contains_key(&root_str) {
+            self.commit_dirty = false;
+            self.full_commit_needed = false;
+            self.dirty_commit_nodes.clear();
+            self.commit_stats.total_commits += 1;
+            self.commit_stats.full_commits += 1;
+            self.commit_stats.last_materialized_nodes = 0;
             return self.commit_tracker.diff_and_encode(None, HashMap::new(), force_layout);
         }
         let root_num = self.nodes[&root_str].numeric_id;
+
+        if !self.full_commit_needed && self.commit_tracker.has_committed_node(root_num) {
+            let raw_dirty: Vec<String> = self.dirty_commit_nodes.drain().collect();
+            let mut dirty_map: HashMap<NodeId, MaterializedNode> =
+                HashMap::with_capacity(raw_dirty.len());
+            let mut resolved_ids: Vec<String> = Vec::with_capacity(raw_dirty.len());
+            for raw_id in raw_dirty {
+                // Lift text leaves inside a `<text>` rich-text root up to their owning `<text>` node.
+                let mut target_id = raw_id;
+                let mut cur = self.nodes.get(&target_id).and_then(|n| n.parent.clone());
+                while let Some(pid) = cur {
+                    if let Some(pnode) = self.nodes.get(&pid) {
+                        if pnode.kind == ShadowNodeKind::Element && pnode.tag == "text" {
+                            target_id = pid.clone();
+                        }
+                        cur = pnode.parent.clone();
+                    } else {
+                        break;
+                    }
+                }
+                let Some(node) = self.nodes.get(&target_id) else {
+                    continue;
+                };
+                if node.kind == ShadowNodeKind::Fragment {
+                    continue;
+                }
+                let num_id = node.numeric_id;
+                if dirty_map.contains_key(&num_id) {
+                    continue;
+                }
+                let Some(prev_children) = self.commit_tracker.committed_children(num_id) else {
+                    continue;
+                };
+                let child_ids = prev_children.to_vec();
+                if let Some(mat) = self.materialize_single_node(&target_id, child_ids) {
+                    dirty_map.insert(num_id, mat);
+                    resolved_ids.push(target_id);
+                }
+            }
+            self.update_implicit_transitions_for_nodes(&resolved_ids);
+            self.commit_dirty = false;
+            let count = dirty_map.len();
+            self.commit_stats.total_commits += 1;
+            self.commit_stats.incremental_commits += 1;
+            self.commit_stats.last_materialized_nodes = count;
+            return self.commit_tracker.diff_dirty_nodes(dirty_map, force_layout);
+        }
+
+        self.dirty_commit_nodes.clear();
         let mut materialized = HashMap::new();
         let mut hoisted_fixed = Vec::new();
         self.materialize_subtree(
@@ -62,6 +126,12 @@ impl SkylinePage {
             }
         }
         self.update_implicit_transitions();
+        self.commit_dirty = false;
+        self.full_commit_needed = false;
+        let count = materialized.len();
+        self.commit_stats.total_commits += 1;
+        self.commit_stats.full_commits += 1;
+        self.commit_stats.last_materialized_nodes = count;
         self.commit_tracker
             .diff_and_encode(Some(root_num), materialized, force_layout)
     }
@@ -178,13 +248,6 @@ impl SkylinePage {
                     .unwrap_or(true));
         let is_text = node.kind == ShadowNodeKind::Text;
         let is_rich_root = node.kind == ShadowNodeKind::Element && node.tag == "text";
-        let kind = if is_text {
-            RenderNodeKind::Text
-        } else if node.is_pseudo {
-            RenderNodeKind::View
-        } else {
-            RenderNodeKind::from_tag(&node.tag)
-        };
 
         let mut child_ids = Vec::new();
         if !is_text && !is_rich_root {
@@ -222,6 +285,41 @@ impl SkylinePage {
                 ));
             }
         }
+
+        let Some(materialized) = self.materialize_single_node(node_id, child_ids) else {
+            return Vec::new();
+        };
+        let visible = materialized.visible;
+        let hoist = !is_root
+            && !self_hidden
+            && !suppress_fixed_hoist
+            && visible
+            && matches!(node.visual.position, float_pigment_css::typing::Position::Fixed);
+        let num_id = node.numeric_id;
+        out.insert(num_id, materialized);
+        if hoist {
+            hoisted_fixed.push(num_id);
+            Vec::new()
+        } else {
+            vec![num_id]
+        }
+    }
+
+    fn materialize_single_node(
+        &self,
+        node_id: &str,
+        child_ids: Vec<NodeId>,
+    ) -> Option<MaterializedNode> {
+        let node = self.nodes.get(node_id)?;
+        let is_text = node.kind == ShadowNodeKind::Text;
+        let is_rich_root = node.kind == ShadowNodeKind::Element && node.tag == "text";
+        let kind = if is_text {
+            RenderNodeKind::Text
+        } else if node.is_pseudo {
+            RenderNodeKind::View
+        } else {
+            RenderNodeKind::from_tag(&node.tag)
+        };
 
         let visible = !matches!(node.visual.display, LayoutDisplay::None)
             && matches!(node.visual.visibility, Visibility::Visible);
@@ -742,7 +840,7 @@ impl SkylinePage {
             None
         };
 
-        let materialized = MaterializedNode {
+        Some(MaterializedNode {
             node_id: node.numeric_id,
             kind,
             children: child_ids,
@@ -773,19 +871,7 @@ impl SkylinePage {
             hero_tag,
             texture_id: node.texture_id,
             layout_signature: self.layout_epoch,
-        };
-        let hoist = !is_root
-            && !self_hidden
-            && !suppress_fixed_hoist
-            && visible
-            && matches!(node.visual.position, float_pigment_css::typing::Position::Fixed);
-        out.insert(node.numeric_id, materialized);
-        if hoist {
-            hoisted_fixed.push(node.numeric_id);
-            Vec::new()
-        } else {
-            vec![node.numeric_id]
-        }
+        })
     }
 
 }

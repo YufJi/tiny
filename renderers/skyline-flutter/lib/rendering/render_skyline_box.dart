@@ -19,6 +19,22 @@ import 'scroll_decoration_painter.dart';
 
 class SkylineBoxParentData extends ContainerBoxParentData<RenderSkylineBox> {}
 
+/// Scroll compositing role computed once per layout pass for nodes inside a
+/// non-wheel `<scroll-view>` so scrolling uses GPU `TransformLayer` + per-item
+/// `RepaintBoundary` caching + recursive offscreen viewport culling.
+enum SkylineScrollLayerRole {
+  /// Outside a `<scroll-view>`, or inside an already-bounded scroll item.
+  none,
+  /// Tall/wide non-transformed wrapper inside a `<scroll-view>` (e.g.
+  /// `<view class="shell-body">`, custom component hosts) that transparently
+  /// culls offscreen children against the active scroll viewport.
+  flowWrapper,
+  /// Bounded scroll item/card promoted into its own GPU `RepaintBoundary`
+  /// so scrolling reuses cached `OffsetLayer`s and mutations stay isolated
+  /// to the single dirty card.
+  itemBoundary,
+}
+
 /// Persistent Flutter `RenderBox` backing one Skyline ShadowNode (ADR-0036).
 ///
 /// Mutated directly by decoded binary `RenderOp`s without going through Flutter's
@@ -90,14 +106,23 @@ class RenderSkylineBox extends RenderBox
   double scrollLeft = 0.0;
   double scrollTop = 0.0;
   bool inspectorHighlighted = false;
+  SkylineScrollLayerRole _scrollLayerRole = SkylineScrollLayerRole.none;
+  int _debugPaintCount = 0;
+
+  static Rect? _activeScrollCullRect;
+
+  int get debugPaintCount => _debugPaintCount;
+  SkylineScrollLayerRole get scrollLayerRole => _scrollLayerRole;
 
   List<RenderSkylineBox>? _sortedChildrenCache;
+  Size? _cachedScrollContentSize;
   ui.Paragraph? _cachedInputParagraph;
   SetInputPropsOp? _cachedInputProps;
   double _cachedInputWidth = -1.0;
 
   final LayerHandle<OpacityLayer> _opacityLayer = LayerHandle<OpacityLayer>();
   final LayerHandle<TransformLayer> _transformLayer = LayerHandle<TransformLayer>();
+  final LayerHandle<TransformLayer> _scrollTransformLayer = LayerHandle<TransformLayer>();
   final LayerHandle<ClipRRectLayer> _clipLayer = LayerHandle<ClipRRectLayer>();
   final LayerHandle<ClipRectLayer> _clipRectLayer = LayerHandle<ClipRectLayer>();
   final LayerHandle<BackdropFilterLayer> _backdropFilterLayer =
@@ -153,13 +178,102 @@ class RenderSkylineBox extends RenderBox
   }
 
   @override
-  bool get isRepaintBoundary =>
-      kind == RenderNodeKind.snapshot ||
-      kind == RenderNodeKind.scrollView ||
-      kind == RenderNodeKind.swiper;
+  bool get isRepaintBoundary {
+    if (kind == RenderNodeKind.snapshot ||
+        kind == RenderNodeKind.scrollView ||
+        kind == RenderNodeKind.swiper) {
+      return true;
+    }
+    return _scrollLayerRole == SkylineScrollLayerRole.itemBoundary;
+  }
+
+  void setScrollLayerRole(SkylineScrollLayerRole next) {
+    if (_scrollLayerRole == next) return;
+    _scrollLayerRole = next;
+    markNeedsCompositingBitsUpdate();
+  }
+
+  /// Recompute [SkylineScrollLayerRole] across the subtree rooted at this box
+  /// after layout updates `computedSize`. Tall/wide transparent wrappers inside
+  /// non-wheel `<scroll-view>`s become [SkylineScrollLayerRole.flowWrapper]
+  /// (propagating viewport culling), while individual bounded items/cards become
+  /// [SkylineScrollLayerRole.itemBoundary] (`isRepaintBoundary = true`).
+  void refreshScrollLayerRoles({double? scrollViewportW, double? scrollViewportH}) {
+    final bool isNonWheelScroll =
+        kind == RenderNodeKind.scrollView && (scrollProps?.snapInterval ?? 0.0) <= 1.0;
+
+    if (isNonWheelScroll) {
+      setScrollLayerRole(SkylineScrollLayerRole.none);
+      final double vpW = computedSize.width;
+      final double vpH = computedSize.height;
+      RenderSkylineBox? child = firstChild;
+      while (child != null) {
+        if (isRefresherSlotChild(child)) {
+          child.refreshScrollLayerRoles();
+        } else {
+          child.refreshScrollLayerRoles(scrollViewportW: vpW, scrollViewportH: vpH);
+        }
+        child = childAfter(child);
+      }
+      return;
+    }
+
+    if (kind == RenderNodeKind.scrollView ||
+        kind == RenderNodeKind.swiper ||
+        kind == RenderNodeKind.snapshot) {
+      setScrollLayerRole(SkylineScrollLayerRole.none);
+      RenderSkylineBox? child = firstChild;
+      while (child != null) {
+        child.refreshScrollLayerRoles();
+        child = childAfter(child);
+      }
+      return;
+    }
+
+    if (scrollViewportW != null && scrollViewportH != null) {
+      final bool exceedsViewport =
+          (scrollViewportH > 1.0 && computedSize.height > scrollViewportH * 1.25) ||
+          (scrollViewportW > 1.0 && computedSize.width > scrollViewportW * 1.25);
+      final bool canUnwrapFlow = kind == RenderNodeKind.view &&
+          firstChild != null &&
+          exceedsViewport &&
+          !_hasNonIdentityTransform &&
+          _opacity >= 0.9999 &&
+          backdropBlurSigma <= 0.05 &&
+          !clipOverflow;
+
+      if (canUnwrapFlow) {
+        setScrollLayerRole(SkylineScrollLayerRole.flowWrapper);
+        RenderSkylineBox? child = firstChild;
+        while (child != null) {
+          child.refreshScrollLayerRoles(
+            scrollViewportW: scrollViewportW,
+            scrollViewportH: scrollViewportH,
+          );
+          child = childAfter(child);
+        }
+      } else {
+        setScrollLayerRole(SkylineScrollLayerRole.itemBoundary);
+        RenderSkylineBox? child = firstChild;
+        while (child != null) {
+          child.refreshScrollLayerRoles();
+          child = childAfter(child);
+        }
+      }
+      return;
+    }
+
+    setScrollLayerRole(SkylineScrollLayerRole.none);
+    RenderSkylineBox? child = firstChild;
+    while (child != null) {
+      child.refreshScrollLayerRoles();
+      child = childAfter(child);
+    }
+  }
 
   void invalidateChildrenOrder() {
     _sortedChildrenCache = null;
+    _cachedScrollContentSize = null;
   }
 
   void setZIndex(int nextZIndex, bool nextHasZIndex) {
@@ -216,24 +330,28 @@ class RenderSkylineBox extends RenderBox
   void insert(RenderSkylineBox child, {RenderSkylineBox? after}) {
     super.insert(child, after: after);
     _sortedChildrenCache = null;
+    _cachedScrollContentSize = null;
   }
 
   @override
   void remove(RenderSkylineBox child) {
     super.remove(child);
     _sortedChildrenCache = null;
+    _cachedScrollContentSize = null;
   }
 
   @override
   void removeAll() {
     super.removeAll();
     _sortedChildrenCache = null;
+    _cachedScrollContentSize = null;
   }
 
   @override
   void move(RenderSkylineBox child, {RenderSkylineBox? after}) {
     super.move(child, after: after);
     _sortedChildrenCache = null;
+    _cachedScrollContentSize = null;
   }
 
   /// Capture this `<snapshot>` subtree to PNG bytes via Flutter's `OffsetLayer.toImage()`.
@@ -277,6 +395,9 @@ class RenderSkylineBox extends RenderBox
     if ((_opacity - clamped).abs() < 1e-4) return;
     final bool wasComposited = alwaysNeedsCompositing;
     _opacity = clamped;
+    if (_opacity < 0.9999 && _scrollLayerRole == SkylineScrollLayerRole.flowWrapper) {
+      setScrollLayerRole(SkylineScrollLayerRole.itemBoundary);
+    }
     if (wasComposited != alwaysNeedsCompositing) {
       markNeedsCompositingBitsUpdate();
     }
@@ -287,6 +408,9 @@ class RenderSkylineBox extends RenderBox
     if (next.length != 6) return;
     final bool wasComposited = alwaysNeedsCompositing;
     _transformMatrix = List<double>.from(next, growable: false);
+    if (_hasNonIdentityTransform && _scrollLayerRole == SkylineScrollLayerRole.flowWrapper) {
+      setScrollLayerRole(SkylineScrollLayerRole.itemBoundary);
+    }
     if (wasComposited != alwaysNeedsCompositing) {
       markNeedsCompositingBitsUpdate();
     }
@@ -354,6 +478,8 @@ class RenderSkylineBox extends RenderBox
   /// Measure content bounds for `<scroll-view>` nodes so Flutter scroll physics
   /// know the exact scrollable extent. Excludes out-of-flow `slot="refresher"`.
   Size computeScrollContentSize() {
+    final cached = _cachedScrollContentSize;
+    if (cached != null) return cached;
     double maxRight = computedSize.width;
     double maxBottom = computedSize.height;
     var child = firstChild;
@@ -364,7 +490,9 @@ class RenderSkylineBox extends RenderBox
       }
       child = childAfter(child);
     }
-    return Size(maxRight, maxBottom);
+    final result = Size(maxRight, maxBottom);
+    _cachedScrollContentSize = result;
+    return result;
   }
 
   SkylineTextMeasureMetrics measureText(double? maxWidth) {
@@ -404,6 +532,7 @@ class RenderSkylineBox extends RenderBox
 
   @override
   void performLayout() {
+    _cachedScrollContentSize = null;
     size = constraints.constrain(computedSize);
     var child = firstChild;
     while (child != null) {
@@ -446,42 +575,56 @@ class RenderSkylineBox extends RenderBox
   @override
   void paint(PaintingContext context, Offset offset) {
     if (!visible || _opacity <= 0.001) return;
-    final Offset effectiveOffset = sheetTranslateY.abs() > 0.01
-        ? offset + Offset(0, sheetTranslateY)
-        : offset;
+    assert(() {
+      _debugPaintCount += 1;
+      return true;
+    }());
+    final Rect? savedCull = _activeScrollCullRect;
+    // Never let an outer scroll viewport cull inside a standalone RepaintBoundary's
+    // own cached DisplayList recording.
+    if (isRepaintBoundary) {
+      _activeScrollCullRect = null;
+    }
+    try {
+      final Offset effectiveOffset = sheetTranslateY.abs() > 0.01
+          ? offset + Offset(0, sheetTranslateY)
+          : offset;
 
-    void paintWithTransform(PaintingContext ctx, Offset off) {
-      if (_hasNonIdentityTransform) {
-        final m = _transformMatrix;
-        final mat = Matrix4(
-          m[0], m[1], 0, 0,
-          m[2], m[3], 0, 0,
-          0, 0, 1, 0,
-          m[4], m[5], 0, 1,
-        );
-        _transformLayer.layer = ctx.pushTransform(
-          needsCompositing,
-          off,
-          mat,
-          _paintSelfAndChildren,
-          oldLayer: _transformLayer.layer,
+      void paintWithTransform(PaintingContext ctx, Offset off) {
+        if (_hasNonIdentityTransform) {
+          final m = _transformMatrix;
+          final mat = Matrix4(
+            m[0], m[1], 0, 0,
+            m[2], m[3], 0, 0,
+            0, 0, 1, 0,
+            m[4], m[5], 0, 1,
+          );
+          _transformLayer.layer = ctx.pushTransform(
+            needsCompositing,
+            off,
+            mat,
+            _paintSelfAndChildren,
+            oldLayer: _transformLayer.layer,
+          );
+        } else {
+          _transformLayer.layer = null;
+          _paintSelfAndChildren(ctx, off);
+        }
+      }
+
+      if (_opacity < 0.9999) {
+        _opacityLayer.layer = context.pushOpacity(
+          effectiveOffset,
+          (_opacity * 255).round().clamp(0, 255),
+          paintWithTransform,
+          oldLayer: _opacityLayer.layer,
         );
       } else {
-        _transformLayer.layer = null;
-        _paintSelfAndChildren(ctx, off);
+        _opacityLayer.layer = null;
+        paintWithTransform(context, effectiveOffset);
       }
-    }
-
-    if (_opacity < 0.9999) {
-      _opacityLayer.layer = context.pushOpacity(
-        effectiveOffset,
-        (_opacity * 255).round().clamp(0, 255),
-        paintWithTransform,
-        oldLayer: _opacityLayer.layer,
-      );
-    } else {
-      _opacityLayer.layer = null;
-      paintWithTransform(context, effectiveOffset);
+    } finally {
+      _activeScrollCullRect = savedCull;
     }
   }
 
@@ -661,60 +804,113 @@ class RenderSkylineBox extends RenderBox
 
     final bool isScroll = kind == RenderNodeKind.scrollView;
     final bool isWheelSnap = isScroll && sp != null && sp.snapInterval > 1.0 && sp.scrollY;
-    final Offset childBase = isScroll
-        ? off -
-            Offset(
-              snapToPhysicalPixel(scrollLeft),
-              snapToPhysicalPixel(scrollTop - pullY),
-            )
-        : off;
-    const double cullMargin = 48.0;
-    final double visLeft = off.dx - cullMargin;
-    final double visRight = off.dx + size.width + cullMargin;
-    final double visTop = off.dy - cullMargin;
-    final double visBottom = off.dy + size.height + cullMargin;
-    final double wheelCenterY = off.dy + size.height * 0.5;
-    final double wheelHalfH = math.max(1.0, size.height * 0.5);
+    final double snappedScrollX = isScroll ? snapToPhysicalPixel(scrollLeft) : 0.0;
+    final double snappedScrollY = isScroll ? snapToPhysicalPixel(scrollTop - pullY) : 0.0;
+    const double cullMargin = 64.0;
 
-    for (final child in sortedChildren()) {
-      if (isRefresherSlotChild(child)) continue;
-      final pd = child.parentData! as SkylineBoxParentData;
-      final Offset childPos = childBase + pd.offset;
-      final double cw = child.size.width;
-      final double ch = child.size.height;
-      if (isScroll &&
-          (childPos.dx + cw < visLeft ||
-              childPos.dx > visRight ||
-              childPos.dy + ch < visTop ||
-              childPos.dy > visBottom)) {
-        continue;
-      }
-      if (isWheelSnap && !child.needsCompositing && cw > 0.5 && ch > 0.5) {
-        final double childCenterY = childPos.dy + ch * 0.5;
-        final double norm = ((childCenterY - wheelCenterY) / wheelHalfH).clamp(-1.0, 1.0);
-        final double absNorm = norm.abs();
-        if (absNorm > 0.12) {
-          final double angle = norm * 0.92;
-          final double scaleY = math.cos(angle).clamp(0.45, 1.0);
-          final double scaleX = (1.0 - absNorm * 0.08).clamp(0.88, 1.0);
-          final int alphaByte = ((1.0 - absNorm * 0.65).clamp(0.28, 1.0) * 255).round();
-          final double cx = childPos.dx + cw * 0.5;
-          final double cy = childPos.dy + ch * 0.5;
-          ctx.canvas.save();
-          ctx.canvas.translate(cx, cy);
-          ctx.canvas.scale(scaleX, scaleY);
-          ctx.canvas.translate(-cx, -cy);
-          ctx.canvas.saveLayer(
-            Rect.fromLTWH(childPos.dx - 2, childPos.dy - 2, cw + 4, ch + 4),
-            Paint()..color = Color.fromARGB(alphaByte, 255, 255, 255),
+    if (isScroll && !isWheelSnap) {
+      _scrollTransformLayer.layer = ctx.pushTransform(
+        true,
+        off,
+        Matrix4.translationValues(-snappedScrollX, -snappedScrollY, 0.0),
+        (PaintingContext innerCtx, Offset innerOff) {
+          final Rect? prevCull = _activeScrollCullRect;
+          final Rect cullRect = Rect.fromLTRB(
+            innerOff.dx + snappedScrollX - cullMargin,
+            innerOff.dy + snappedScrollY - cullMargin,
+            innerOff.dx + snappedScrollX + size.width + cullMargin,
+            innerOff.dy + snappedScrollY + size.height + cullMargin,
           );
-          ctx.paintChild(child, childPos);
-          ctx.canvas.restore();
-          ctx.canvas.restore();
+          _activeScrollCullRect = cullRect;
+          try {
+            for (final child in sortedChildren()) {
+              if (isRefresherSlotChild(child)) continue;
+              final pd = child.parentData! as SkylineBoxParentData;
+              final double cx = innerOff.dx + pd.offset.dx;
+              final double cy = innerOff.dy + pd.offset.dy;
+              final double cw = child.size.width;
+              final double ch = child.size.height;
+              final bool hasBounds = cw > 0.5 || ch > 0.5 || child.firstChild == null;
+              if (hasBounds &&
+                  (cx + cw < cullRect.left ||
+                      cx > cullRect.right ||
+                      cy + ch < cullRect.top ||
+                      cy > cullRect.bottom)) {
+                continue;
+              }
+              innerCtx.paintChild(child, innerOff + pd.offset);
+            }
+          } finally {
+            _activeScrollCullRect = prevCull;
+          }
+        },
+        oldLayer: _scrollTransformLayer.layer,
+      );
+    } else {
+      _scrollTransformLayer.layer = null;
+      final Offset childBase = isScroll
+          ? off - Offset(snappedScrollX, snappedScrollY)
+          : off;
+      final Rect? flowCull = (!isScroll && _scrollLayerRole == SkylineScrollLayerRole.flowWrapper)
+          ? _activeScrollCullRect
+          : null;
+      final double visLeft = off.dx - cullMargin;
+      final double visRight = off.dx + size.width + cullMargin;
+      final double visTop = off.dy - cullMargin;
+      final double visBottom = off.dy + size.height + cullMargin;
+      final double wheelCenterY = off.dy + size.height * 0.5;
+      final double wheelHalfH = math.max(1.0, size.height * 0.5);
+
+      for (final child in sortedChildren()) {
+        if (isRefresherSlotChild(child)) continue;
+        final pd = child.parentData! as SkylineBoxParentData;
+        final Offset childPos = childBase + pd.offset;
+        final double cw = child.size.width;
+        final double ch = child.size.height;
+        if (isScroll &&
+            (childPos.dx + cw < visLeft ||
+                childPos.dx > visRight ||
+                childPos.dy + ch < visTop ||
+                childPos.dy > visBottom)) {
           continue;
         }
+        if (flowCull != null) {
+          final bool hasBounds = cw > 0.5 || ch > 0.5 || child.firstChild == null;
+          if (hasBounds &&
+              (childPos.dx + cw < flowCull.left ||
+                  childPos.dx > flowCull.right ||
+                  childPos.dy + ch < flowCull.top ||
+                  childPos.dy > flowCull.bottom)) {
+            continue;
+          }
+        }
+        if (isWheelSnap && !child.needsCompositing && cw > 0.5 && ch > 0.5) {
+          final double childCenterY = childPos.dy + ch * 0.5;
+          final double norm = ((childCenterY - wheelCenterY) / wheelHalfH).clamp(-1.0, 1.0);
+          final double absNorm = norm.abs();
+          if (absNorm > 0.12) {
+            final double angle = norm * 0.92;
+            final double scaleY = math.cos(angle).clamp(0.45, 1.0);
+            final double scaleX = (1.0 - absNorm * 0.08).clamp(0.88, 1.0);
+            final int alphaByte = ((1.0 - absNorm * 0.65).clamp(0.28, 1.0) * 255).round();
+            final double cx = childPos.dx + cw * 0.5;
+            final double cy = childPos.dy + ch * 0.5;
+            ctx.canvas.save();
+            ctx.canvas.translate(cx, cy);
+            ctx.canvas.scale(scaleX, scaleY);
+            ctx.canvas.translate(-cx, -cy);
+            ctx.canvas.saveLayer(
+              Rect.fromLTWH(childPos.dx - 2, childPos.dy - 2, cw + 4, ch + 4),
+              Paint()..color = Color.fromARGB(alphaByte, 255, 255, 255),
+            );
+            ctx.paintChild(child, childPos);
+            ctx.canvas.restore();
+            ctx.canvas.restore();
+            continue;
+          }
+        }
+        ctx.paintChild(child, childPos);
       }
-      ctx.paintChild(child, childPos);
     }
 
     if (kind == RenderNodeKind.scrollView &&
@@ -881,6 +1077,7 @@ class RenderSkylineBox extends RenderBox
     paragraph.dispose();
     _opacityLayer.layer = null;
     _transformLayer.layer = null;
+    _scrollTransformLayer.layer = null;
     _clipLayer.layer = null;
     _clipRectLayer.layer = null;
     _backdropFilterLayer.layer = null;

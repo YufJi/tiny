@@ -1548,12 +1548,39 @@ fn pure_set_text_remeasures_only_dirty_text_node_and_scroll_anim_is_source_scope
     assert!(initial_measured.borrow().contains(&t1_id));
     assert!(initial_measured.borrow().contains(&t2_id));
 
-    // Pure SetText on t1-leaf must ONLY re-measure t1 (not untouched sibling t2).
+    // Scroll sv1 first, then apply a pure SetText on t1-leaf:
+    // commit_render_ops must NOT emit MarkLayoutDirty or echo SetScrollProps for sv1,
+    // and an idle follow-up commit_render_ops must early-out with zero bytes.
+    let _ = page.scroll_node_to("sv1", None, Some(40.0));
     page.apply_ops(&[SkylineOp::SetText {
         id: "t1-leaf".into(),
         text: "status 42".into(),
     }]);
-    let _ = page.commit_render_ops();
+    let text_patch_bytes = page.commit_render_ops();
+    let text_patch_ops =
+        RenderOpDecoder::decode_all(&text_patch_bytes).expect("decode SetText commit");
+    assert!(
+        text_patch_ops.iter().any(|op| matches!(
+            op,
+            RenderOp::SetTextContent { node_id, .. }
+                | RenderOp::SetRichTextContent { node_id, .. }
+                if *node_id == t1_id
+        )),
+        "expected SetTextContent/SetRichTextContent for t1, got: {:?}",
+        text_patch_ops
+    );
+    assert!(
+        !text_patch_ops.iter().any(|op| matches!(
+            op,
+            RenderOp::MarkLayoutDirty { .. } | RenderOp::SetScrollProps { .. }
+        )),
+        "pure SetText after user scroll must not emit MarkLayoutDirty or echoed SetScrollProps: {:?}",
+        text_patch_ops
+    );
+    assert!(
+        page.commit_render_ops().is_empty(),
+        "idle commit_render_ops must early-out with zero bytes"
+    );
     let inc_measured = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let inc_ref = std::rc::Rc::clone(&inc_measured);
     let _ = page.calculate_layout_for_dart(375.0, 667.0, move |nid, _, _| {
@@ -1900,4 +1927,188 @@ fn text_wraps_inside_centered_and_padded_flex_containers() {
     ]);
     let _ = zero_page.commit_render_ops();
     let _ = zero_page.calculate_layout_for_dart(375.0, 667.0, |_, _, _| (40.0, 20.0));
+}
+
+#[test]
+fn scroll_page_300_node_incremental_commit_and_style_perf() {
+    let mut page = SkylinePage::new(
+        viewport_375(),
+        SkylineFeatureFlags {
+            default_display_block: true,
+            default_content_box: true,
+            ..SkylineFeatureFlags::default()
+        },
+    );
+    page.append_style_sheet(StyleSheetInput {
+        path: "perf.wxss".into(),
+        content: r#"
+            .sv { width: 375px; height: 667px; }
+            .body { padding: 12px; }
+            .card { margin-bottom: 10px; padding: 14px; border-radius: 10px; background-color: #ffffff; border: 1px solid #e5e7eb; }
+            .card--active { background-color: #dbeafe; border-color: #3b82f6; }
+            .title { font-size: 14px; font-weight: 600; color: #111827; }
+            .sub { font-size: 12px; color: #6b7280; margin-top: 4px; }
+        "#
+        .into(),
+        scope_id: None,
+    });
+    let mut ops = vec![
+        SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+        SkylineOp::SetRoot { id: "root".into() },
+        SkylineOp::CreateElement { id: "sv".into(), tag: "scroll-view".into(), styling_name: Some("scroll-view".into()) },
+        SkylineOp::AddClass { id: "sv".into(), value: "sv".into(), scope: None },
+        SkylineOp::SetAttribute { id: "sv".into(), name: "scroll-y".into(), value: json!(true) },
+        SkylineOp::AppendChild { parent: "root".into(), child: "sv".into() },
+        SkylineOp::CreateElement { id: "body".into(), tag: "view".into(), styling_name: Some("view".into()) },
+        SkylineOp::AddClass { id: "body".into(), value: "body".into(), scope: None },
+        SkylineOp::AppendChild { parent: "sv".into(), child: "body".into() },
+    ];
+    for i in 0..60 {
+        let card = format!("card-{i}");
+        let t1 = format!("t1-{i}");
+        let t1_leaf = format!("t1l-{i}");
+        let t2 = format!("t2-{i}");
+        let t2_leaf = format!("t2l-{i}");
+        ops.push(SkylineOp::CreateElement { id: card.clone(), tag: "view".into(), styling_name: Some("view".into()) });
+        ops.push(SkylineOp::AddClass { id: card.clone(), value: "card".into(), scope: None });
+        ops.push(SkylineOp::CreateElement { id: t1.clone(), tag: "text".into(), styling_name: Some("text".into()) });
+        ops.push(SkylineOp::AddClass { id: t1.clone(), value: "title".into(), scope: None });
+        ops.push(SkylineOp::CreateText { id: t1_leaf.clone(), text: format!("Card #{i} scrollTop: 0 px") });
+        ops.push(SkylineOp::AppendChild { parent: t1.clone(), child: t1_leaf });
+        ops.push(SkylineOp::CreateElement { id: t2.clone(), tag: "text".into(), styling_name: Some("text".into()) });
+        ops.push(SkylineOp::AddClass { id: t2.clone(), value: "sub".into(), scope: None });
+        ops.push(SkylineOp::CreateText { id: t2_leaf.clone(), text: format!("Subtitle for item #{i}") });
+        ops.push(SkylineOp::AppendChild { parent: t2.clone(), child: t2_leaf });
+        ops.push(SkylineOp::AppendChild { parent: card.clone(), child: t1 });
+        ops.push(SkylineOp::AppendChild { parent: card.clone(), child: t2 });
+        ops.push(SkylineOp::AppendChild { parent: "body".into(), child: card });
+    }
+    page.apply_ops(&ops);
+    let _ = page.commit_render_ops();
+    let _ = page.calculate_layout_for_dart(375.0, 667.0, |_, _, _| (200.0, 20.0));
+
+    let t0 = std::time::Instant::now();
+    for i in 1..=200 {
+        let _ = page.scroll_node_to("sv", None, Some(i as f32 * 4.0));
+        page.apply_ops(&[SkylineOp::SetText {
+            id: "t1l-0".into(),
+            text: format!("Card #0 scrollTop: {} px", i * 4),
+        }]);
+        let bytes = page.commit_render_ops();
+        assert!(!bytes.is_empty());
+        let stats = page.commit_stats();
+        assert_eq!(stats.last_restyled_nodes, 0, "pure SetText must restyle 0 nodes");
+        assert_eq!(stats.last_materialized_nodes, 1, "pure SetText must materialize only 1 node");
+    }
+    let set_text_us = t0.elapsed().as_secs_f64() * 1_000_000.0 / 200.0;
+
+    let t1 = std::time::Instant::now();
+    for i in 1..=200 {
+        let bg = if i % 2 == 0 { "#f0fdf4" } else { "#eff6ff" };
+        page.apply_ops(&[SkylineOp::SetStyle {
+            id: "card-5".into(),
+            value: format!("background-color: {bg};"),
+        }]);
+        let bytes = page.commit_render_ops();
+        assert!(!bytes.is_empty());
+        let decoded = RenderOpDecoder::decode_all(&bytes).expect("decode SetStyle");
+        assert!(
+            !decoded.iter().any(|op| matches!(op, RenderOp::MarkLayoutDirty { .. })),
+            "paint-only SetStyle must not emit MarkLayoutDirty: {:?}",
+            decoded
+        );
+        let stats = page.commit_stats();
+        assert_eq!(stats.last_restyled_nodes, 1, "non-inherited SetStyle must restyle only 1 node");
+        assert_eq!(stats.last_materialized_nodes, 1, "non-inherited SetStyle must materialize only 1 node");
+    }
+    let set_style_us = t1.elapsed().as_secs_f64() * 1_000_000.0 / 200.0;
+
+    let t2 = std::time::Instant::now();
+    for i in 1..=200 {
+        let op = if i % 2 == 1 {
+            SkylineOp::AddClass { id: "card-5".into(), value: "card--active".into(), scope: None }
+        } else {
+            SkylineOp::RemoveClass { id: "card-5".into(), value: "card--active".into(), scope: None }
+        };
+        page.apply_ops(&[op]);
+        let bytes = page.commit_render_ops();
+        assert!(!bytes.is_empty());
+        let decoded = RenderOpDecoder::decode_all(&bytes).expect("decode ToggleClass");
+        assert!(
+            !decoded.iter().any(|op| matches!(op, RenderOp::MarkLayoutDirty { .. })),
+            "paint-only AddClass/RemoveClass must not emit MarkLayoutDirty: {:?}",
+            decoded
+        );
+        let stats = page.commit_stats();
+        assert!(stats.last_restyled_nodes <= 5, "ToggleClass must only restyle card subtree (<=5), got {}", stats.last_restyled_nodes);
+        assert!(stats.last_materialized_nodes <= 3, "ToggleClass must only materialize card subtree (<=3), got {}", stats.last_materialized_nodes);
+    }
+    let toggle_class_us = t2.elapsed().as_secs_f64() * 1_000_000.0 / 200.0;
+
+    eprintln!(
+        "[skyline-core 300-node bench] SetText+commit={set_text_us:.1}us/op, SetStyle+commit={set_style_us:.1}us/op, ToggleClass+commit={toggle_class_us:.1}us/op"
+    );
+}
+
+#[test]
+fn incremental_set_style_padding_top_updates_navbar_height_and_emits_layout_dirty() {
+    let mut page = SkylinePage::new(
+        SkylineViewport { width: 402.0, height: 874.0, pixel_ratio: 3.0, ..Default::default() },
+        SkylineFeatureFlags { default_display_block: true, default_content_box: true, ..SkylineFeatureFlags::default() },
+    );
+    page.append_style_sheet(StyleSheetInput {
+        path: "nav.wxss".into(),
+        content: r#"
+            .shell { height: 100vh; display: flex; flex-direction: column; }
+            .nav-bar { width: 100%; background-color: #ffffff; border-bottom: 1px solid #ebedf0; box-sizing: border-box; }
+            .nav-row { width: 100%; height: 44px; display: flex; flex-direction: row; align-items: center; }
+            .scroll { flex: 1; min-height: 0; }
+        "#.into(),
+        scope_id: None,
+    });
+    page.apply_ops(&[
+        SkylineOp::CreateElement { id: "root".into(), tag: "page".into(), styling_name: Some("page".into()) },
+        SkylineOp::SetRoot { id: "root".into() },
+        SkylineOp::CreateElement { id: "shell".into(), tag: "view".into(), styling_name: Some("view".into()) },
+        SkylineOp::AddClass { id: "shell".into(), value: "shell".into(), scope: None },
+        SkylineOp::CreateElement { id: "host".into(), tag: "nav-bar".into(), styling_name: Some("nav-bar".into()) },
+        SkylineOp::CreateElement { id: "nav".into(), tag: "view".into(), styling_name: Some("view".into()) },
+        SkylineOp::AddClass { id: "nav".into(), value: "nav-bar".into(), scope: None },
+        SkylineOp::SetStyle { id: "nav".into(), value: "padding-top: 44px; background-color: #ffffff;".into() },
+        SkylineOp::CreateElement { id: "row".into(), tag: "view".into(), styling_name: Some("view".into()) },
+        SkylineOp::AddClass { id: "row".into(), value: "nav-row".into(), scope: None },
+        SkylineOp::CreateElement { id: "sv".into(), tag: "scroll-view".into(), styling_name: Some("scroll-view".into()) },
+        SkylineOp::AddClass { id: "sv".into(), value: "scroll".into(), scope: None },
+        SkylineOp::AppendChild { parent: "nav".into(), child: "row".into() },
+        SkylineOp::AppendChild { parent: "host".into(), child: "nav".into() },
+        SkylineOp::AppendChild { parent: "shell".into(), child: "host".into() },
+        SkylineOp::AppendChild { parent: "shell".into(), child: "sv".into() },
+        SkylineOp::AppendChild { parent: "root".into(), child: "shell".into() },
+    ]);
+    let _ = page.commit_render_ops();
+    let rects1 = page.calculate_layout_for_dart(402.0, 874.0, |_, _, _| (100.0, 20.0));
+    let nav_id = page.numeric_id("nav").unwrap();
+    let sv_id = page.numeric_id("sv").unwrap();
+    let nav_r1 = rects1.iter().find(|r| r.node_id == nav_id).unwrap();
+    let sv_r1 = rects1.iter().find(|r| r.node_id == sv_id).unwrap();
+    assert!((nav_r1.height - 89.0).abs() < 0.5, "initial nav height expected 89, got {}", nav_r1.height);
+    assert!((sv_r1.top - 89.0).abs() < 0.5, "initial sv top expected 89, got {}", sv_r1.top);
+
+    // Now attached() calls setData({ statusBarHeight: 62 }) -> incremental SetStyle!
+    page.apply_ops(&[SkylineOp::SetStyle {
+        id: "nav".into(),
+        value: "padding-top: 62px; background-color: #ffffff;".into(),
+    }]);
+    let patch = page.commit_render_ops();
+    let decoded = RenderOpDecoder::decode_all(&patch).expect("decode SetStyle patch");
+    assert!(
+        decoded.iter().any(|op| matches!(op, RenderOp::MarkLayoutDirty { .. })),
+        "padding-top change MUST emit MarkLayoutDirty, got: {:?}",
+        decoded
+    );
+    let rects2 = page.calculate_layout_for_dart(402.0, 874.0, |_, _, _| (100.0, 20.0));
+    let nav_r2 = rects2.iter().find(|r| r.node_id == nav_id).unwrap();
+    let sv_r2 = rects2.iter().find(|r| r.node_id == sv_id).unwrap();
+    assert!((nav_r2.height - 107.0).abs() < 0.5, "updated nav height expected 107, got {}", nav_r2.height);
+    assert!((sv_r2.top - 107.0).abs() < 0.5, "updated sv top expected 107, got {}", sv_r2.top);
 }

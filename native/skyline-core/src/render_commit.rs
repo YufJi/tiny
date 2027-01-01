@@ -176,6 +176,53 @@ impl RenderCommitTracker {
         self.encoder.reset();
     }
 
+    pub fn committed_children(&self, node_id: NodeId) -> Option<&[NodeId]> {
+        self.committed.get(&node_id).map(|n| n.children.as_slice())
+    }
+
+    pub fn has_committed_node(&self, node_id: NodeId) -> bool {
+        self.committed.contains_key(&node_id)
+    }
+
+    /// Incrementally diff only the `K` mutated nodes against their previously committed
+    /// snapshots, leaving untouched nodes in `self.committed` completely unvisited (O(K)).
+    pub fn diff_dirty_nodes(
+        &mut self,
+        mut dirty_nodes: HashMap<NodeId, MaterializedNode>,
+        force_layout_dirty: bool,
+    ) -> Vec<u8> {
+        self.encoder.reset();
+        let mut any_layout_dirty = force_layout_dirty;
+
+        let mut ordered_ids: Vec<NodeId> = dirty_nodes.keys().copied().collect();
+        ordered_ids.sort_unstable();
+
+        for id in ordered_ids {
+            let Some(next) = dirty_nodes.remove(&id) else {
+                continue;
+            };
+            if let Some(prev) = self.committed.get(&id) {
+                if prev.kind == next.kind && emit_changed_props(&mut self.encoder, prev, &next) {
+                    any_layout_dirty = true;
+                }
+            }
+            self.committed.insert(id, next);
+        }
+
+        if any_layout_dirty {
+            if let Some(root_id) = self.committed_root {
+                self.encoder
+                    .push(&RenderOp::MarkLayoutDirty { node_id: root_id });
+            }
+        }
+
+        if self.encoder.is_empty() {
+            Vec::new()
+        } else {
+            self.encoder.as_bytes().to_vec()
+        }
+    }
+
     /// Diff `next_nodes` (reachable from `next_root`) against the previous commit
     /// and return an encoded binary `RenderOp` v1 batch (empty if nothing changed).
     pub fn diff_and_encode(
@@ -645,6 +692,41 @@ fn emit_content_props(enc: &mut RenderOpEncoder, n: &MaterializedNode) {
     }
 }
 
+/// Compare scroll props while ignoring live `scroll_left`/`scroll_top` echoed back
+/// from Flutter's native scroll synchronization unless `programmatic_scroll_seq` changed.
+fn scroll_props_changed(
+    prev: &Option<MaterializedScroll>,
+    next: &Option<MaterializedScroll>,
+) -> bool {
+    match (prev, next) {
+        (None, None) => false,
+        (Some(a), Some(b)) => {
+            if a.programmatic_scroll_seq != b.programmatic_scroll_seq
+                || a.refresher_triggered_seq != b.refresher_triggered_seq
+            {
+                return true;
+            }
+            a.scroll_x != b.scroll_x
+                || a.scroll_y != b.scroll_y
+                || a.bounces != b.bounces
+                || a.show_scrollbar != b.show_scrollbar
+                || a.refresher_enabled != b.refresher_enabled
+                || a.refresher_triggered != b.refresher_triggered
+                || a.scroll_enabled != b.scroll_enabled
+                || a.paging_enabled != b.paging_enabled
+                || a.fast_deceleration != b.fast_deceleration
+                || a.scroll_with_animation != b.scroll_with_animation
+                || a.refresher_default_style != b.refresher_default_style
+                || a.refresher_background != b.refresher_background
+                || a.refresher_threshold != b.refresher_threshold
+                || a.cache_extent != b.cache_extent
+                || a.refresher_slot_node_id != b.refresher_slot_node_id
+                || a.snap_interval != b.snap_interval
+        }
+        _ => true,
+    }
+}
+
 /// Emit only properties that differ from `prev`. Returns `true` if layout may be affected.
 fn emit_changed_props(
     enc: &mut RenderOpEncoder,
@@ -692,7 +774,14 @@ fn emit_changed_props(
             bottom: next.borders[2],
             left: next.borders[3],
         });
-        layout_dirty = true;
+        let border_layout_changed = prev.borders.iter().zip(next.borders.iter()).any(|(a, b)| {
+            (a.width - b.width).abs() > 1e-3
+                || (a.style == crate::render_op::BorderLineStyle::None)
+                    != (b.style == crate::render_op::BorderLineStyle::None)
+        });
+        if border_layout_changed {
+            layout_dirty = true;
+        }
     }
     if prev.clip_overflow != next.clip_overflow {
         enc.push(&RenderOp::SetClip {
@@ -736,13 +825,11 @@ fn emit_changed_props(
     if prev.text_content != next.text_content {
         if let Some(t) = &next.text_content {
             emit_text_op(enc, next.node_id, t);
-            layout_dirty = true;
         }
     }
     if prev.rich_text_content != next.rich_text_content {
         if let Some(rt) = &next.rich_text_content {
             emit_rich_text_op(enc, next.node_id, rt);
-            layout_dirty = true;
         }
     }
     if prev.image_props != next.image_props {
@@ -756,7 +843,7 @@ fn emit_changed_props(
             emit_input_op(enc, next.node_id, inp);
         }
     }
-    if prev.scroll_props != next.scroll_props {
+    if scroll_props_changed(&prev.scroll_props, &next.scroll_props) {
         if let Some(sc) = &next.scroll_props {
             emit_scroll_op(enc, next.node_id, sc);
         }
