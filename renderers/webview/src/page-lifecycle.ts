@@ -43,18 +43,22 @@ export function installPageLifecycleBridge(
     const html = document.documentElement
     const body = document.body
     if (disabled) {
-      html.style.overflowY = 'hidden'
-      html.style.overscrollBehaviorY = 'none'
-      if (body) {
+      if (html?.style) {
+        html.style.overflowY = 'hidden'
+        html.style.overscrollBehaviorY = 'none'
+      }
+      if (body?.style) {
         body.style.overflowY = 'hidden'
         body.style.overscrollBehaviorY = 'none'
       }
     } else {
-      html.style.removeProperty('overflow-y')
-      html.style.removeProperty('overscroll-behavior-y')
-      if (body) {
-        body.style.removeProperty('overflow-y')
-        body.style.removeProperty('overscroll-behavior-y')
+      if (html?.style) {
+        html.style.removeProperty?.('overflow-y')
+        html.style.removeProperty?.('overscroll-behavior-y')
+      }
+      if (body?.style) {
+        body.style.removeProperty?.('overflow-y')
+        body.style.removeProperty?.('overscroll-behavior-y')
       }
     }
   }
@@ -197,7 +201,7 @@ export function installPageLifecycleBridge(
   }
 
   const applyPullOffset = (dy: number) => {
-    if (typeof document === 'undefined' || !document.body) return
+    if (typeof document === 'undefined' || !document.body?.style) return
     if (dy > 0) {
       document.body.style.transition = 'none'
       document.body.style.transform = `translate3d(0, ${Math.round(dy)}px, 0)`
